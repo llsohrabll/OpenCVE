@@ -35,6 +35,7 @@ with transaction.atomic():
         response = client.get(path, secure=True)
         assert response.status_code == 200, (path, response.status_code)
         assert b"/nightwatch/theme.js" in response.content, path
+        assert b"Nightwatch" in response.content, path
         assert b"password/reset/" not in response.content, path
         print("OK", path)
     assert client.get("/settings/password/reset/", secure=True).status_code == 404

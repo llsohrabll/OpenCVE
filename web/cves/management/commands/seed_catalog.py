@@ -21,7 +21,9 @@ class Command(BaseCommand):
 
     def load(self):
         marker = "opencve_initial_import"
-        if Variable.objects.filter(name=marker, value__complete=True).exists() and Cve.objects.exists():
+        # Upgrades must also honor the previous project-specific import marker.
+        completed = Variable.objects.filter(name__endswith="_initial_import", value__complete=True)
+        if completed.exists() and Cve.objects.exists():
             self.stdout.write("Initial import already complete")
             return
         if not any(Path(settings.KB_REPO_PATH).glob("*/CVE-*.json")):

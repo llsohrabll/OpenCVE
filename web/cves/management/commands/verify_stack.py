@@ -24,7 +24,8 @@ class Command(BaseCommand):
             response = client.get(path, secure=True)
             if response.status_code != code or marker not in response.content:
                 raise CommandError(f"Check failed for {path} (HTTP {response.status_code})")
-            if code == 200 and (b"/nightwatch/theme.js" not in response.content or
+            if code == 200 and (b"Nightwatch" not in response.content or
+                                b"/nightwatch/theme.js" not in response.content or
                                 b"password/reset/" in response.content):
                 raise CommandError(f"Unexpected theme or recovery link on {path}")
         for suffix in ("", "done/", "key/1-sample/", "key/done/"):

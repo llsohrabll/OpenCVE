@@ -35,6 +35,10 @@ python3 deploy.py admin
 
 `admin` interactively creates a verified OpenCVE administrator. It never writes the chosen password into this repository. Open `https://cve.example.org/login/`, create the organization and first project during onboarding, and subscribe to the products you manage. This is a clean deployment. Users, subscriptions, project data, dashboards saved by users, and existing credentials are not copied from an earlier installation.
 
+### Upgrade an existing deployment
+
+New installations use the Compose project name `nightwatch-opencve`. Before replacing an older checkout, run `docker compose ls` and note the existing project name. Preserve the existing `.env` and set `COMPOSE_PROJECT_NAME` in it to that exact name so Compose reuses the original volumes. Keep the existing feed storage mode. Back up the data before upgrading, then run `python3 deploy.py build`, `python3 deploy.py up` and `python3 deploy.py check`.
+
 ### Choose a feed storage mode
 
 The default `full` mode uses Git checkouts with upstream history. If the disk cannot hold a duplicate working tree for every vendor, choose `packed` during initialization. Use this command in place of the previous `init` command, then run `validate`, `install` and `admin` as usual.

@@ -1,8 +1,7 @@
 /* Shared header and controls. The early theme script applies the browser preference before paint. */
 :root{color-scheme:light;--surface:#fff;--raised:#f3f6fc;--stroke:#d6deea;--focus:#3153ce;--primary-fill:#3757db;--popover:0 12px 40px #0f24451c,0 3px 8px #0b173009}
 html[data-theme=dark]{color-scheme:dark;--ink:#eef3fc;--muted:#a9bad3;--mute:var(--muted);--line:#2c405b;--stroke:#405672;--accent:#94aeff;--focus:#a8bcff;--deep:#bdceff;--blue:#799bff;--nav:#0d192e;--bg:#0a1322;--surface:#131f33;--raised:#1b2c45;--subtle:#1d2e49;--soft:#253b60;--primary-fill:#405fd7;--shadow:0 3px 8px #04081226;--popover:0 16px 54px #03091680}
-body .ts-wordmark,body #site-name a .ts-wordmark,body .nw-api .ts-wordmark{display:flex;flex-direction:column;align-items:flex-start;gap:2px;white-space:nowrap;letter-spacing:-.03em;color:white;font:730 20px/1.03 Inter,system-ui,sans-serif;padding:0;margin:0;border:0}
-body .ts-wordmark span,body #site-name a .ts-wordmark span,body .nw-api .ts-wordmark span{font:540 12px/1.18 Inter,system-ui,sans-serif;letter-spacing:0;color:#a6e9df;border:0;margin:0;padding:0}
+body .nw-wordmark,body #site-name a .nw-wordmark,body .nw-api .nw-wordmark{display:inline-block;white-space:nowrap;letter-spacing:-.035em;color:white;font:730 20px/1.15 Inter,system-ui,sans-serif;padding:0;margin:0;border:0}
 body .ts-theme,#header .ts-theme{display:inline-flex;flex:0 0 36px;align-items:center;justify-content:center;height:36px;width:36px;box-sizing:border-box;cursor:pointer;background:#ffffff0a;color:#ecf3ff;border-radius:9px;border:1px solid #ffffff3d;padding:0;box-shadow:none}
 body .ts-theme:hover,#header .ts-theme:hover{color:#7dedd5;background:#ffffff16;border-color:#82dbcc}
 body .ts-theme:focus-visible{outline:2px solid #72ebce;outline-offset:3px}
@@ -130,20 +129,19 @@ html[data-theme=dark] body:has(#header #site-name){--body-bg:var(--bg);--body-fg
  .nw-api,#branding:has(.ts-theme){gap:10px}
 }
 @media(max-width:480px){
- body .ts-wordmark,body #site-name a .ts-wordmark,body .nw-api .ts-wordmark{font-size:18px}
- body .ts-wordmark span,body #site-name a .ts-wordmark span,body .nw-api .ts-wordmark span{font-size:10.5px}
+ body .nw-wordmark,body #site-name a .nw-wordmark,body .nw-api .nw-wordmark{font-size:18px}
  .ts-public .brand{margin:0}.ts-public .nav{gap:8px 6px}
  .ts-public .ranges>*{font-size:12.5px}.ts-public .account,.guest .nw-top-in .nw-sign{padding-inline:10px;font-size:12.5px}
  .ts-public .nav nav{justify-content:space-between;gap:4px}
  #ts-range{padding:18px}.ts-pair{gap:10px}fieldset[data-view=dates] .ts-pair{grid-template-columns:1fr}
  .ts-quick{gap:4px}.ts-quick button{font-size:12px}
  .nw-auth-nav>a:last-child{max-width:78px;text-align:right}
- #site-name a>span:not(.ts-wordmark),.nw-api a>span:not(.ts-wordmark){display:none}
+ #site-name a>span:not(.nw-wordmark),.nw-api a>span:not(.nw-wordmark){display:none}
 }
 @media(max-width:370px){
  .ts-public .ranges>*{font-size:11.5px}.ts-public .ts-open svg{display:none}
  .ts-public .account,.guest .nw-top-in .nw-sign{padding-inline:8px;font-size:12px}
- body .ts-wordmark span{font-size:10px}.ts-public .brand,.nw .nw-top .nw-brand{gap:5px}
+ body .nw-wordmark{font-size:16px}.ts-public .brand,.nw .nw-top .nw-brand{gap:5px}
  .ts-public .nav,.member .nw-top-in,.guest .nw-top-in{column-gap:4px}
  .ts-public .nav .search,.guest .nw-top .nw-find{width:32px}
  .member .nw-top .nw-brand img{display:none}

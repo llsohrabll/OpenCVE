@@ -40,7 +40,10 @@ class FeedStorageTests(unittest.TestCase):
                 provider = base / "provider"
                 relative = data.relative_to(source)
                 self.assertFalse((provider / relative).exists())
-                self.assertTrue((provider / ".git/opencve-packed").is_file())
+                marker = provider / ".git/opencve-packed"
+                self.assertTrue(marker.is_file())
+                marker.rename(marker.with_name("legacy-packed"))
+                seed.seed()
                 self.assertTrue((base / "opencve-kb" / relative).is_file())
                 ref = "HEAD:" + relative.as_posix()
                 self.assertEqual(git(provider, "cat-file", "blob", ref), '{"value":1}')

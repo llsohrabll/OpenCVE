@@ -38,7 +38,9 @@ def seed():
         if not (dest / ".git").is_dir():
             raise SystemExit(f"Unexpected directory at {dest}")
         subprocess.run(["git", "-C", str(dest), "rev-parse", "--verify", "HEAD"], check=True)
-        if name != "opencve-kb" and (dest / ".git" / "opencve-packed").exists() != packed:
+        # Existing volumes may have a marker with a previous project prefix.
+        has_marker = any(p.is_file() for p in (dest / ".git").glob("*-packed"))
+        if name != "opencve-kb" and has_marker != packed:
             raise SystemExit("Keep FEED_STORAGE consistent with the existing repositories volume")
         print(f"{name} ready", flush=True)
 

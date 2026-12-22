@@ -26,7 +26,8 @@ class GitFetchOperator(KindOperator):
         tracking_branch = repo.active_branch.tracking_branch()
         repo.remotes.origin.fetch()
         # A packed provider has no working tree files. Move only its branch.
-        packed = (repo_path / ".git" / "opencve-packed").exists()
+        # Also recognize markers created before the project was renamed.
+        packed = any(p.is_file() for p in (repo_path / ".git").glob("*-packed"))
         repo.git.reset("--soft" if packed else "--hard", tracking_branch.name)
 
         if last_commit == repo.head.commit:
