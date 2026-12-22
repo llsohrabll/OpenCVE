@@ -5,6 +5,7 @@ x-web: &web
   pull_policy: never
   environment:
     OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?Run python3 deploy.py init}"
+    FEED_STORAGE: "${FEED_STORAGE:-full}"
     OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
     OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
     OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
@@ -24,6 +25,7 @@ x-web: &web
     - staticfiles:/app/static
 
 x-airflow-env: &airflow-env
+  FEED_STORAGE: "${FEED_STORAGE:-full}"
   AIRFLOW__CORE__EXECUTOR: CeleryExecutor
   AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
   AIRFLOW__CELERY__RESULT_BACKEND: "db+postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"

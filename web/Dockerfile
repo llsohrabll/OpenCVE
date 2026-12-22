@@ -6,6 +6,8 @@ RUN python -m pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requ
     && python -m pip check \
     && install -d -o www-data -g www-data /app/static \
     && install -d -o 50000 -g root /app/repositories
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 COPY . .
 USER www-data
 EXPOSE 8000

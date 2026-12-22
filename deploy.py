@@ -30,7 +30,7 @@ def origin(url):
     return parsed
 
 
-def initialize(url, web_port, airflow_port, path=ENV):
+def initialize(url, web_port, airflow_port, path=ENV, feed_storage="full"):
     if web_port == airflow_port or not all(1 <= n <= 65535 for n in (web_port, airflow_port)):
         raise ValueError("Choose different, valid TCP ports")
     parsed = origin(url)
@@ -45,7 +45,7 @@ def initialize(url, web_port, airflow_port, path=ENV):
         "AIRFLOW_ADMIN_PASSWORD": secrets.token_hex(24),
         "AIRFLOW_SECRET_KEY": secrets.token_hex(32),
         "FERNET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
-        "WORKER_CONCURRENCY": "4",
+        "WORKER_CONCURRENCY": "4", "FEED_STORAGE": feed_storage,
         "SMTP_HOST": "", "SMTP_PORT": "587", "SMTP_FROM": "",
         "SMTP_USER": "", "SMTP_PASSWORD": "",
         "SMTP_STARTTLS": "true", "SMTP_IMPLICIT_TLS": "false",
@@ -77,6 +77,8 @@ def validate():
         raise ValueError("PUBLIC_SCHEME must match PUBLIC_URL")
     if not re.fullmatch(r"[a-f0-9]{64}", services["postgres"]["environment"]["POSTGRES_PASSWORD"]):
         raise ValueError("Keep the generated 64-character hexadecimal database password")
+    if web["FEED_STORAGE"] not in ("packed", "full"):
+        raise ValueError("FEED_STORAGE must be full or packed")
     flags = [web[name].lower() for name in ("SMTP_STARTTLS", "SMTP_IMPLICIT_TLS")]
     if any(v not in ("true", "false") for v in flags) or flags.count("true") > 1:
         raise ValueError("Choose a single SMTP encryption mode")
@@ -125,12 +127,15 @@ def main():
     init.add_argument("--url", help="External origin, e.g. https://cve.example.org")
     init.add_argument("--web-port", type=int, default=8000)
     init.add_argument("--airflow-port", type=int, default=8080)
+    init.add_argument("--feed-storage", choices=["full","packed"], default="full",
+                      help="Full checkout or compressed provider snapshots with recent KB history")
     for name in ("validate", "install", "build", "up", "sync", "admin", "check", "status", "stop"):
         sub.add_parser(name)
     args = parser.parse_args()
     action = args.action
     if action == "init":
-        initialize(args.url or f"http://localhost:{args.web_port}", args.web_port, args.airflow_port)
+        initialize(args.url or f"http://localhost:{args.web_port}", args.web_port, args.airflow_port,
+                   feed_storage=args.feed_storage)
         return
     if action in ("stop", "status"):
         compose("stop" if action == "stop" else "ps")

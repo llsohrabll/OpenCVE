@@ -25,7 +25,9 @@ class GitFetchOperator(KindOperator):
         self.log.info(f"Fetching last changes from {repo_path}...")
         tracking_branch = repo.active_branch.tracking_branch()
         repo.remotes.origin.fetch()
-        repo.git.reset("--hard", tracking_branch.name)
+        # A packed provider has no working tree files. Move only its branch.
+        packed = (repo_path / ".git" / "opencve-packed").exists()
+        repo.git.reset("--soft" if packed else "--hard", tracking_branch.name)
 
         if last_commit == repo.head.commit:
             self.log.info("No change detected")

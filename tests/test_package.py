@@ -53,6 +53,10 @@ class PackageTests(unittest.TestCase):
                     data = services[name]["environment"]
                     self.assertEqual(data["AIRFLOW__OPENCVE__WEB_BASE_URL"],url.geturl())
                     self.assertNotIn("_AIRFLOW_WWW_USER_PASSWORD", data)
+                env.write_text(env.read_text().replace("FEED_STORAGE=full","FEED_STORAGE=packed"))
+                services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
+                for name in ("webserver","airflow-scheduler","airflow-worker"):
+                    self.assertEqual(services[name]["environment"]["FEED_STORAGE"], "packed")
                 env.write_text(env.read_text().replace("SMTP_IMPLICIT_TLS=false","SMTP_IMPLICIT_TLS=true"))
                 with self.assertRaises(ValueError):
                     deploy.validate()

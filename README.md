@@ -12,7 +12,7 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 
 ## Install
 
-Use a fresh **Linux x86-64** host with Docker Engine, Docker Compose v2.24 or newer, Git and Python 3.10 or newer. Keep all commands in the repository root. Allow space for five full data repositories, PostgreSQL, images, working files and backups. For planning, start with 8 CPU cores, 16 GB RAM and 150–250 GB of expandable SSD storage. Capacity depends on feed growth and retention.
+Use a fresh **Linux x86-64 or ARM64** host with Docker Engine, Docker Compose v2.24 or newer, Git and Python 3.10 or newer. Keep all commands in the repository root. Allow space for five full data repositories, PostgreSQL, images, working files and backups. For planning, start with 8 CPU cores, 16 GB RAM and 150–250 GB of expandable SSD storage. Capacity depends on feed growth and retention.
 
 The first build needs outbound HTTPS for the official Docker images, Debian packages and Python downloads. Synchronization needs GitHub and MITRE. This is a standalone source package with online builds and live feeds. Fully disconnected installations need an internal source for images, packages and data.
 
@@ -34,6 +34,18 @@ python3 deploy.py admin
 `install` builds both custom images, starts the Compose services, initializes Airflow, migrates Django, collects static files and checks the web, proxy, database, cache and workflow imports. It then clones the full data feeds, imports the catalog and enables the four scheduled workflows. Leave time for the first import. The feeds are large. Repeating `sync` after a failed download or import is supported. A completed import is marked in PostgreSQL.
 
 `admin` interactively creates a verified OpenCVE administrator. It never writes the chosen password into this repository. Open `https://cve.example.org/login/`, create the organization and first project during onboarding, and subscribe to the products you manage. This is a clean deployment. Users, subscriptions, project data, dashboards saved by users, and existing credentials are not copied from an earlier installation.
+
+### Choose a feed storage mode
+
+The default `full` mode uses Git checkouts with upstream history. If the disk cannot hold a duplicate working tree for every vendor, choose `packed` during initialization. Use this command in place of the previous `init` command, then run `validate`, `install` and `admin` as usual.
+
+```bash
+python3 deploy.py init --url https://cve.example.org --feed-storage packed
+```
+
+Packed mode runs the same services and imports the current catalog from all publication years. It checks out the full current OpenCVE KB with the latest 96 commits. It downloads the current NVD, MITRE, Red Hat and Vulnrichment snapshots as Git objects. The CVE detail page reads these JSON records locally with `git cat-file`. Hourly updates advance each provider branch without unpacking a second copy of the files.
+
+Keep `FEED_STORAGE` unchanged for the lifetime of the repositories volume. The initial local history is shorter in packed mode. Both modes accumulate Git history, Airflow logs and database records over time. Monitor free space and inodes with `df -h` and `df -i`. The installer checks a minimum amount of free space before each clone. Actual download sizes vary. Use expandable storage in production.
 
 ### Local preview before downloading feeds
 

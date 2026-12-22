@@ -1,5 +1,7 @@
 import json
 import pathlib
+import os
+import subprocess
 
 from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex, OpClass
@@ -28,7 +30,23 @@ def _read_feed(path, root):
         with path.open(encoding="utf-8") as source:
             return json.load(source)
     except FileNotFoundError:
-        return {}
+        # Packed provider checkouts contain the complete Git snapshot without a
+        # duplicate working tree. Never interpret feed paths as commands or refs.
+        root = pathlib.Path(root).resolve()
+        if (os.getenv("FEED_STORAGE") != "packed" or root == pathlib.Path(settings.KB_REPO_PATH).resolve()
+                or not (root / ".git").is_dir()):
+            return {}
+        relative = path.relative_to(root).as_posix()
+        try:
+            result = subprocess.run(
+                ["git", "-c", f"safe.directory={root}", "-C", str(root),
+                 "cat-file", "blob", f"HEAD:{relative}"],
+                capture_output=True, timeout=5,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+            )
+        except subprocess.TimeoutExpired:
+            return {}
+        return json.loads(result.stdout) if result.returncode == 0 else {}
 
 
 class Cve(BaseModel):
