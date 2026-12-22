@@ -1,0 +1,165 @@
+{% load static tz %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d36">
+  <title>{{ scope_label }} · {{ caption }} · Nightwatch</title>
+  <link rel="icon" href="{% static 'nightwatch/mark.svg' %}">
+  <link rel="preload" href="{% static 'nightwatch/inter-5.3.2.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'nightwatch/public.css' %}?v=5">
+  <script defer src="{% static 'nightwatch/public.js' %}?v=5"></script>
+  {% include 'nightwatch/theme.html' %}
+</head>
+<body class="ts-public">
+{% timezone "UTC" %}
+{% include 'nightwatch/icons.html' %}
+<a class="skip" href="#main">Skip to dashboard</a>
+<header class="mast">
+ <div class="wrap nav">
+  <a class="brand" href="{% url 'public_overview' %}"><img width="33" height="36" src="{% static 'nightwatch/mark.svg' %}" alt="">{% include 'nightwatch/brand.html' %}</a>
+  <nav aria-label="Main">
+   <a aria-current="page" href="{% url 'public_overview' %}">Overview</a>
+   <a href="{% url 'cves' %}?catalog=1">CVE catalog</a>
+   <a href="{% url 'vendors' %}">Vendors</a>
+  </nav>
+  <form role="search" class="search" action="{% url 'cves' %}">
+    <button aria-label="Search catalog"><svg aria-hidden="true"><use href="#i-find"/></svg></button>
+    <input id="q" type="search" name="search" aria-label="Search the full CVE catalog" placeholder="Search CVEs…" maxlength="200" required>
+    <kbd aria-hidden="true">/</kbd>
+  </form>
+  {% include 'nightwatch/theme_button.html' %}
+  <a class="account" href="{% if user.is_authenticated %}{% url 'home' %}{% else %}{% url 'account_login' %}{% endif %}">{% if user.is_authenticated %}Workspace{% else %}Sign in{% endif %}<svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+ </div>
+</header>
+<main id="main" class="wrap">
+ <header class="intro">
+  <div>
+   <h1>Vulnerability overview</h1>
+   <p class="fresh{% if stale %} stale{% endif %}"><svg aria-hidden="true"><use href="#i-clock"/></svg>
+    {% if latest %}Latest catalog update {{ latest|date:"j M Y, H:i" }} UTC{% else %}Waiting for catalog data{% endif %}{% if stale and latest %} · Data may be delayed{% endif %}</p>
+  </div>
+  {% include 'nightwatch/controls.html' %}
+ </header>
+ {% if custom %}<div class="ts-current">{{ caption }} <span>· UTC</span><a href="{{ periods.1.2 }}">Reset to 7 days</a></div>{% endif %}
+ {% if term or scope != 'all' %}<div class="notice"><span>Showing trends, severity and records for <strong>{{ scope_label }}</strong></span><a href="{{ reset }}">Clear filter ×</a></div>{% endif %}
+ <section class="summary" aria-label="CVEs published during {{ caption }}">
+  {% for c in cards %}
+   <a class="panel card {{ c.key }}" href="{{ c.url }}">
+    <span class="card-label"><span class="symbol"><svg aria-hidden="true"><use href="#i-{{ c.key }}"/></svg></span>{{ c.title }}</span>
+    <span class="metric">{{ c.count }}</span>
+    <svg class="spark" aria-hidden="true" viewBox="0 0 1000 100" preserveAspectRatio="none">
+     <defs><linearGradient id="tint-{{ c.key }}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/></linearGradient></defs>
+     {% if not c.flat %}<polygon stroke="none" fill="url(#tint-{{ c.key }})" points="{{ c.area }}"/>{% endif %}
+     <polyline vector-effect="non-scaling-stroke" points="{{ c.points }}"/>
+    </svg>
+   </a>
+  {% endfor %}
+ </section>
+ <div class="grid">
+  <section class="panel box trend" aria-labelledby="publication">
+   <header class="between">
+    <div><h2 id="publication">CVEs over time</h2><p>{{ interval }} totals · {{ start|date:"j M, H:i" }} – {{ end|date:"j M, H:i" }} UTC</p></div>
+    <div class="segmented toggle" hidden role="group" aria-label="Chart style">
+     <button type="button" aria-label="Line chart" title="Line chart" data-mode="line" aria-pressed="true"><svg aria-hidden="true"><use href="#i-line"/></svg></button>
+     <button type="button" aria-label="Bar chart" title="Bar chart" data-mode="bars" aria-pressed="false"><svg aria-hidden="true"><use href="#i-bars"/></svg></button>
+    </div>
+   </header>
+   <div class="plot timeline" role="group" aria-label="Publication timeline. Use left and right arrows to inspect intervals.">
+    {% for label in scale %}<div class="rule r{{ forloop.counter0 }}"><span>{{ label }}</span></div>{% endfor %}
+    <svg class="curve" aria-hidden="true" viewBox="0 0 1000 100" preserveAspectRatio="none">
+     <defs><linearGradient id="blue-fill" x2="0" y2="1"><stop stop-color="#4766ef" stop-opacity=".26"/><stop offset="1" stop-color="#4766ef" stop-opacity=".025"/></linearGradient></defs>
+     {% if not plot.flat %}<polygon points="{{ plot.area }}" stroke="none" fill="url(#blue-fill)"/>{% endif %}
+     <polyline points="{{ plot.points }}" vector-effect="non-scaling-stroke"/>
+    </svg>
+    {% for t in ticks %}
+     <a class="tick" href="{{ t.url }}" style="--height:{{ t.height }}%" aria-label="{{ t.when }}, {{ t.count }} CVEs" data-time="{{ t.when }}" data-value="{{ t.count }} CVEs">
+      <span class="bar"></span><span class="point"></span>
+      {% if t.major %}<span aria-hidden="true" class="axis{% if not t.minor %} aux{% endif %}">{{ t.label }}</span>{% endif %}
+     </a>
+    {% endfor %}
+    {% if plot.flat %}<p class="no-results">No new CVEs in this selection.</p>{% endif %}
+   </div>
+  </section>
+  <section class="panel box severity" aria-labelledby="severity">
+   <header class="between"><h2 id="severity">Severity breakdown</h2><a class="info" href="#method" aria-label="How severity is calculated" title="How severity is calculated"><svg aria-hidden="true"><use href="#i-info"/></svg></a></header>
+   <div class="split">
+    <div class="ring">
+     <svg aria-hidden="true" viewBox="0 0 120 120">
+      <circle r="50" cx="60" cy="60" stroke="#eef1f7"/>
+      {% for s in legend %}{% if s.size %}<a tabindex="-1" href="{{ s.url }}"><title>{{ s.title }} · {{ s.count }} CVEs ({{ s.pct }})</title><circle class="{{ s.key }}" cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="{{ s.size }} 100" stroke-dashoffset="{{ s.offset }}"/></a>{% endif %}{% endfor %}
+     </svg>
+     <strong>{{ urgent_pct }}</strong><span>Critical + high</span>
+    </div>
+    <div class="legend">
+     {% for s in legend %}<a class="{{ s.key }}" href="{{ s.url }}"><span class="dot"></span>{{ s.title }}<b>{{ s.count }}</b><span>{{ s.pct }}</span></a>{% endfor %}
+    </div>
+   </div>
+  </section>
+ </div>
+ <div class="grid lower">
+  <section class="panel box vendor" id="vendors" aria-labelledby="comparison">
+   <header class="between"><h2 id="comparison">Vendor comparison</h2>
+    <nav class="segmented small" aria-label="Compare vendors">
+     <a href="{{ key_url }}"{% if rank == 'key' %} aria-current="true"{% endif %}>Key vendors</a>
+     <a href="{{ top_url }}"{% if rank == 'top' %} aria-current="true"{% endif %}>Top 8</a>
+    </nav>
+   </header>
+   <div class="between detail"><p>All CVEs · {{ caption }}</p><a href="{{ sort_url }}" aria-label="Sort vendors by {% if sort == 'name' %}count{% else %}name{% endif %}"><svg aria-hidden="true"><use href="#i-sort"/></svg>{% if sort == 'name' %}Name A–Z{% else %}Most CVEs{% endif %}</a></div>
+   <div class="ranks">
+    {% for v in vendors %}<a href="{{ v.url }}"{% if v.active %} aria-current="true"{% endif %} title="View {{ v.name }} trends">
+      <span>{{ v.name }}</span><span class="track"><span style="width:{{ v.width }}%"></span></span><b>{{ v.count }}</b>
+    </a>{% empty %}<p>No vendor assignments in this period.</p>{% endfor %}
+   </div>
+  </section>
+  <section class="panel box windows" aria-labelledby="windows">
+   <header class="between"><h2 id="windows"><svg aria-hidden="true"><use href="#i-windows"/></svg>Windows ecosystem</h2>
+    <a class="text-link" href="{{ win_url }}">Explore <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></header>
+   <p>All vendors · {{ caption }}</p>
+   <div class="win-summary"><strong>{{ win_total }}</strong> Windows-related CVEs</div>
+   <div class="winplot timeline" role="group" aria-label="Windows timeline. Use left and right arrows to inspect intervals.">
+    {% for t in ticks %}<a href="{{ t.win_url }}" class="tick" data-time="{{ t.when }}" data-value="{{ t.win_count }} CVEs · {{ t.product }} product · {{ t.text }} text" aria-label="{{ t.when }}, {{ t.product }} product matches and {{ t.text }} mentions only">
+     <span class="wintext" style="height:{{ t.text_h }}%"></span><span class="winproduct" style="height:{{ t.product_h }}%"></span>
+     {% if t.major %}<span aria-hidden="true" class="axis{% if not t.minor %} aux{% endif %}">{{ t.label }}</span>{% endif %}
+    </a>{% endfor %}
+   </div>
+   <div class="win-legend">
+    {% for item in win_parts %}<a href="{{ item.url }}" class="{{ item.key }}"><span class="dot"></span>{{ item.name }} <b>{{ item.count }}</b></a>{% endfor %}
+   </div>
+  </section>
+ </div>
+ <section class="panel records" id="records" tabindex="-1" aria-labelledby="latest">
+  <header class="between">
+   <div><h2 id="latest">{% if level %}{{ level }} CVEs{% elif slot %}CVEs in this interval{% else %}Latest CVEs{% endif %} <span>{{ record_count }}</span></h2>
+    <p>{{ scope_label }} · {% if slot %}{{ slot.when }}{% else %}{{ caption }}{% endif %}</p></div>
+   {% if level or slot %}<a class="text-link" href="{{ clear }}">Clear selection ×</a>{% else %}<a class="text-link" href="{% url 'cves' %}?catalog=1">Full catalog <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>{% endif %}
+  </header>
+  {% if records %}
+   <table><thead><tr><th>CVE ID</th><th>Summary</th><th>CVSS</th><th>Published (UTC)</th></tr></thead>
+    <tbody>{% for record in records %}<tr>
+     <td><a href="{% url 'cve' record.row.cid %}">{{ record.row.cid }}</a>{% if record.row.kev %} <span class="flag">CISA KEV</span>{% endif %}</td>
+     <td><div>{% if record.wintext %}<span class="flag">Text only</span> {% endif %}{{ record.title }}</div></td>
+     <td><span class="badge {{ record.row.level }}">{{ record.row.score }} {{ record.severity }}</span>{% if record.row.version %}<small>v{{ record.row.version }}</small>{% endif %}</td>
+     <td>{{ record.row.time|date:"j M Y, H:i" }}</td>
+    </tr>{% endfor %}</tbody>
+   </table>
+   <nav class="pagination" aria-label="Matching CVEs">{% if previous %}<a href="{{ previous }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if next %}<a href="{{ next }}">Next →</a>{% endif %}</nav>
+  {% else %}<div class="empty">No records match this selection. <a href="{{ reset }}">Show all CVEs</a></div>{% endif %}
+ </section>
+ <details id="method" class="method">
+  <summary>How the dashboard counts CVEs</summary>
+  <p>Each CVE is counted once per group by its OpenCVE publication time. The latest snapshot covers records through {{ cutoff|date:"j M Y, H:i" }} UTC. The dashboard checks the local catalog every five minutes on request. The upstream import runs hourly.</p>
+  <p>Severity uses CVSS 3.1 when available, then 4.0, then 3.0. Unscored means none of those scores was available. Known exploited counts CVEs published during this period that appear in CISA’s Known Exploited Vulnerabilities catalog, regardless of when they were added to it.</p>
+  <p>Type a vendor, product, title or CVE ID in the filter. Text searches match part of a name or title. Choose a suggestion for an exact vendor or Windows group. The vendor and Windows charts always compare the entire period. A CVE may affect several vendors or have no vendor assigned. Select a vendor to filter the summary, timeline, severity and records.</p>
+  <p>Windows includes affected product names across vendors and separate text-only matches in titles or descriptions. Matching covers Windows and terms such as Win32, Win64 and WinRM. A mention can be incidental. Check affected versions on the CVE detail page before acting.</p>
+ </details>
+</main>
+<footer class="wrap between"><span>Nightwatch · Powered by OpenCVE</span><a href="{% url 'statistics' %}">Catalog statistics <svg aria-hidden="true"><use href="#i-external"/></svg></a></footer>
+<div id="tooltip" role="tooltip" hidden><span></span><b></b></div>
+<aside id="touch-detail" hidden aria-label="Selected chart interval">
+ <div aria-live="polite"><span></span><b></b></div>
+ <div><button type="button" aria-label="Previous interval">←</button><button type="button" aria-label="Next interval">→</button><a>View CVEs →</a><button type="button" aria-label="Close chart detail">×</button></div>
+</aside>
+{% endtimezone %}
+</body>
+</html>

@@ -1,0 +1,76 @@
+"""Run with python3 -m unittest discover -s tests -v. No network or Docker daemon required."""
+import ast
+import base64
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import deploy
+
+
+class PackageTests(unittest.TestCase):
+    def generate(self, directory, url="https://cve.example.org"):
+        env = Path(directory) / "runtime.env"
+        deploy.initialize(url, 8000, 8080, env)
+        return dict(line.split("=", 1) for line in env.read_text().splitlines())
+
+    def test_secrets_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            a = self.generate(first)
+            b = self.generate(second)
+            for key in ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "FERNET_KEY",
+                        "AIRFLOW_SECRET_KEY", "AIRFLOW_ADMIN_PASSWORD"):
+                self.assertNotEqual(a[key], b[key])
+            self.assertEqual(len(base64.urlsafe_b64decode(a["FERNET_KEY"])), 32)
+            with self.assertRaises(FileExistsError):
+                self.generate(first)
+
+    def test_invalid_urls_and_ports(self):
+        for url in ("http://corp.example", "https://x/path", "https://a@b", "https://x/",
+                    "https://*.example", "https://x\nOTHER=1", "localhost:8000", "https://x:70000"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                deploy.origin(url)
+        with self.assertRaises(ValueError):
+            deploy.initialize("http://localhost:8000", 8000, 8000, Path("/unused"))
+
+    def test_compose(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.generate(folder)
+            env = Path(folder) / "runtime.env"
+            with patch.object(deploy, "ENV", env):
+                url, port = deploy.validate()
+                self.assertEqual((url.hostname,port), ("cve.example.org",8000))
+                services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
+                self.assertEqual(len(services), 9)
+                for name, service in services.items():
+                    if name in ("nginx", "redis", "postgres"):
+                        self.assertRegex(service["image"], r"@sha256:[0-9a-f]{64}$")
+                    else:
+                        self.assertTrue(service["image"].startswith("nightwatch-opencve/"))
+                for name in ("airflow-worker","airflow-scheduler","airflow-webserver"):
+                    data = services[name]["environment"]
+                    self.assertEqual(data["AIRFLOW__OPENCVE__WEB_BASE_URL"],url.geturl())
+                    self.assertNotIn("_AIRFLOW_WWW_USER_PASSWORD", data)
+                env.write_text(env.read_text().replace("SMTP_IMPLICIT_TLS=false","SMTP_IMPLICIT_TLS=true"))
+                with self.assertRaises(ValueError):
+                    deploy.validate()
+
+    def test_locks_and_sources(self):
+        for name in ("web","scheduler"):
+            root = deploy.ROOT / name
+            for src in root.rglob("*.py"):
+                ast.parse(src.read_text(encoding="utf-8"), filename=str(src))
+            content = (root / "requirements.lock").read_text()
+            lines = content.replace("\\\n"," ").splitlines()
+            self.assertGreater(len(lines), 40)
+            for line in lines:
+                self.assertRegex(line, r"^[\w.-]+==\S+\s+--hash=sha256:[a-f0-9]{64}")
+            dockerfile = (root / "Dockerfile").read_text()
+            self.assertRegex(dockerfile,r"^FROM \S+@sha256:[0-9a-f]{64}")
+            self.assertIn("--require-hashes", dockerfile)
+            self.assertNotIn("git clone",dockerfile)
+        for src in (deploy.ROOT / "web").rglob("*.html"):
+            for name in re.findall(r"{% (?:include|extends) ['\"](nightwatch/[^'\"]+)['\"]",src.read_text(encoding="utf-8")):
+                self.assertTrue((deploy.ROOT / "web/templates" / name).is_file(),name)

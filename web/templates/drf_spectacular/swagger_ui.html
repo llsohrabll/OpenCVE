@@ -1,0 +1,9 @@
+{% extends "drf_spectacular/swagger_ui.html" %}{% load static %}
+{% block head %}{{ block.super }}
+<link rel="icon" href="{% static 'nightwatch/mark.svg' %}">
+<link rel="stylesheet" href="{% static 'nightwatch/tools-v1.css' %}">
+{% include 'nightwatch/theme.html' %}
+{% endblock %}
+{% block body %}
+<header class="nw-api"><a href="{% url 'home' %}"><img width="30" height="33" src="{% static 'nightwatch/mark.svg' %}" alt="">{% include 'nightwatch/brand.html' %} <span>API documentation</span></a>{% include 'nightwatch/theme_button.html' %}</header>
+{{ block.super }}{% endblock %}

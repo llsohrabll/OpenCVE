@@ -1,0 +1,25 @@
+name: Verify clean Docker install
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - run: python3 deploy.py init
+      - run: python3 deploy.py build
+      - run: python3 deploy.py up
+      - run: python3 deploy.py check
+      - run: docker compose exec -T webserver python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_private.py
+      - name: Show service states
+        if: always()
+        run: docker compose ps --all
+      - name: Stop temporary runner services
+        if: always()
+        run: docker compose down

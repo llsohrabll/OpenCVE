@@ -1,0 +1,18 @@
+@font-face{font-family:Inter;src:url(inter-5.3.2.woff2) format("woff2");font-weight:100 900;font-display:swap}
+html:root{--font-family-primary:Inter,system-ui,sans-serif;--primary:#354fae;--secondary:#101d36;--header-bg:#101d36;--header-color:#fff;--header-branding-color:white;--default-button-bg:#3757db;--default-button-hover-bg:#2442b3;--button-bg:#3757db;--button-hover-bg:#2442b3;--breadcrumbs-bg:#233758;--breadcrumbs-link-fg:white;--breadcrumbs-fg:#c4d2ec;--object-tools-bg:#3453c9;--object-tools-hover-bg:#213f9a}
+html[data-theme=light]{--body-bg:#f5f7fb;--body-fg:#162540;--body-quiet-color:#55647c;--body-loud-color:#101d36;--link-fg:#2d4dbe;--darkened-bg:#edf2fa;--hairline-color:#dfe5ef}
+#header,.nw-api{background:#101d36;color:white;padding:16px 3.5%}
+#site-name a,.nw-api a{display:flex;align-items:center;gap:10px;font:680 21px Inter,system-ui,sans-serif;letter-spacing:-.7px;color:white;text-decoration:none}
+#site-name a span,.nw-api span{font-size:14px;color:#cbd6ed;font-weight:510;letter-spacing:0;border-left:1px solid #ffffff40;margin-left:6px;padding-left:16px}
+#header #site-name a:link,#header #site-name a:visited{color:white}
+#user-tools{letter-spacing:0;text-transform:none;font-weight:500;font-size:13px}
+#container #user-tools a{font-size:13px;letter-spacing:0;text-transform:none}
+#content h1{font-weight:660;letter-spacing:-.7px}
+#content .module,#content .submit-row,#content #changelist-filter{border-radius:11px;overflow:auto;box-shadow:0 2px 6px #101d3610}
+#content .module caption,#content .module h2,#content #changelist-filter h2{padding:12px 15px;font-weight:600;letter-spacing:0;text-transform:none;font-size:14px}
+#content th,#content td{padding:12px}#content input:not([type=checkbox],[type=radio]),#content select,#content textarea,#content .button,#content .deletelink{border-radius:7px}
+#content .object-tools a{font-size:12px;letter-spacing:0;text-transform:none;padding:8px 14px;border-radius:8px}
+body:has(.nw-api){background:#f5f7fb}
+.swagger-ui .info .title,.swagger-ui .opblock-tag,.swagger-ui .info p{font-family:Inter,system-ui,sans-serif;color:#142744}
+.swagger-ui .opblock{border-radius:9px;box-shadow:none}
+@media(max-width:600px){#site-name a,.nw-api a{font-size:18px}#site-name a span,.nw-api span{font-size:12px;padding-left:9px}#content th,#content td{padding:9px}}

@@ -1,0 +1,186 @@
+name: nightwatch-opencve
+
+x-web: &web
+  image: nightwatch-opencve/web:3.1.0-1
+  pull_policy: never
+  environment:
+    OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?Run python3 deploy.py init}"
+    OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+    OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
+    OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
+    OPENCVE_MITRE_REPO_PATH: /app/repositories/cvelistV5
+    OPENCVE_NVD_REPO_PATH: /app/repositories/opencve-nvd
+    OPENCVE_REDHAT_REPO_PATH: /app/repositories/opencve-redhat
+    OPENCVE_VULNRICHMENT_REPO_PATH: /app/repositories/vulnrichment
+    SMTP_HOST: "${SMTP_HOST:-}"
+    SMTP_USER: "${SMTP_USER:-}"
+    SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+    SMTP_PORT: "${SMTP_PORT:-587}"
+    SMTP_FROM: "${SMTP_FROM:-}"
+    SMTP_IMPLICIT_TLS: "${SMTP_IMPLICIT_TLS:-false}"
+    SMTP_STARTTLS: "${SMTP_STARTTLS:-true}"
+  volumes:
+    - repositories:/app/repositories:ro
+    - staticfiles:/app/static
+
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+  AIRFLOW__CELERY__RESULT_BACKEND: "db+postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+  AIRFLOW__CELERY__BROKER_URL: redis://redis:6379/1
+  AIRFLOW__CELERY__WORKER_CONCURRENCY: "${WORKER_CONCURRENCY:-4}"
+  AIRFLOW__CORE__FERNET_KEY: "${FERNET_KEY:?}"
+  AIRFLOW__WEBSERVER__SECRET_KEY: "${AIRFLOW_SECRET_KEY:?}"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+  AIRFLOW_CONN_OPENCVE_POSTGRES: "postgres://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+  AIRFLOW_CONN_OPENCVE_REDIS: '{"conn_type":"redis","host":"redis","port":6379,"extra":{"db":3}}'
+  AIRFLOW__OPENCVE__WEB_BASE_URL: "${PUBLIC_URL:?}"
+  AIRFLOW__OPENCVE__START_DATE: "${FIRST_RUN_DATE:?}"
+  AIRFLOW__OPENCVE__START_DATE_SYNC_WEAKNESSES: "${FIRST_RUN_DATE:?}"
+  AIRFLOW__OPENCVE__START_DATE_SUMMARIZE_REPORTS: "${FIRST_RUN_DATE:?}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_HOST: "${SMTP_HOST:-localhost}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_USER: "${SMTP_USER:-}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_MAIL_FROM: "${SMTP_FROM:-}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_PORT: "${SMTP_PORT:-587}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_USE_TLS: "${SMTP_IMPLICIT_TLS:-false}"
+  AIRFLOW__OPENCVE__NOTIFICATION_SMTP_START_TLS: "${SMTP_STARTTLS:-true}"
+  DUMB_INIT_SETSID: "0"
+  SQLALCHEMY_SILENCE_UBER_WARNING: "1"
+
+x-airflow: &airflow
+  image: nightwatch-opencve/airflow:3.1.0-1
+  pull_policy: never
+  environment: *airflow-env
+  volumes:
+    - repositories:/home/airflow/repositories
+    - airflow-logs:/opt/airflow/logs
+  restart: unless-stopped
+  depends_on:
+    airflow-init:
+      condition: service_completed_successfully
+    web-init:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:15@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: opencve
+      POSTGRES_USER: opencve
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}"
+    volumes:
+      - postgres-db:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/10-opencve.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "opencve", "-d", "opencve"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis/redis-stack@sha256:5d5154123426693540ea6c1d9e638eae2bf2024879c839db6fcfdd7717e817c7
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow
+    restart: "no"
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: "${AIRFLOW_ADMIN_PASSWORD:?}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web-init:
+    <<: *web
+    restart: "no"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    command: ["sh", "-ec", "python manage.py check && python manage.py migrate --noinput && python manage.py collectstatic --noinput --verbosity 0"]
+
+  airflow-scheduler:
+    <<: *airflow
+    build: ./scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+  airflow-webserver:
+    <<: *airflow
+    command: webserver
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+  airflow-worker:
+    <<: *airflow
+    command: celery worker
+    healthcheck:
+      test: ["CMD-SHELL", "celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 20s
+      retries: 8
+      start_period: 60s
+
+  webserver:
+    <<: *web
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "/app/opencve/web/healthcheck.py"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+
+  nginx:
+    image: nginx:trixie@sha256:d7651a0bea498cc758e97b83fd83bfd43971169f4a5ef8009ccda1cec48813e7
+    restart: unless-stopped
+    depends_on:
+      webserver:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8000}:80"
+    environment:
+      PUBLIC_SCHEME: "${PUBLIC_SCHEME:?}"
+      NGINX_ENVSUBST_FILTER: "^PUBLIC_SCHEME$$"
+    volumes:
+      - ./docker/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - staticfiles:/var/www/opencve/static:ro
+
+volumes:
+  postgres-db:
+  staticfiles:
+  repositories:
+  redis-data:
+  airflow-logs:

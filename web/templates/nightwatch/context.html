@@ -1,0 +1,12 @@
+{% with route=request.resolver_match.url_name %}
+{% if route == 'home' %}<p>Your saved dashboards, project updates and assigned reviews.</p>
+{% elif route == 'cves' %}<p>Search by CVE ID, product or keyword. Use the query builder to combine filters.</p>
+{% elif route == 'vendors' %}<p>Browse publishers and products to find related vulnerabilities{% if user.is_authenticated %} or manage subscriptions{% endif %}.</p>
+{% elif route == 'weaknesses' %}<p>Look up a weakness by CWE ID or name to find related CVEs.</p>
+{% elif route == 'list_views' %}<p>Run a saved search or refine the filters your team uses for review.</p>
+{% elif route == 'list_projects' %}<p>Manage the products, subscriptions and reviews for each team.</p>
+{% elif route == 'list_organizations' %}<p>Manage your workspaces, members and access.</p>
+{% elif route == 'settings_profile' or route == 'tags' or route == 'settings_password' %}<p>Manage your personal preferences, tags and account access.</p>
+{% elif route == 'statistics' %}<p>Explore the distribution of vulnerabilities in the OpenCVE catalog.</p>
+{% endif %}
+{% endwith %}

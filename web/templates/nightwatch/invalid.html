@@ -1,0 +1,8 @@
+{% extends "users/base.html" %}
+{% block title %}Invalid filter · Nightwatch{% endblock %}
+{% block header %}Check your filters{% endblock %}
+{% block content %}
+<p>Choose a time range within the last 90 days. The start date must be on or before the end date.</p>
+<p>Enter up to 80 characters for a vendor, product, title or CVE ID. Use plain text and one value per filter.</p>
+<a class="btn btn-primary" href="{% url 'public_overview' %}">Return to overview</a>
+{% endblock %}

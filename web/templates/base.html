@@ -1,0 +1,38 @@
+{% load static opencve_extras %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d36">
+  <meta name="description" content="{% block meta_description %}Explore CVEs, track affected products and manage your organization's vulnerability reviews.{% endblock %}">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <link rel="canonical" href="{{ canonical_url }}">
+  <title>{% block title %}Nightwatch{% endblock %}</title>
+  {% include 'styles.html' %}
+  {% if request.resolver_match.url_name == 'company_overview' or request.resolver_match.url_name == 'company_compare' or request.resolver_match.url_name == 'company_kev' %}
+    <link rel="stylesheet" href="{% static 'css/company-analytics-v1.css' %}">
+  {% endif %}
+  {% include 'nightwatch/head.html' %}
+</head>
+<body class="nw {% if user.is_authenticated %}member{% else %}guest{% endif %} nw-{{ request.resolver_match.url_name }}">
+  <a class="nw-skip" href="#main">Skip to content</a>
+  {% include 'nightwatch/icons.html' %}
+  {% include 'nightwatch/top.html' %}
+  {% if user.is_authenticated %}{% include 'nightwatch/side.html' %}{% endif %}
+  <div class="nw-page">
+    <main id="main" class="nw-main" tabindex="-1">
+      <header class="nw-intro">
+        <h1>{% block navbar_title %}Nightwatch{% endblock %}</h1>
+        {% include 'nightwatch/context.html' %}
+      </header>
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="nw-footer">
+      <span>Nightwatch · Powered by OpenCVE</span>
+      <a href="{% url 'api-v2-docs' %}" target="_blank" rel="noopener noreferrer">API documentation <span aria-hidden="true">↗</span></a>
+    </footer>
+  </div>
+  {% include 'scripts.html' %}
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

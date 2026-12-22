@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} · {{ block.super }}{% endblock %}
+{% block navbar_title %}{{ title }}{% endblock %}
+
+{% block content %}
+<section class="content co-insights" aria-label="{{ title }}">
+  <header class="co-intro">
+    <div>
+      <strong class="co-org">{{ org_name }}</strong>
+      {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
+    </div>
+    {% if refreshed_at %}<span class="co-meta">Page generated {{ refreshed_at }}</span>{% endif %}
+  </header>
+
+  <form method="get" class="co-panel co-filters" aria-label="Filter matching CVEs">
+    {% for field in filters %}
+      <div>
+        <label for="co-filter-{{ forloop.counter }}">{{ field.label }}</label>
+        <select id="co-filter-{{ forloop.counter }}" name="{{ field.name }}">
+          {% for value, label in field.options %}
+            <option value="{{ value }}"{% if value == field.value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    {% endfor %}
+    <div class="co-actions">
+      <button type="submit">Apply</button>
+      <a href="?">Reset</a>
+    </div>
+  </form>
+
+  {% if error %}
+    <p class="co-alert" role="alert">{{ error }}</p>
+  {% else %}
+    <section class="co-overview" aria-label="Summary of filtered subscriptions">
+      <dl class="co-totals">
+        <div><dt>Matching CVEs</dt><dd>{{ total }}</dd></div>
+        <div><dt>In CISA KEV</dt><dd>{{ kev_total }}</dd></div>
+        <div><dt>No CVSS 3.1 score</dt><dd>{{ unscored_total }}</dd></div>
+      </dl>
+      <div class="co-note">
+        <span>Check versions and enabled features to confirm exposure. A CVE can match several groups.</span>
+        <a href="#records">View records</a>
+      </div>
+    </section>
+
+    {% if total %}
+      <div class="co-charts">
+        {% for chart in charts %}
+          <section class="co-panel co-chart co-{{ chart.kind }}" aria-labelledby="co-chart-{{ forloop.counter }}">
+            <h2 id="co-chart-{{ forloop.counter }}">{{ chart.title }}</h2>
+            {% if chart.hint %}<p class="co-meta">{{ chart.hint }}</p>{% endif %}
+            {% if chart.bars %}
+              <ul class="co-bars">
+                {% for bar in chart.bars %}
+                  <li>
+                    <a href="{{ bar.href }}"{% if bar.selected %} aria-current="true"{% endif %}>
+                      <span>{{ bar.label }}</span>
+                      <meter min="0" max="100" value="{{ bar.percent }}" aria-hidden="true"></meter>
+                      <strong>{{ bar.count }}</strong>
+                      <span class="sr-only"> CVEs in {{ chart.title }}. View matching records.</span>
+                    </a>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="co-empty">No data for this chart in the current selection.</p>
+            {% endif %}
+            {% if chart.footer %}<p class="co-meta co-foot">{{ chart.footer }}</p>{% endif %}
+          </section>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <section class="co-panel co-records" id="records" tabindex="-1" aria-labelledby="co-results-heading">
+      <header class="co-record-head">
+        <div>
+          <h2 id="co-results-heading">{{ record_count }} matching CVE{{ record_count|pluralize }}</h2>
+          {% if drill_label %}<p class="co-meta">{{ drill_label }}</p>{% endif %}
+        </div>
+        {% if drill_label %}<a href="{{ clear_url }}">Clear chart selection</a>{% endif %}
+      </header>
+      {% if records %}
+        <table role="table">
+          <caption class="sr-only">Matching CVE records{% if drill_label %} for {{ drill_label }}{% endif %}</caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">Vulnerability</th>
+              <th role="columnheader" scope="col">Vendor</th>
+              <th role="columnheader" scope="col">Severity</th>
+              <th role="columnheader" scope="col">CISA KEV</th>
+              <th role="columnheader" scope="col">{{ date_label }}</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {% for row in records %}
+              <tr role="row">
+                <th scope="row" role="rowheader">
+                  <a href="{% url 'cve' cve_id=row.cve_id %}">{{ row.cve_id }}</a>
+                  {% if row.title %}<span class="co-summary">{{ row.title }}</span>{% endif %}
+                </th>
+                <td role="cell"><span class="co-mobile-label" aria-hidden="true">Vendor</span><span>{{ row.vendor_text|default:"Unknown" }}</span></td>
+                <td role="cell"><span class="co-mobile-label" aria-hidden="true">Severity</span><span>{{ row.severity }}{% if row.score %} <strong>{{ row.score }}</strong>{% endif %}</span></td>
+                <td role="cell"><span class="co-mobile-label" aria-hidden="true">CISA KEV</span>{% if row.kev %}<strong class="co-kev">Listed</strong>{% else %}<span>No</span>{% endif %}</td>
+                <td role="cell"><span class="co-mobile-label" aria-hidden="true">{{ date_label }}</span><span>{{ row.date }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if pages > 1 %}
+          <nav class="co-pager" aria-label="CVE record pages">
+            {% if prev_url %}<a rel="prev" href="{{ prev_url }}">Previous</a>{% endif %}
+            <span>Page {{ page_num }} of {{ pages }}</span>
+            {% if next_url %}<a rel="next" href="{{ next_url }}">Next</a>{% endif %}
+          </nav>
+        {% endif %}
+      {% else %}
+        <p class="co-empty">
+          {% if drill_label %}No records for this chart selection. <a href="{{ clear_url }}">View all filtered records</a>.
+          {% else %}No CVEs match these filters. Try a broader selection or <a href="?">reset all filters</a>.{% endif %}
+        </p>
+      {% endif %}
+    </section>
+  {% endif %}
+</section>
+{% endblock %}

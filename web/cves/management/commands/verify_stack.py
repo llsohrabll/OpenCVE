@@ -1,0 +1,36 @@
+"""Read-only public checks with no assumptions about installed data."""
+from urllib.parse import urlsplit
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.test import Client
+from django.urls import resolve, Resolver404
+
+
+class Command(BaseCommand):
+    def handle(self, *args, **options):
+        host = urlsplit(settings.WEB_BASE_URL).netloc
+        client = Client(HTTP_HOST=host)
+        checks = [
+            ("/", 200, b"Vulnerability overview"),
+            ("/overview/?period=custom&unit=hours&amount=6&term=Windows", 200, b"ts-filter"),
+            ("/overview/?period=custom&unit=days&amount=91", 400, b"Check your filters"),
+            ("/overview/?term=%3Cinvalid%3E", 400, b"Check your filters"),
+            ("/cve/?catalog=1", 200, b"nw-catalog"),
+            ("/login/", 200, b"nw-login"),
+            ("/settings/login/", 200, b"nw-login"),
+            ("/company/", 302, b""),
+        ]
+        for path, code, marker in checks:
+            response = client.get(path, secure=True)
+            if response.status_code != code or marker not in response.content:
+                raise CommandError(f"Check failed for {path} (HTTP {response.status_code})")
+            if code == 200 and (b"/nightwatch/theme.js" not in response.content or
+                                b"password/reset/" in response.content):
+                raise CommandError(f"Unexpected theme or recovery link on {path}")
+        for suffix in ("", "done/", "key/1-sample/", "key/done/"):
+            try:
+                resolve("/settings/password/reset/" + suffix)
+            except Resolver404:
+                continue
+            raise CommandError("Password recovery is reachable")
+        self.stdout.write("Nightwatch public pages, filters, account routes and access checks passed")

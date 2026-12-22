@@ -1,0 +1,30 @@
+{% load opencve_extras %}
+
+<div class="box box-primary" id="cve-remediation">
+    <div class="box-header">
+        <div class="box-title">Remediation</div>
+    </div>
+    <div class="box-body">
+        {% if cve.solution or cve.workaround %}
+
+            {% if cve.solution %}
+            <p><strong>Vendor Solution</strong></p>
+            <p>{{ cve.solution }}</p>
+            {% endif %}
+
+            {% if cve.workaround %}
+            {% if cve.solution %}<hr>{% endif %}
+            <p><strong>Vendor Workaround</strong></p>
+            <p>{{ cve.workaround }}</p>
+            {% endif %}
+
+        {% else %}
+            <p class="text-muted">
+                <em>No vendor fix or workaround currently provided.</em>
+            </p>
+            <p class="text-muted small">
+                <em>Additional remediation guidance may be available on <a href="https://www.opencve.io" target="_blank" rel="noopener">OpenCVE Cloud</a>.</em>
+            </p>
+        {% endif %}
+    </div>
+</div>

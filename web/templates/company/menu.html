@@ -1,0 +1,13 @@
+{% load opencve_extras %}
+{% if user.is_authenticated and request.current_organization and accessible_projects %}
+<li class="treeview {% is_active_link 'company_overview' 'company_compare' 'company_kev' %}">
+  <a href="#"><i class="fa fa-bar-chart" aria-hidden="true"></i> <span>Company insights</span>
+    <span class="pull-right-container"><i class="fa fa-angle-left pull-right" aria-hidden="true"></i></span>
+  </a>
+  <ul class="treeview-menu">
+    <li class="{% is_active_link 'company_overview' %}"><a href="{% url 'company_overview' %}"><i class="fa fa-dashboard" aria-hidden="true"></i> Overview</a></li>
+    <li class="{% is_active_link 'company_compare' %}"><a href="{% url 'company_compare' %}"><i class="fa fa-columns" aria-hidden="true"></i> Compare vendors</a></li>
+    <li class="{% is_active_link 'company_kev' %}"><a href="{% url 'company_kev' %}"><i class="fa fa-shield" aria-hidden="true"></i> Known exploitation</a></li>
+  </ul>
+</li>
+{% endif %}

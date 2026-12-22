@@ -1,0 +1,10 @@
+*
+!dags/
+!dags/**
+!requirements.lock
+!airflow.cfg
+!seed.py
+!verify_dags.py
+**/__pycache__
+**/*.pyc
+**/.env*

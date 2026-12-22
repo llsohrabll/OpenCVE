@@ -1,0 +1,21 @@
+{% load nightwatch_ui opencve_extras %}
+{% nw_rating cve as score %}
+{% if cve.title %}<p class="nw-fulltitle">{{ cve.title }}</p>{% endif %}
+<div class="nw-summary">
+ <a href="#cve-metrics" data-metric="{{ score.tab }}"><span><svg aria-hidden="true"><use href="#i-critical"/></svg>Severity{% if score.version %} · CVSS {{ score.version }}{% endif %}</span><strong>{% include 'nightwatch/score.html' %}</strong></a>
+ <a href="#cve-metrics" data-metric="epss"><span><svg aria-hidden="true"><use href="#i-line"/></svg>EPSS probability</span><strong>{% if cve.epss.data.score != None %}{{ cve.epss.data.score|epss_badge_display }}{% else %}Unavailable{% endif %}</strong></a>
+ <a href="#cve-metrics" data-metric="kev"><span><svg aria-hidden="true"><use href="#i-kev"/></svg>CISA KEV</span><strong>{% if cve.kev.data.dateAdded %}<span class="nw-kev">Known exploited</span>{% else %}Not listed{% endif %}</strong></a>
+ <div><span><svg aria-hidden="true"><use href="#i-clock"/></svg>Published</span><strong>{{ cve.created_at|date:"j M Y" }}</strong><small>Updated {{ cve.updated_at|date:"j M Y" }}</small></div>
+</div>
+<nav class="nw-jump" aria-label="CVE sections">
+ <a href="#cve-overview">Overview</a><a href="#cve-affected">Affected products</a>
+ <a href="#cve-remediation">Remediation</a><a href="#cve-tracking">Tracking</a>
+ <a href="#cve-advisories">Advisories</a><a href="#cve-metrics">Metrics</a>
+ <a href="#cve-references">References</a><a href="#cve-analysis">Analysis</a><a href="#cve-history">History</a>
+</nav>
+{% with info=cve.enrichment_json.analysis.en.value.summary %}
+ {% if info.action or info.impact %}<div class="box"><div class="box-body">
+  {% if info.impact %}<p><b>Impact</b> {{ info.impact }}</p>{% endif %}
+  {% if info.action %}<p><b>Action</b> {{ info.action }}</p>{% endif %}
+ </div></div>{% endif %}
+{% endwith %}

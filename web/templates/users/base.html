@@ -1,0 +1,29 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Nightwatch{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d36">
+  <link rel="stylesheet" href="{% static 'css/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% static 'css/font-awesome.min.css' %}">
+  {% include 'nightwatch/head.html' %}
+</head>
+<body class="nw nw-auth">
+  <header class="nw-auth-nav">
+    <a class="nw-brand" href="{% url 'home' %}"><img width="33" height="36" src="{% static 'nightwatch/mark.svg' %}" alt="">{% include 'nightwatch/brand.html' %}</a>
+    {% include 'nightwatch/theme_button.html' %}
+    <a href="{% url 'public_overview' %}">Public overview <i class="fa fa-arrow-right" aria-hidden="true"></i></a>
+  </header>
+  <main class="nw-auth-main">
+   <div class="nw-auth-card">
+    <img class="nw-auth-mark" width="46" height="50" src="{% static 'nightwatch/mark.svg' %}" alt="">
+    <h1>{% block header %}{% endblock %}</h1>
+    {% for message in messages %}<div class="alert alert-{{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+    <div class="nw-auth-links">{% block links %}{% endblock %}</div>
+   </div>
+  </main>
+  <footer>Nightwatch · Powered by OpenCVE</footer>
+</body>
+</html>

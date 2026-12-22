@@ -1,0 +1,11 @@
+{% extends "admin/base.html" %}{% load static %}
+{% block title %}{% if subtitle %}{{ subtitle }} · {% endif %}{{ title }} · Nightwatch administration{% endblock %}
+{% block extrahead %}{{ block.super }}{% include 'nightwatch/theme.html' %}
+<link rel="icon" href="{% static 'nightwatch/mark.svg' %}">
+<link rel="stylesheet" href="{% static 'nightwatch/tools-v1.css' %}">
+{% endblock %}
+{% block branding %}
+ <div id="site-name"><a href="{% url 'admin:index' %}"><img width="30" height="33" src="{% static 'nightwatch/mark.svg' %}" alt="">{% include 'nightwatch/brand.html' %} <span>Administration</span></a></div>
+ {% include 'nightwatch/theme_button.html' %}
+{% endblock %}
+{% block nav-global %}{% endblock %}

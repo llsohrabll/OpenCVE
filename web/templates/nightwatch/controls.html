@@ -1,0 +1,68 @@
+<div class="tools">
+ <form action="{% url 'public_overview' %}" class="ts-filter" role="search" aria-label="Filter dashboard">
+  <input type="hidden" name="period" value="{{ period }}">
+  {% for k,v in range_fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="scope" value="all" id="ts-scope">
+  <label for="ts-filter" class="ts-reader">Filter by vendor, product, title or CVE ID</label>
+  <div class="ts-field">
+   <svg aria-hidden="true"><use href="#i-filter"/></svg>
+   <input type="search" id="ts-filter" name="term" placeholder="Filter CVEs…" role="combobox" aria-controls="ts-options" aria-expanded="false" aria-autocomplete="list" maxlength="80" autocomplete="off" spellcheck="false" value="{% if term or scope != 'all' %}{{ scope_label }}{% endif %}">
+   <button type="submit" class="ts-go" aria-label="Apply search filter" title="Apply search"><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+  </div>
+  <div class="ts-menu" hidden>
+   <p class="ts-hint">Search a vendor, product, title or CVE ID</p>
+   <div role="listbox" id="ts-options" aria-label="Dashboard filter options">
+    <div role="option" data-key="all">All CVEs</div>
+    {% for k,v in platforms %}<div role="option" data-key="{{ k }}">{{ v }}</div>{% endfor %}
+    {% for k,v in companies %}<div role="option" data-key="{{ k }}">{{ v }}</div>{% endfor %}
+   </div>
+   <p class="ts-hint ts-tip" aria-live="polite"></p>
+  </div>
+ </form>
+ <div class="ts-period">
+  <nav class="ranges segmented" aria-label="Time range">
+   {% for key, title, url in periods %}<a href="{{ url }}"{% if period == key %} aria-current="true"{% endif %}>{{ title }}</a>{% endfor %}
+   <button type="button" class="ts-open" aria-label="Custom time range" aria-haspopup="dialog" aria-controls="ts-range" aria-expanded="false"{% if custom %} aria-current="true"{% endif %}>Custom <svg aria-hidden="true"><use href="#i-down"/></svg></button>
+  </nav>
+  <dialog id="ts-range" aria-labelledby="ts-title">
+    <header><h2 id="ts-title">Custom time range</h2><button aria-label="Close" type="button" class="ts-close">×</button></header>
+    <p>Choose a rolling window or specific dates in UTC.</p>
+    <div class="segmented ts-type">
+      <button type="button" data-panel="custom" aria-pressed="{% if period != 'dates' %}true{% else %}false{% endif %}">Rolling</button>
+      <button type="button" data-panel="dates" aria-pressed="{% if period == 'dates' %}true{% else %}false{% endif %}">Date range</button>
+    </div>
+    <form action="{% url 'public_overview' %}" id="ts-time">
+     <input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
+     <input type="hidden" name="term" value="{{ term }}"><input type="hidden" name="scope" value="{{ scope }}">
+     <fieldset data-view="custom"{% if period == 'dates' %} hidden disabled{% endif %}>
+      <input type="hidden" name="period" value="custom">
+      <div class="ts-pair">
+       <label>Last<input name="amount" type="number" step="1" min="1" max="2160" value="{{ amount }}" required></label>
+       <label>Unit<select name="unit">
+         <option value="hours"{% if unit == 'hours' %} selected{% endif %}>Hours</option>
+         <option value="days"{% if unit == 'days' %} selected{% endif %}>Days</option>
+         <option value="weeks"{% if unit == 'weeks' %} selected{% endif %}>Weeks</option>
+       </select></label>
+      </div>
+      <div class="ts-quick">
+       <button type="button" data-hours="1">1h</button><button type="button" data-hours="6">6h</button>
+       <button type="button" data-hours="12">12h</button><button type="button" data-days="3">3d</button>
+       <button type="button" data-days="14">14d</button><button type="button" data-days="60">60d</button>
+       <button type="button" data-days="90">90d</button>
+      </div>
+      <p>From one hour to 90 days. The window moves with each catalog snapshot.</p>
+     </fieldset>
+     <fieldset data-view="dates"{% if period != 'dates' %} hidden disabled{% endif %}>
+      <input type="hidden" name="period" value="dates">
+      <div class="ts-pair">
+       <label>Start date<input type="date" name="start" min="{{ earliest }}" max="{{ today }}" value="{{ first_date }}" required></label>
+       <label>End date<input type="date" name="end" min="{{ earliest }}" max="{{ today }}" value="{{ last_date }}" required></label>
+      </div>
+      <p>Includes both dates. Today’s results run through {{ cutoff|date:"H:i" }} UTC.</p>
+     </fieldset>
+     <div class="ts-actions"><button type="button" class="ts-close">Cancel</button><button type="submit" class="ts-apply">Apply range</button></div>
+    </form>
+  </dialog>
+ </div>
+</div>

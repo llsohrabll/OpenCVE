@@ -1,0 +1,78 @@
+{% load opencve_extras crispy_forms_tags humanize nightwatch_ui %}
+<section class="content nw-catalog">
+ {% include "messages.html" %}
+ <div class="nw-search-box" id="advanced-search">
+  <form method="get" action="{% url 'cves' %}" class="nw-query" role="search" aria-label="Advanced CVE search">
+    <div class="nw-query-input">
+     <label for="id_q" class="sr-only">Search query</label>
+     {{ search_form.q|as_crispy_field }}
+    </div>
+    <button type="submit" class="btn btn-primary"><i class="fa fa-search" aria-hidden="true"></i> Search</button>
+    <button type="button" class="btn btn-default" data-toggle="modal" data-target="#queryBuilderModal"><i class="fa fa-sliders" aria-hidden="true"></i> Query builder</button>
+    {% if request.current_organization %}
+     <button type="button" class="btn btn-default" id="save-view-button"><i class="fa fa-bookmark-o"></i> Save</button>
+     <button type="button" class="btn btn-default" data-toggle="modal" data-target="#modal-load-views">Load view</button>
+    {% endif %}
+  </form>
+  <div class="nw-presets">
+   <a class="nw-chip" href="{% url 'cves' %}?catalog=1">All CVEs</a>
+   <a class="nw-chip" href="{% url 'cves' %}?q=kev:true"><span class="nw-dot"></span>Known exploited</a>
+   <a class="nw-chip" href="{% url 'cves' %}?q=cvss31%3E%3D9">Critical · CVSS 3.1</a>
+   <a class="nw-chip" href="{% url 'cves' %}?q=vendor:microsoft">Microsoft</a>
+   <a class="nw-chip" href="{% url 'cves' %}?q=vendor:cisco">Cisco</a>
+   <a class="nw-chip" href="{% url 'cves' %}?q=vendor:fortinet">Fortinet</a>
+   <div class="dropdown">
+    <button type="button" class="nw-chip dropdown-toggle" data-toggle="dropdown" aria-expanded="false">More <span class="caret"></span></button>
+    <ul class="dropdown-menu">
+     <li><a href="?q=epss%3E%3D80">EPSS ≥ 80%</a></li>
+     <li><a href="?q=vendor:microsoft+AND+cvss31%3E%3D9">Critical Microsoft</a></li>
+     <li><a href="?q=vendor:apache+AND+cvss31%3E%3D7">High or critical Apache</a></li>
+     <li><a href="?q=cwe:CWE-89">SQL injection</a></li>
+     <li><a href="?q=vendor:linux+AND+product:linux_kernel">Linux kernel</a></li>
+     <li><a href="?q=cvss31%3E%3D7+AND+cvss31%3C9">High · CVSS 3.1</a></li>
+     <li><a href="?q=vendor:apache+AND+product:struts">Apache Struts</a></li>
+     <li><a href="?q=description%3A%27remote+code+execution%27">Remote code execution</a></li>
+     <li><a href="?q=cwe:CWE-79">Cross-site scripting</a></li>
+     <li><a href="?q=cvss40%3E%3D9">Critical · CVSS 4.0</a></li>
+     {% if user.is_authenticated %}<li><a href="?q=userTag%3Atocheck">My CVEs tagged tocheck</a></li>{% endif %}
+    </ul>
+   </div>
+   <a class="nw-help" href="https://docs.opencve.io/guides/advanced_search/" target="_blank" rel="noopener noreferrer">Search syntax ↗</a>
+  </div>
+ </div>
+ {% if search_form.errors %}
+  <div class="alert alert-warning">The query could not be applied. Fix the search above to see matching results.</div>
+ {% elif cves %}
+  <div class="nw-results">
+   <div class="nw-bar"><h2>Search results <span>{{ page_obj.paginator.count|intcomma }}</span></h2>
+    <a class="btn btn-default btn-sm" href="{% url 'cves_export_csv' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"><i class="fa fa-download" aria-hidden="true"></i> Export CSV</a>
+   </div>
+   <table id="nw-list">
+    <thead><tr><th>Vulnerability</th><th>Vendor &amp; product</th><th>Updated</th><th>Severity</th></tr></thead>
+    <tbody>{% for cve in cves %}
+     {% nw_rating cve as score %}{% nw_products cve as affected %}
+     <tr>
+       <td><a class="nw-id" href="{% url 'cve' cve.cve_id %}">{{ cve.cve_id }}</a>
+        {% if cve.kev.data.dateAdded %}<span class="nw-kev" title="CISA Known Exploited Vulnerabilities">CISA KEV</span>{% endif %}
+        <div class="nw-snippet">{{ cve.title|default:cve.description|default:"No description available." }}</div></td>
+       <td>{% for vendor in affected|slice:":1" %}
+         <a class="nw-vendor" href="?vendor={{ vendor.key|urlencode }}">{{ vendor.name }}</a>
+         {% if affected|length > 1 %}<a class="nw-more" href="{% url 'cve' cve.cve_id %}#cve-affected">+{{ affected|length|add:"-1" }} vendors</a>{% endif %}
+         <div>{% for product, label in vendor.entries|slice:":2" %}<a class="nw-product" href="?vendor={{ vendor.key|urlencode }}&amp;product={{ product|urlencode }}">{{ label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+         {% if vendor.more %}<a class="nw-more" href="{% url 'cve' cve.cve_id %}#cve-affected">+{{ vendor.more }} more</a>{% endif %}</div>
+        {% empty %}<span class="text-muted">Unassigned</span>{% endfor %}</td>
+       <td><time datetime="{{ cve.updated_at|date:'c' }}">{{ cve.updated_at|date:"j M Y" }}</time></td>
+       <td>{% include 'nightwatch/score.html' %}{% if score.version %}<small>CVSS {{ score.version }}</small>{% endif %}</td>
+     </tr>
+    {% endfor %}</tbody>
+   </table>
+   <nav class="nw-paging" aria-label="Results">
+    {% if page_obj.has_previous %}<a href="?{% query_params_url 'page' 1 %}">First</a><a href="?{% query_params_url 'page' page_obj.previous_page_number %}">← Previous</a>{% endif %}
+    <span>Page {{ page_obj.number|intcomma }} of {{ page_obj.paginator.num_pages|intcomma }}</span>
+    {% if page_obj.has_next %}<a href="?{% query_params_url 'page' page_obj.next_page_number %}">Next →</a><a href="?{% query_params_url 'page' page_obj.paginator.num_pages %}">Last</a>{% endif %}
+   </nav>
+  </div>
+ {% else %}
+   <div class="nw-empty"><h2>No matching CVEs</h2><p>Try a shorter query or remove a filter.</p><a href="?catalog=1">Clear search</a></div>
+ {% endif %}
+</section>

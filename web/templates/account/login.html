@@ -1,0 +1,28 @@
+{% extends "users/base.html" %}
+{% block title %}Sign in · Nightwatch{% endblock %}
+{% block header %}Welcome back{% endblock %}
+{% block content %}
+  <p class="nw-auth-sub">Sign in to your security workspace.</p>
+
+  <form method="post" class="nw-login">
+   {% csrf_token %}
+   {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+   {% if redirect_field_value %}<input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">{% endif %}
+   {% if form.non_field_errors %}<div role="alert" class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+   <div class="form-group">
+    <label for="{{ form.login.id_for_label }}">Username or email</label>
+    <div class="nw-input"><i class="fa fa-user-o" aria-hidden="true"></i>{{ form.login }}</div>
+    {{ form.login.errors }}
+   </div>
+   <div class="form-group">
+    <div class="nw-label"><label for="{{ form.password.id_for_label }}">Password</label>
+   </div>
+    <div class="nw-input"><i class="fa fa-lock" aria-hidden="true"></i>{{ form.password }}
+     <button hidden type="button" aria-controls="{{ form.password.id_for_label }}" id="nw-reveal" aria-label="Show password" aria-pressed="false"><i class="fa fa-eye" aria-hidden="true"></i></button>
+    </div>
+    {{ form.password.errors }}
+   </div>
+   <button type="submit" class="btn btn-primary" name="submit" id="submit-id-submit">Sign in <i aria-hidden="true" class="fa fa-arrow-right"></i></button>
+  </form>
+{% endblock %}
+{% block links %}{% if ENABLE_REGISTER %}New to Nightwatch? <a href="{% url 'account_signup' %}">Create an account</a>{% endif %}{% endblock %}

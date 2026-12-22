@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <title>{% block title %}Nightwatch{% endblock %}</title>
+        <meta content="width=device-width, initial-scale=1" name="viewport">
+        <meta name="csrf-token" content="{{ csrf_token }}">
+        {% include 'styles.html' %}{% include 'nightwatch/head.html' %}
+    </head>
+    <body class="nw nw-onboarding onboarding">
+        {% include 'nightwatch/theme_button.html' %}{% block content %}{% endblock %}
+        {% include 'scripts.html' %}
+    </body>
+</html>

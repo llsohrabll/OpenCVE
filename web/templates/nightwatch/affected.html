@@ -1,0 +1,14 @@
+{% load nightwatch_ui %}{% nw_products cve as groups %}
+<h3 class="nw-affected-heading">Affected products</h3>
+{% if groups %}
+ <p class="text-muted">Open a product to see related CVEs. Check the source tabs and vendor advisories for affected versions.</p>
+ {% for group in groups %}<div class="nw-families">
+   <a href="{% url 'cves' %}?vendor={{ group.key|urlencode }}">{{ group.name }}</a>
+   <div>{% for item, name in group.entries|slice:":6" %}
+    <a href="{% url 'cves' %}?vendor={{ group.key|urlencode }}&amp;product={{ item|urlencode }}">{{ name }}</a>
+   {% empty %}<span class="text-muted">Product unspecified</span>{% endfor %}
+   {% if group.entries|length > 6 %}<details><summary>Show {{ group.entries|length|add:"-6" }} more</summary>
+    {% for item,name in group.entries|slice:"6:" %}<a href="{% url 'cves' %}?vendor={{ group.key|urlencode }}&amp;product={{ item|urlencode }}">{{ name }}</a>{% endfor %}
+   </details>{% endif %}</div>
+ </div>{% endfor %}
+{% else %}<p class="text-muted">No products have been linked in the catalog. Check the description and references for vendor information.</p>{% endif %}
