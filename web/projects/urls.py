@@ -2,6 +2,7 @@ from django.urls import path, register_converter
 
 from opencve.utils import DateConverter
 from projects.views import (
+    AddDefaultProjectsView,
     AssignCveUserView,
     AutomationConfigurationView,
     AutomationCreateView,
@@ -39,6 +40,11 @@ register_converter(DateConverter, "date")
 
 urlpatterns = [
     path("org/<org_name>/projects/", ProjectsListView.as_view(), name="list_projects"),
+    path(
+        "org/<org_name>/projects/add/defaults",
+        AddDefaultProjectsView.as_view(),
+        name="add_default_projects",
+    ),
     path(
         "org/<org_name>/projects/add",
         ProjectCreateView.as_view(),

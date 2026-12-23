@@ -53,6 +53,7 @@ from organizations.services.memberships import (
     validate_member_removal,
 )
 from organizations.utils import is_organization_name_unique_violation
+from projects.services.defaults import create_default_projects
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from users.models import User
 
@@ -110,6 +111,7 @@ class OrganizationCreateView(
                     date_invited=date_now,
                     date_joined=date_now,
                 )
+                create_default_projects(self.object)
         except IntegrityError as exc:
             if is_organization_name_unique_violation(exc):
                 form.add_error("name", "This organization name is not available.")

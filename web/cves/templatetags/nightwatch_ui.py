@@ -21,6 +21,35 @@ def product_text(key):
         (len(word)==4 and word[:2].isdigit() and word[2]=="h" and word[3].isdigit()))
         else word[:1].upper() + word[1:] for word in key.split("_"))
 
+VENDOR_LABELS = {
+    "checkpoint": "Check Point", "django_project": "Django Project", "djangoproject": "Django",
+    "github": "GitHub", "gitlab": "GitLab", "hashicorp": "HashiCorp",
+    "linuxfoundation": "Linux Foundation", "mongodb": "MongoDB", "mysql": "MySQL",
+    "nginx": "NGINX", "nodejs": "Node.js", "openbsd": "OpenBSD", "openssh": "OpenSSH",
+    "openssl": "OpenSSL", "php": "PHP", "php_group": "PHP Group", "postgresql": "PostgreSQL",
+    "sonicwall": "SonicWall", "wordpress": "WordPress",
+}
+PRODUCT_LABELS = {
+    ".net": ".NET", "asp.net_core": "ASP.NET Core", "big-ip": "BIG-IP", "esxi": "ESXi",
+    "fortimanager": "FortiManager", "fortiproxy": "FortiProxy", "http_server": "HTTP Server",
+    "internet_information_services": "Internet Information Services (IIS)",
+    "java_se": "Java SE", "log4j": "Log4j", "netscaler_adc": "NetScaler ADC",
+    "netscaler_gateway": "NetScaler Gateway", "next.js": "Next.js", "node.js": "Node.js",
+    "openjdk": "OpenJDK", "pan-os": "PAN-OS", "sharepoint_server": "SharePoint Server",
+    "vcenter_server": "vCenter Server",
+}
+
+
+@register.filter
+def subscription_label(key):
+    vendor, _, product = key.partition(PRODUCT_SEPARATOR)
+    vendor_label = VENDOR_LABELS.get(vendor) or name_for(vendor)
+    if not product or vendor == product:
+        return vendor_label
+    product_label = PRODUCT_LABELS.get(product) or VENDOR_LABELS.get(product) or product_text(product)
+    return f"{product_label} ({vendor_label})"
+
+
 @register.simple_tag
 def nw_products(cve):
     products = defaultdict(set)

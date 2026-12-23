@@ -82,6 +82,7 @@ from projects.models import (
     Project,
     ProjectMembership,
 )
+from projects.services.defaults import create_default_projects, missing_default_projects
 from projects.services.project_memberships import (
     add_project_member,
     remove_project_member,
@@ -105,6 +106,26 @@ class ProjectsListView(LoginRequiredMixin, OrganizationIsMemberMixin, ListView):
 
     def get_queryset(self):
         return accessible_projects(self.request.user, self.request.current_organization)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["missing_defaults"] = missing_default_projects(
+            project.name for project in context["projects"]
+        )
+        return context
+
+
+class AddDefaultProjectsView(LoginRequiredMixin, RequiresOrgPermissionMixin, View):
+    required_org_permission = ORG_PROJECTS_CREATE
+
+    def post(self, request, org_name):
+        created = create_default_projects(request.current_organization)
+        if created:
+            names = " and ".join(project.name for project in created)
+            messages.success(request, f"Added {names} with starter subscriptions.")
+        else:
+            messages.info(request, "Both default projects already exist.")
+        return redirect("list_projects", org_name=org_name)
 
 
 class ProjectDetailView(

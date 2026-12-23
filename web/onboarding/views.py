@@ -16,6 +16,7 @@ from onboarding.forms import OnboardingForm
 from organizations.models import Membership, Organization
 from organizations.utils import is_organization_name_unique_violation
 from projects.models import Automation, Notification, Project
+from projects.services.defaults import create_default_projects
 from projects.utils import send_notification_confirmation_email
 
 
@@ -152,7 +153,9 @@ class OnboardingFormView(
                     subscriptions=subscriptions,
                 )
 
-                # Create a new automation for the notification
+                create_default_projects(organization)
+
+                # Only the project configured in onboarding receives the optional alert.
                 if data.get("enable_email_notification"):
                     extras = {
                         "email": data["notification_email"],

@@ -12,7 +12,15 @@
 
             {% has_org_permission 'org.projects.create' as can_create_projects %}
             {% if can_create_projects %}
-            <div class="nw-action-row"><a class="btn btn-primary" href="{% url 'create_project' org_name=request.current_organization.name %}"><i class="fa fa-plus"></i> New project</a></div>
+            <div class="nw-action-row">
+                <a class="btn btn-primary" href="{% url 'create_project' org_name=request.current_organization.name %}"><i class="fa fa-plus"></i> New project</a>
+                {% if missing_defaults %}
+                <form method="post" action="{% url 'add_default_projects' org_name=request.current_organization.name %}">
+                    {% csrf_token %}
+                    <button class="btn btn-default" type="submit">Add {{ missing_defaults|join:" and " }} with subscriptions</button>
+                </form>
+                {% endif %}
+            </div>
             {% endif %}
 
             <div class="box box-primary">

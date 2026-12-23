@@ -35,6 +35,21 @@ python3 deploy.py admin
 
 `admin` interactively creates a verified OpenCVE administrator. It never writes the chosen password into this repository. Open `https://cve.example.org/login/`, create the organization and first project during onboarding, and subscribe to the products you manage. This is a clean deployment. Users, subscriptions, project data, dashboards saved by users, and existing credentials are not copied from an earlier installation.
 
+### Default monitoring projects
+
+New organizations get two editable projects alongside the project you configure during onboarding.
+
+| Project | What it tracks |
+| --- | --- |
+| **Vendors** | All catalog products for 32 vendors, including Microsoft, Linux, Cisco, Fortinet, VMware and Red Hat. |
+| **Products** | 89 vendor and product pairs, including Microsoft IIS, React and its server packages, PHP, Linux kernel, OpenSSL, Windows Server, NGINX, PostgreSQL and Kubernetes. |
+
+The product list includes alternate catalog names so entries such as `facebook / react` and `react / react` both match. A CVE may appear in both projects. A match means the catalog lists a subscribed technology. Check the affected versions against your inventory.
+
+After upgrading an existing deployment, open **Projects** as an organization owner or admin and choose **Add Vendors and Products with subscriptions**. The button lists only missing projects. A project with a matching name, including a different capitalization, keeps its settings. You can edit subscriptions under each project's **Subscriptions** tab. To receive alerts, configure a notification and an automation for the desired project.
+
+The [default subscription lists](web/projects/services/defaults.py) use catalog identifiers. Subscriptions begin matching as the CVE import runs. Changes to the lists apply to newly created projects.
+
 ### Upgrade an existing deployment
 
 New installations use the Compose project name `nightwatch-opencve`. Before replacing an older checkout, run `docker compose ls` and note the existing project name. Preserve the existing `.env` and set `COMPOSE_PROJECT_NAME` in it to that exact name so Compose reuses the original volumes. Keep the existing feed storage mode. Back up the data before upgrading, then run `python3 deploy.py build`, `python3 deploy.py up` and `python3 deploy.py check`.

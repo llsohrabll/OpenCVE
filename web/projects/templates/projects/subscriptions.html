@@ -1,5 +1,5 @@
 {% extends 'projects/base_project.html' %}
-{% load opencve_extras %}
+{% load opencve_extras nightwatch_ui %}
 {% load authorization_tags %}
 
 {% block title %}Subscriptions - {{ block.super }}{% endblock %}
@@ -20,7 +20,7 @@
                         <tbody>
                         {% for vendor in project.subscriptions.vendors %}
                         <tr {% if loop.first %}style="border-top: 0px;" {% endif %}>
-                            <td style="border-top: 0px;">{{ vendor | humanize }}{% if vendor|is_top_vendor_or_product %} <i class="fa fa-exclamation-circle pointer" data-toggle="tooltip" title="Warning: This vendor/product is frequently associated with CVEs; you may receive numerous notifications."></i>{% endif %}</td>
+                            <td style="border-top: 0px;">{{ vendor|subscription_label }}{% if vendor|is_top_vendor_or_product %} <i class="fa fa-exclamation-circle pointer" data-toggle="tooltip" title="Warning: This vendor/product is frequently associated with CVEs; you may receive numerous notifications."></i>{% endif %}</td>
                             {% if can_manage_subscriptions %}
                             <td class="pull-right" style="border-top: 0px;">
                                 <a class="btn btn-default btn-xs" href="{% search_vendor_url vendor %}"><i class="fa fa-bell-o"></i> Manage subscriptions</a>
@@ -51,7 +51,7 @@
                         {% for product in project.subscriptions.products %}
                         <tr {% if loop.first %}style="border-top: 0px;" {% endif %}>
                             <td style="border-top: 0px;">
-                                {{ product | remove_product_separator | humanize }}
+                                {{ product|subscription_label }}
                                 {% if product|is_top_vendor_or_product %}
                                     <i class="fa fa-exclamation-circle pointer" data-toggle="tooltip" title="Warning: This vendor/product is frequently associated with CVEs; you may receive numerous notifications."></i>
                                 {% endif %}

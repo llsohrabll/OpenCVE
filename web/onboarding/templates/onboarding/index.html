@@ -78,7 +78,7 @@
             <div class="form-group">
               <label for="id_project">Project <span class="onboarding-required-star">*</span></label>
               <input type="text" name="project" id="id_project" class="form-control" placeholder="Default" value="{{ form.project.value|default:'' }}" maxlength="100" required>
-              <p class="help-block">Your project lets you organize your subscriptions (the technologies you want to track) and notifications (how you want to be alerted).</p>
+              <p class="help-block">Choose a name for your own project. We’ll also add Vendors and Products with starter subscriptions. Email settings apply only to your project.</p>
               {% if form.project.errors %}<p class="text-danger">{{ form.project.errors.0 }}</p>{% endif %}
               <p id="onboarding-project-error" class="text-danger onboarding-step1-error" style="display:none;"></p>
             </div>
