@@ -1,0 +1,150 @@
+{% extends "admin/base_site.html" %}{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'nightwatch/health.css' %}?v=1">{% endblock %}
+{% block bodyclass %}ops-page{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{% url 'admin:index' %}">Administration</a> › System health</nav>{% endblock %}
+{% block content %}
+<div class="ops">
+ <header class="between">
+  <div><h1>System health</h1>
+   <p>{% if ts %}Sampled {{ ts }} UTC · {{ age }} · {{ unknown }} unknown check{{ unknown|pluralize }}{% else %}No recent sample{% endif %}</p>
+  </div>
+  <div class="row"><span class="status {{ level|default:'unknown' }}">{{ level|default:"unknown"|capfirst }}</span>
+   <a class="button" href="{{ request.get_full_path }}">Refresh</a></div>
+ </header>
+ {% if not ts %}
+ <section class="sheet"><h2>Monitoring data unavailable</h2><p>Check that the health-monitor service is running and both services use the health-history volume. The first sample can take a minute.</p></section>
+ {% else %}
+ {% if stale %}
+ <aside class="notice critical"><b>Health samples are stale</b><p>Last received {{ age }}. Values below are historical. Check the collector and storage before relying on them.</p></aside>
+ {% endif %}
+ {% if active and tab != "incidents" %}
+ <aside class="notice {{ active.0.level }}"><div class="between"><b>{{ active.0.name }}</b><a href="?tab=incidents">{{ active|length }} open incident{{ active|length|pluralize }} →</a></div>
+ <p>{{ active.0.detail }}</p><p>{{ active.0.action }}</p></aside>
+ {% endif %}
+ <nav class="tabs" aria-label="System health sections">{% for key,label in tabs.items %}
+  <a href="?tab={{ key }}&amp;range={{ span }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}{% if key == "incidents" %} ({{ active|length }}){% endif %}</a>
+ {% endfor %}</nav>
+ {% if tab == "overview" %}
+ <div class="cards">
+ {% for card in cards %}
+  <a class="sheet metric" href="?metric={{ card.key }}&amp;range={{ span }}#history">
+   <div class="between"><b>{{ card.name }}</b><span class="status {{ card.level|default:'unknown' }}">{{ card.level|default:"unknown"|capfirst }}</span></div>
+   <strong>{{ card.value|default:"—" }}</strong><p>{{ card.detail|default:"Awaiting host telemetry" }}</p>
+  </a>
+ {% endfor %}
+ </div>
+ <div class="columns">
+ <section id="history" class="sheet">
+  <div class="between"><h2>Resource history</h2>
+   <div class="switch">{% for key in ranges %}<a href="?metric={{ metric }}&amp;range={{ key }}#history"{% if key == span %} aria-current="true"{% endif %}>{{ key }}</a>{% endfor %}</div>
+  </div>
+  <form class="row history-form" method="get" action="#history">
+   <input type="hidden" name="range" value="{{ span }}">
+   <select name="metric" aria-label="History metric">{% for key,label in choices.items %}<option value="{{ key }}"{% if key == metric %} selected{% endif %}>{{ label.0 }}</option>{% endfor %}</select>
+   <button type="submit">Show</button>
+  </form>
+  {% if chart.data %}
+   <div class="between stats"><span>Low <b>{{ chart.floor }}</b></span><span>Average <b>{{ chart.average }}</b></span><span>Peak <b>{{ chart.peak }}</b></span></div>
+   <div class="history" role="img" aria-label="{{ chart.name }}. Average per {{ chart.step }} minutes. Low {{ chart.floor }}, high {{ chart.peak }}.">
+    <span class="top">{{ chart.ceiling }}</span><span class="zero">0</span>
+    {% for p in chart.data %}<span class="column" style="left:{{ p.pos }}%;height:{{ p.height }}%;width:{{ chart.width }}%" title="{{ p.ts }} UTC · {{ p.avg }}"></span>{% endfor %}
+   </div>
+   <div class="between axis"><span>{{ chart.start }}</span><span>{{ chart.end }}</span></div>
+   <details><summary>View readings · {{ chart.step }} min intervals · UTC</summary>
+   <div class="scroll"><table><thead><tr><th>Starting</th><th>Low</th><th>Average</th><th>Peak</th></tr></thead><tbody>
+    {% for p in chart.data %}<tr><td>{{ p.ts }}</td><td>{{ p.minimum }}</td><td>{{ p.avg }}</td><td>{{ p.maximum }}</td></tr>{% endfor %}
+   </tbody></table></div></details>
+  {% else %}<p class="empty">No readings in this range. New metrics appear after sampling.</p>{% endif %}
+ </section>
+ <section class="sheet"><div class="between"><h2>CVE ingestion</h2><a href="?tab=sources">Sources →</a></div>
+  <strong class="big">{{ reached }} / 6</strong><p>Upstream checks passed</p>
+  <div class="rule"></div>
+  <div class="between"><b>KB processing</b>{% include 'admin/health_status.html' with item=process %}</div>
+  <p>{{ process.detail|default:"Waiting for task history" }}</p>
+  <dl><dt>Last successful interval</dt><dd>{{ process.interval_label|default:"—" }} UTC</dd><dt>Last completed task</dt><dd>{{ process.success_label|default:"—" }} UTC</dd></dl>
+ </section>
+ </div>
+ <section class="sheet"><div class="between"><h2>Storage</h2><span class="info">Host filesystems · shared capacity counted once</span></div>
+ {% for disk in disks %}
+ <div class="disk"><div class="between"><b>{{ disk.labels|join:" · "|default:disk.name }}</b>{% include 'admin/health_status.html' with item=disk %}</div>
+  <div class="track"><span class="{{ disk.level }}" style="width:{{ disk.percent|default:0 }}%"></span></div>
+  <p>{{ disk.detail }}{% if disk.inode != None %} · {{ disk.inode|floatformat:1 }}% inodes available{% endif %}</p>
+  <p>{% if disk.growth %}Growth over the last 7–8 days · {{ disk.growth }}{% if disk.remaining %} · {{ disk.remaining }}{% endif %}{% else %}Growth estimates need seven days of readings.{% endif %}</p>
+ </div>{% empty %}<p>Waiting for volume data.</p>{% endfor %}
+ </section>
+ <section class="sheet"><div class="between"><h2>Web container</h2><span class="info">{% if container %}{{ container.at }} UTC{% if container.stale %} · Stale{% endif %}{% endif %}</span></div>
+ {% if container %}
+  <p>CPU · {{ container.cores|default_if_none:"Sampling" }} cores used · Limit {{ container.limit }}</p>
+  <p>RAM · {{ container.memory }} &nbsp; · &nbsp; Swap · {{ container.swap }}</p>
+ {% else %}<p>Waiting for the web container heartbeat. Container limits require cgroup v2.</p>{% endif %}</section>
+ {% elif tab == "sources" %}
+ <section class="sheet"><div class="between"><h2>Source reachability</h2><b>{{ reached }} of 6 reachable</b></div>
+  <p>Five Git feeds run hourly. MITRE CWE runs weekly. An unchanged repository can be healthy.</p>
+  <div class="records">
+   {% for src in sources %}
+   <article><div><h3>{{ src.probe.name }}</h3><p>{% if src.key == 'cwe' %}Weekly · HTTPS{% else %}Hourly · Git{% endif %}</p></div>
+    <div>{% include 'admin/health_status.html' with item=src.probe %}
+     <p>{{ src.probe.detail }}{% if src.probe.ms != None %} · {{ src.probe.ms }} ms{% endif %}</p>
+     <p>Last probe {{ src.probe.ts_label }}</p><p>Last success {{ src.probe.success_label }}</p>
+     {% if src.probe.failures %}<p>{{ src.probe.failures }} consecutive failure{{ src.probe.failures|pluralize }}</p>{% endif %}
+    </div>
+    <div><div class="row"><b>{% if src.key == 'cwe' %}Import{% else %}Fetch{% endif %}</b>{% include 'admin/health_status.html' with item=src.task %}</div>
+     <p>{{ src.task.detail }}</p><p>Last success {{ src.task.success_label|default:"—" }}</p><p>Next scheduled {{ src.task.due_label|default:"—" }}</p>
+    </div>
+    <div>{% if src.key != "cwe" %}<p>Remote HEAD</p><code>{{ src.probe.remote|default:"—" }}</code><p>Local HEAD</p><code>{{ src.task.local|default:"—" }}</code>{% else %}<p>Monday at 03:00 UTC</p>{% endif %}</div>
+   </article>
+   {% endfor %}
+  </div>
+  <p>All times in UTC. Remote and local revisions can differ between scheduled fetches.</p>
+ </section>
+ <section class="sheet"><div class="between"><h2>Knowledge base processing</h2>{% include 'admin/health_status.html' with item=process %}</div>
+  <p>{{ process.detail }} · Completed interval {{ process.interval_label }} UTC</p>
+  {% if process.level != "healthy" %}<p>{{ process.action }}</p>{% endif %}
+ </section>
+ <section class="sheet"><h2>Catalog coverage</h2>
+ {% if coverage %}<p>{{ coverage.total }} CVEs published in the last seven days · {{ covered_at }} UTC {% if coverage_stale %}· Stale sample{% endif %}</p>
+ <div class="cards coverage">{% for item in coverage_rows %}<div><b>{{ item.name }}</b><strong>{{ item.percent }}%</strong>
+  <div class="track"><span style="width:{{ item.percent }}%"></span></div><p>{{ item.count }} records</p></div>{% endfor %}</div>
+ <p>All-time CISA KEV entries · {{ coverage.kev }} · Latest addition {{ coverage.added|slice:":10"|default:"—" }}</p>
+ {% else %}<p>Waiting for catalog evidence.</p>{% endif %}
+ <p>EPSS and KEV come from the imported catalog. They have no separate connectivity probe.</p></section>
+ {% elif tab == "services" %}
+ <section class="sheet"><h2>Service checks</h2><p>Checks run on the Docker network. Public HTTPS tests the configured site from this installation. All times are UTC.</p>
+ <div class="records services">{% for service in services %}
+  <article><h3>{{ service.name }}</h3>
+   <div>{% include 'admin/health_status.html' with item=service %}<p>{{ service.ts_label }}</p></div>
+   <div><b>{{ service.detail }}</b>{% if service.ms != None %} · {{ service.ms }} ms{% endif %}
+    {% if service.expires %}<p>Expires {{ service.expires_label }}</p>{% endif %}
+    {% if service.success %}<p>Last success {{ service.success_label }}</p>{% endif %}
+    {% if service.name == 'Backup evidence' %}<p>Last restore test {{ service.restore_label }}</p>{% endif %}
+    {% if service.observed %}<p>Last delivery attempt {{ service.observed_label }}</p>{% endif %}
+    {% if service.level != "healthy" and service.level != "disabled" %}<p>{{ service.action }}</p>{% endif %}
+   </div>
+  </article>
+ {% endfor %}</div></section>
+ {% else %}
+ <section class="sheet"><div class="between"><h2>Open incidents</h2><b>{{ active|length }} open</b></div>
+  <p>Infrastructure alerts · In-app{% if destinations %} and {{ destinations|join:", " }}{% else %} only. No external recipients configured.{% endif %}</p>
+  {% for channel,ok in delivery.result.items %}<p>{{ channel }} · Last alert {{ ok|yesno:"delivered,failed" }}</p>{% endfor %}
+  {% for issue in active %}<article class="issue">
+   <div class="between"><h3>#{{ issue.id }} · {{ issue.name }}</h3><span class="status {{ issue.level }}">{{ issue.level|capfirst }}</span></div>
+   <p>Opened {{ issue.start }} UTC{% if issue.ack %} · Acknowledged by {{ issue.ack }} at {{ issue.ack_at }} UTC{% endif %}{% if issue.muted %} · Muted until {{ issue.muted }} UTC{% endif %}</p>
+   <p>{{ issue.detail }}</p><p><b>Next step</b> · {{ issue.action }}</p>
+   {% if issue.good %}<p>Recovery in progress · {{ issue.good }} of 3 healthy readings</p>{% endif %}
+   <form class="row" method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ issue.id }}">
+    {% if not issue.ack %}<button name="action" value="ack">Acknowledge</button>{% endif %}
+    {% if issue.muted %}<button name="action" value="resume">Resume notifications</button>{% else %}<button name="action" value="mute">Mute for 1 hour</button>{% endif %}
+   </form></article>
+  {% empty %}<p class="empty">No open incidents recorded.</p>{% endfor %}
+ </section>
+ <section class="sheet"><h2>Incident history</h2><p>Latest 100 events · UTC</p>
+  <div class="records services">{% for event in audit %}<article><b>{{ event.at }}</b><span>{{ event.event }} · {{ event.actor }}</span><span>#{{ event.id }} · {{ event.name }}</span></article>
+  {% empty %}<p>Events appear when a condition opens, changes or recovers.</p>{% endfor %}</div>
+ </section>
+ {% endif %}
+ <p class="footnote">Host resources and services update every minute. Task history updates every five minutes. Source probes run about every 15 minutes. Refresh reads saved results.</p>
+ {% endif %}
+</div>
+{% endblock %}

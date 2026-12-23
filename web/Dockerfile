@@ -4,7 +4,8 @@ WORKDIR /app/opencve/web
 COPY requirements.lock /tmp/requirements.lock
 RUN python -m pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.lock \
     && python -m pip check \
-    && install -d -o www-data -g www-data /app/static \
+    && install -d -o www-data -g www-data /app/static /app/health \
+    && touch /app/health/.initialized \
     && install -d -o 50000 -g root /app/repositories
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*

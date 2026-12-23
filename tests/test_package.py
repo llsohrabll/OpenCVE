@@ -43,7 +43,13 @@ class PackageTests(unittest.TestCase):
                 url, port = deploy.validate()
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
-                self.assertEqual(len(services), 9)
+                self.assertEqual(len(services), 10)
+                monitor = services["health-monitor"]
+                self.assertTrue(monitor["read_only"])
+                self.assertFalse(monitor.get("ports"))
+                self.assertIn("ALL", monitor["cap_drop"])
+                self.assertNotIn("docker.sock", str(monitor["volumes"]))
+                self.assertEqual(monitor["environment"]["HEALTH_EMAIL"], "")
                 for name, service in services.items():
                     if name in ("nginx", "redis", "postgres"):
                         self.assertRegex(service["image"], r"@sha256:[0-9a-f]{64}$")

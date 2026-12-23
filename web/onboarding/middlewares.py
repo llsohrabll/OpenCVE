@@ -1,3 +1,5 @@
+import os
+
 from django.conf import settings
 from django.shortcuts import redirect
 from django.urls import resolve
@@ -8,6 +10,7 @@ from django.urls.exceptions import Resolver404
 ONBOARDING_ALLOWED_VIEW_NAMES = frozenset(
     [
         "onboarding",
+        "system_health",
         "onboarding_search_vendors_products",
         "hijack:release",
         "accept_organization_invitation",
@@ -20,6 +23,7 @@ class OnboardingMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        request.health_page_enabled = os.getenv("HEALTH_PAGE", "true").lower() == "true"
         if not request.user.is_authenticated:
             return self.get_response(request)
 

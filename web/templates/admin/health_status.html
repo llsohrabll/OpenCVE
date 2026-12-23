@@ -1,0 +1,1 @@
+<span class="status {{ item.level|default:'unknown' }}">{% if item.stale %}Stale{% else %}{{ item.level|default:"unknown"|capfirst }}{% endif %}</span>

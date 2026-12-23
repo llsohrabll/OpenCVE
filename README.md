@@ -9,6 +9,7 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
 | Appearance | Nightwatch branding, responsive navigation and a light or dark theme saved in the browser |
+| System health | Active staff superusers can review hardware, imports and incidents at [Administration → System health](#administrator-system-health). |
 
 ## Public overview
 
@@ -131,6 +132,54 @@ For implicit TLS on port 465 use `SMTP_STARTTLS=false` and `SMTP_IMPLICIT_TLS=tr
 4. In **Automations**, attach the notification as an action to an alert or scheduled report. Try a high-severity alert and a daily summary first.
 
 Mail is unconfigured until a relay is provided. Password recovery stays disabled. AI report summaries have no provider credentials configured. The normal CVE pipeline runs without an LLM.
+
+## Administrator system health
+
+Sign in with an active staff superuser account and choose **System health** in the sidebar or the administration header. The private page is at `/admin/system-health/`. Organization membership, ownership and staff status alone do not grant access. Page refreshes read saved evidence. Only acknowledgement and temporary alert muting change incident records.
+
+| Tab | What to look for |
+| --- | --- |
+| Overview | Linux host CPU and I/O wait, available RAM, swap and paging, shared storage, free inodes and 1-hour, 24-hour or 7-day charts. The web container has a separate cgroup v2 reading. |
+| CVE sources | Compare remote reachability, remote and local Git HEADs, Airflow fetches, the last completed processing interval and the weekly MITRE CWE import. A quiet feed may still be healthy. |
+| Services | Django, Nginx, public HTTPS and TLS expiry, PostgreSQL, Redis, Airflow web, scheduler, worker and queue, delivery results and backup evidence. |
+| Incidents | Acknowledge an issue, mute its notifications for one hour, resume early and review the last 100 events. Monitoring continues during a mute. |
+
+The non-root `health-monitor` container uses the web image and runs independently of Airflow. It has no published port, Docker socket or container-management commands. It reads four individual Linux host counter files, uses `/etc/os-release` to identify the OS filesystem, and checks the filesystems backing the repositories and health history. It groups shared devices and reads repository revisions without changing files. On Docker Desktop, host metrics describe the Linux VM. Storage outside those filesystems requires a separate host monitor.
+
+The collector uses the deployment's PostgreSQL account in read-only sessions. It stores measurements and incident history in SQLite on the local `health-history` volume. Use a single collector and local volume on one Docker host. Preserve this volume if you need incident history after a restore. The web readiness check also records a stalled collector. If the web service or database is unavailable, the admin page itself may be unreachable.
+
+### Sampling and alert behavior
+
+- Allow two samples for CPU and paging rates. Core checks run every minute, tasks every five minutes and source checks approximately every 15 minutes. Catalog coverage updates hourly. Remote checks use fixed provider URLs with verified TLS, no redirects and a ten-second process deadline. Public HTTPS is checked from the Docker network against `PUBLIC_URL`.
+- CPU warnings begin at 80% for ten minutes and critical alerts at 95% for five minutes. Available RAM below 15% for ten minutes or 5% for five minutes triggers the corresponding level. An OOM kill raises a critical incident. Swap occupancy alone does not establish memory pressure.
+- Free space below 20% or 10 GiB warns. Below 10% or 5 GiB is critical. Inode thresholds are 15% and 5%. The absolute thresholds can be reduced for small disks. Growth forecasts require at least seven days of readings.
+- A missed hourly processing interval warns after two hours and becomes critical after four. The weekly CWE import waits for its own schedule. EPSS and KEV are catalog fields. The coverage panel does not claim independent connectivity to those services.
+- Each condition has one active incident. External alerts are off by default. When enabled, the collector reports opening, escalation, recovery and six-hour critical reminders. Recovery requires three consecutive healthy observations. No project recipients are reused. Project delivery names are represented by opaque IDs.
+
+### Optional configuration
+
+Add only the required fields to the existing protected `.env` and run `python3 deploy.py up`. Existing deployments must first follow the upgrade instructions and rebuild **both** images. No migration of OpenCVE tables is required.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `HEALTH_PAGE` | `true` | Set to `false` to hide the admin route and links. |
+| `HEALTH_PROBES` | `true` | Set to `false` to skip external Git, MITRE and site probes. Local service and task checks continue. |
+| `HEALTH_SHARED_ROOT` | `false` | Enable the extra Docker, PostgreSQL and Airflow labels only after confirming those volumes share the OS device. |
+| `HEALTH_FREE_WARN_GIB`, `HEALTH_FREE_CRIT_GIB` | `10`, `5` | Absolute thresholds in GiB. Set both to zero to use percentages only. |
+| `HEALTH_RAW_HOURS`, `HEALTH_SUMMARY_DAYS`, `HEALTH_INCIDENT_DAYS` | `24`, `30`, `90` | Retention for raw minutes, 15-minute summaries and resolved incidents. |
+| `HEALTH_BACKUP_HOURS` | `0` | Expected hours between successful backups. When enabled, missing evidence is unknown. One missed interval warns and two are critical. |
+| `HEALTH_EMAIL` | Empty | Designated operations recipient. Requires working SMTP with STARTTLS or implicit TLS. |
+| `HEALTH_SLACK`, `HEALTH_WEBHOOK` | Empty | Operator-approved HTTPS Slack or generic webhook destination. The JSON body has a `text` field. Keep URLs private. |
+
+After a backup completes successfully, have that job run `docker compose exec -T health-monitor python -m monitoring.runner backup`. After a verified recovery exercise, run the same command with `restore`. These commands record evidence only. They never perform backups or restore data.
+
+For independent uptime monitoring, run the following check on a second machine from this checkout's `web` directory. Schedule it with your existing external monitoring service and alert on a nonzero exit. The check requires Python 3.10+ and no database or application secrets.
+
+```bash
+PUBLIC_URL=https://cve.example.org python3 -m monitoring.watchdog public
+```
+
+To stop telemetry without losing the volume, run `docker compose stop health-monitor` and disable the health page in the deployment configuration. The stopped collector is visible as stale until disabled. Running `deploy.py up` starts the collector again.
 
 ## Operations
 

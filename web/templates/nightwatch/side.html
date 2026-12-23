@@ -44,6 +44,9 @@
     <a class="{% is_active_link 'tags' 'create_tag' 'edit_tag' 'delete_tag' %}" href="{% url 'tags'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v8l9 9 9-9-9-9H4a1 1 0 0 0-1 1z M8 8h.1"/></svg>Tags</a>
     <a class="{% is_active_link 'settings_profile' 'settings_password' 'account_email' 'settings_social' 'settings_account' 'mfa_index' %}" href="{% url 'settings_profile'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>Profile</a>
     {% if user.is_superuser %}<a href="{% url 'admin:index' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 1 1 12 0v2 M4 10h16v11H4z M12 14v3"/></svg>Administration</a>{% endif %}
+    {% if user.is_active and user.is_staff and user.is_superuser and request.health_page_enabled %}
+    <a href="{% url 'system_health' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>System health</a>
+    {% endif %}
     <a href="{% url 'account_logout' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H4v18h6 M9 12h12 M16 7l5 5-5 5"/></svg>Sign out</a>
   </nav>
 </aside>

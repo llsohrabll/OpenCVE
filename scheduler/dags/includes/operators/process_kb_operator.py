@@ -1,10 +1,11 @@
+import json
 import re
 
 from airflow.models.baseoperator import BaseOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from git.objects.commit import Commit
 
-from includes.constants import CVE_UPSERT_PROCEDURE
+from includes.constants import CVE_UPSERT_PROCEDURE, KB_LOCAL_REPO
 from includes.handler import DiffHandler
 from includes.utils import list_commits
 
@@ -32,6 +33,7 @@ class ProcessKbOperator(BaseOperator):
 
     def process_commit(self, commit: Commit):
         commit_hash = commit.hexsha
+        writes = 0
 
         for diff in commit.parents[0].diff(commit):
             cve_payload = self.process_diff(diff, commit_hash)
@@ -40,6 +42,8 @@ class ProcessKbOperator(BaseOperator):
 
             self.log.info("Inserting %s data", cve_payload["cve"])
             self.hook.run(sql=CVE_UPSERT_PROCEDURE, parameters=cve_payload)
+            writes += 1
+        return writes
 
     def execute(self, context):
         commits = list_commits(
@@ -48,6 +52,8 @@ class ProcessKbOperator(BaseOperator):
             end=context.get("data_interval_end"),
         )
 
+        writes = 0
+        revision = "unchanged"
         for commit in commits:
 
             # Ignore commits that are marked with [ignore] in the message
@@ -69,4 +75,17 @@ class ProcessKbOperator(BaseOperator):
             if not commit.parents:
                 return
 
-            self.process_commit(commit)
+            writes += self.process_commit(commit)
+            revision = commit.hexsha[:12]
+
+        # A health snapshot must never turn a completed import into a failed task.
+        try:
+            path = KB_LOCAL_REPO.parent / ".kb-processed.json"
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps({
+                "interval": int(context["data_interval_end"].timestamp()),
+                "revision": revision, "writes": writes,
+            }), encoding="utf-8")
+            temp.replace(path)
+        except (OSError, KeyError, TypeError, AttributeError):
+            self.log.warning("Import statistics unavailable")

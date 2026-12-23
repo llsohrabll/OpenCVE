@@ -12,6 +12,7 @@ from cves.resources import (
     WeaknessCveViewSet,
     WeaknessViewSet,
 )
+from monitoring.views import health
 from organizations.resources import OrganizationViewSet
 from projects.resources import ProjectCveViewSet, ProjectViewSet
 from projects.views import NotificationConfirmView, NotificationUnsubscribeView
@@ -64,6 +65,7 @@ urlpatterns = [
     path(r"login/", CustomLoginView.as_view(), name="account_login"),
     path(r"signup/", CustomSignupView.as_view(), name="account_signup"),
     path("settings/", include("users.urls")),
+    path("admin/system-health/", admin.site.admin_view(health), name="system_health"),
     path("admin/", admin.site.urls),
     path("hijack/", include("hijack.urls")),
     path(

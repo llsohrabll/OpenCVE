@@ -5,6 +5,7 @@ x-web: &web
   pull_policy: never
   environment:
     OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?Run python3 deploy.py init}"
+    HEALTH_PAGE: "${HEALTH_PAGE:-true}"
     FEED_STORAGE: "${FEED_STORAGE:-full}"
     OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
     OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
@@ -23,6 +24,7 @@ x-web: &web
   volumes:
     - repositories:/app/repositories:ro
     - staticfiles:/app/static
+    - health-history:/app/health
 
 x-airflow-env: &airflow-env
   FEED_STORAGE: "${FEED_STORAGE:-full}"
@@ -145,7 +147,7 @@ services:
     <<: *airflow
     command: celery worker
     healthcheck:
-      test: ["CMD-SHELL", "celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d celery@$$HOSTNAME"]
+      test: ["CMD-SHELL", "celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d celery@$$HOSTNAME && (touch /home/airflow/repositories/.worker-alive || true)"]
       interval: 30s
       timeout: 20s
       retries: 8
@@ -159,11 +161,63 @@ services:
       web-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "/app/opencve/web/healthcheck.py"]
+      test: ["CMD", "python", "-m", "monitoring.watchdog"]
       interval: 20s
       timeout: 10s
       retries: 6
       start_period: 30s
+
+  health-monitor:
+    image: nightwatch-opencve/web:3.1.0-1
+    pull_policy: never
+    command: ["python", "-m", "monitoring.runner"]
+    restart: unless-stopped
+    user: "33:33"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 240m
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=8m
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:?}"
+      DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+      HEALTH_PROBES: "${HEALTH_PROBES:-true}"
+      HEALTH_SHARED_ROOT: "${HEALTH_SHARED_ROOT:-false}"
+      HEALTH_RAW_HOURS: "${HEALTH_RAW_HOURS:-24}"
+      HEALTH_SUMMARY_DAYS: "${HEALTH_SUMMARY_DAYS:-30}"
+      HEALTH_INCIDENT_DAYS: "${HEALTH_INCIDENT_DAYS:-90}"
+      HEALTH_FREE_WARN_GIB: "${HEALTH_FREE_WARN_GIB:-10}"
+      HEALTH_FREE_CRIT_GIB: "${HEALTH_FREE_CRIT_GIB:-5}"
+      HEALTH_BACKUP_HOURS: "${HEALTH_BACKUP_HOURS:-0}"
+      HEALTH_EMAIL: "${HEALTH_EMAIL:-}"
+      HEALTH_WEBHOOK: "${HEALTH_WEBHOOK:-}"
+      HEALTH_SLACK: "${HEALTH_SLACK:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_IMPLICIT_TLS: "${SMTP_IMPLICIT_TLS:-false}"
+    volumes:
+      - health-history:/app/health
+      - repositories:/app/repositories:ro
+      - /proc/stat:/host/stat:ro
+      - /proc/loadavg:/host/loadavg:ro
+      - /proc/vmstat:/host/vmstat:ro
+      - /proc/meminfo:/host/meminfo:ro
+      - /etc/os-release:/host/volume:ro
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "monitoring.runner", "check"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
 
   nginx:
     image: nginx:trixie@sha256:d7651a0bea498cc758e97b83fd83bfd43971169f4a5ef8009ccda1cec48813e7
@@ -186,3 +240,4 @@ volumes:
   repositories:
   redis-data:
   airflow-logs:
+  health-history:

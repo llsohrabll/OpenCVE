@@ -93,6 +93,58 @@ with transaction.atomic():
         assert b"password/reset/" not in response.content, path
         print("OK", path)
     assert client.get("/settings/password/reset/", secure=True).status_code == 404
+    # The monitor uses an isolated SQLite volume. No test may write live incidents.
+    import os
+    import tempfile
+    import time
+    from monitoring import store
+    from monitoring.pipeline import task_status
+    with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"HEALTH_DIR": folder}):
+        stamp = int(time.time())
+        path = "/admin/system-health/"
+        host = urlsplit(settings.WEB_BASE_URL).netloc
+        anonymous = Client(HTTP_HOST=host)
+        assert anonymous.get(path, secure=True).status_code in (302, 403)
+        assert restricted.get(path, secure=True).status_code in (302, 403)
+        member.is_staff = True
+        member.save()
+        assert restricted.get(path, secure=True).status_code == 403
+        assert path.encode() in client.get("/admin/", secure=True).content
+        assert path.encode() in client.get("/", secure=True).content
+        assert path.encode() not in anonymous.get("/overview/", secure=True).content
+        assert b"Monitoring data unavailable" in client.get(path, secure=True).content
+        dag = dict(due=stamp+60, is_paused=False, is_active=True, has_import_errors=False)
+        assert task_status("cwe", {}, dag, stamp, True)["level"] == "unknown"
+        assert task_status("process", {"state":"success","interval": stamp-5*3600}, dag, stamp, True)["level"] == "critical"
+        issue = store.check("Storage", "critical", "3 GiB free", "Review storage", ts=stamp)
+        state = {"resources":{"disk_42":dict(issue,labels=["OS"],value="3 GiB",percent=92)},
+                 "tasks":{"process":task_status("process",{"state":"success","interval":stamp-60},dag,stamp,True)}}
+        with store.database(create=True) as db:
+            store.save(db, stamp, state, {"cpu": 38}, {"disk_42":issue})
+        with patch("monitoring.runner.probe", side_effect=AssertionError("request ran a probe")):
+            for tab in ("overview","sources","services","incidents"):
+                response = client.get(path+"?tab="+tab, secure=True)
+                assert response.status_code == 200 and b"3 GiB free" in response.content
+                assert "no-store" in response.headers["Cache-Control"]
+            for span in ("1h","24h","7d"):
+                assert client.get(path+"?range="+span,secure=True).status_code == 200
+        assert client.get(path+"?range=no",secure=True).status_code==400
+        csrf = Client(HTTP_HOST=host,enforce_csrf_checks=True)
+        csrf.force_login(user)
+        assert csrf.post(path, {"id":"1","action":"ack"},secure=True).status_code==403
+        assert restricted.post(path, {"id":"1","action":"ack"},secure=True).status_code==403
+        assert client.post(path, {"id":"1","action":"ack"},secure=True).status_code==302
+        assert b"Acknowledged by" in client.get(path+"?tab=incidents",secure=True).content
+        assert client.post(path, {"id":"1","action":"mute"},secure=True).status_code==302
+        assert client.post(path, {"id":"1","action":"resume"},secure=True).status_code==302
+        assert client.post(path, {"id":"1","action":"delete"},secure=True).status_code==400
+        with store.database() as db:
+            db.execute("UPDATE state SET ts=?", (stamp-400,))
+        assert b"Health samples are stale" in client.get(path, secure=True).content
+        with patch.dict(os.environ, {"HEALTH_PAGE":"false"}):
+            assert client.get(path, secure=True).status_code==404
+            assert path.encode() not in client.get("/admin/", secure=True).content
+    print("System health permissions, incident actions, history and stale data passed")
     transaction.set_rollback(True)
 assert not get_user_model().objects.filter(username=username).exists()
 print("Private checks passed and test data rolled back")
