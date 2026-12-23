@@ -117,7 +117,9 @@
   addEventListener('resize', hide);
   addEventListener('scroll', () => { if (active) hide(); }, {passive:true});
   const method = one('#method');
-  one('a[href="#method"]').addEventListener('click', () => { method.open = true; });
+  document.querySelectorAll('a[href="#method"]').forEach(link => {
+    link.addEventListener('click', () => { method.open = true; });
+  });
   if (location.hash === '#method') method.open = true;
 })();
 (() => {

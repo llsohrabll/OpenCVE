@@ -11,7 +11,7 @@
    <button type="submit" class="ts-go" aria-label="Apply search filter" title="Apply search"><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
   </div>
   <div class="ts-menu" hidden>
-   <p class="ts-hint">Search a vendor, product, title or CVE ID</p>
+   <p class="ts-hint">Choose an ecosystem or search the catalog</p>
    <div role="listbox" id="ts-options" aria-label="Dashboard filter options">
     <div role="option" data-key="all">All CVEs</div>
     {% for k,v in platforms %}<div role="option" data-key="{{ k }}">{{ v }}</div>{% endfor %}

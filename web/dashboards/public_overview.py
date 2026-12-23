@@ -16,7 +16,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from cves.constants import PRODUCT_SEPARATOR
-from cves.models import Cve
+from cves.models import Cve, Weakness
+from cves.templatetags.opencve_extras import epss_exact_display
+from dashboards.ecosystems import ECOSYSTEMS, GROUPS, classify
 
 PERIODS = {"24h": (24, 1, "24 hours"), "7d": (28, 6, "7 days"), "30d": (30, 24, "30 days")}
 LEVELS = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low",
@@ -34,28 +36,7 @@ VENDORS = {
 ALIASES = {"red_hat": "redhat", "apache_software_foundation": "apache",
            "palo_alto_networks": "paloaltonetworks", "palo_alto": "paloaltonetworks",
            "microsoft_corporation": "microsoft", "cisco_systems": "cisco"}
-WINDOWS = {
-    "windows": "Windows ecosystem", "winproduct": "Windows products", "winserver": "Windows Server",
-    "win11": "Windows 11", "win10": "Windows 10", "winother": "Other Windows products",
-    "wintext": "Windows mentions only",
-}
-WINDOW_RE = re.compile(r"(?<![a-z0-9])(?:windows(?![a-z])|win(?:32|64|10|11)|winserver|winrt|winlogon|winhttp|winrm|winsock|winnt|winload|winpe)(?![a-z])", re.I)
-FAMILIES = {
-    "winserver": re.compile(r"(?:windows|win)[\W_]*server", re.I),
-    "win10": re.compile(r"(?:windows|win)[\W_]*10(?!\d)", re.I),
-    "win11": re.compile(r"(?:windows|win)[\W_]*11(?!\d)", re.I),
-}
-
-
-def windows_matches(products, title, description):
-    """Match products across vendors. Keep broader text-only associations separate."""
-    named = [p for p in products if WINDOW_RE.search(p)]
-    if named:
-        families = {k for k, rx in FAMILIES.items() if any(rx.search(p) for p in named)}
-        return frozenset({"windows", "winproduct"} | (families or {"winother"}))
-    if WINDOW_RE.search(title or "") or WINDOW_RE.search(description or ""):
-        return frozenset(("windows", "wintext"))
-    return frozenset()
+CWE_ID = re.compile(r"CWE-[1-9][0-9]{0,9}")
 
 
 def rating(*scores):
@@ -76,7 +57,9 @@ class Entry(NamedTuple):
     cid: str
     time: object
     vendors: frozenset
-    windows: frozenset
+    groups: frozenset
+    weaknesses: tuple
+    epss: float | None
     level: str
     score: str
     version: str
@@ -92,46 +75,56 @@ def fetch_entries(start, end):
     rows = Cve.objects.filter(created_at__gte=start, created_at__lt=end).order_by(
         "-created_at", "cve_id"
     ).values_list("cve_id", "created_at", "vendors", "title", "description",
+                  "weaknesses", "metrics__epss__data__score",
                   "metrics__kev__data__dateAdded", "metrics__cvssV3_1__data__score",
                   "metrics__cvssV4_0__data__score", "metrics__cvssV3_0__data__score")
     # Intern repeated vendor sets for the worker lifetime of this snapshot.
     firms, platforms = {}, {}
-    for cid, date, keys, title, desc, kev, *scores in rows.iterator(chunk_size=400):
-        names, products = set(), []
+    for cid, date, keys, title, desc, weaknesses, epss, kev, *scores in rows.iterator(chunk_size=400):
+        names, pairs = set(), []
         for key in keys or ():
             vendor, sep, product = key.partition(PRODUCT_SEPARATOR)
             name = vendor.casefold()
             if name:
                 names.add(ALIASES.get(name, name))
             if sep:
-                products.append(product)
+                pairs.append((name, product))
         names = frozenset(names)
-        win = windows_matches(products, title, desc)
+        groups = classify(pairs, title, desc)
+        cwes = tuple(sorted({k for k in weaknesses or () if isinstance(k, str) and CWE_ID.fullmatch(k)}))
         # A plain substring index. No query syntax, dynamic regex or user-supplied SQL.
-        parts = [cid, (title or "")[:512], *(name_for(k) for k in names), *names, *products]
+        parts = [cid, (title or "")[:512], *(name_for(k) for k in names), *names, *(p for _, p in pairs)]
         text = "\n".join(fold(part) for part in parts if part)
         yield Entry(cid, date.astimezone(timezone.utc), firms.setdefault(names, names),
-                    platforms.setdefault(win, win), *rating(*scores), bool(kev), text)
+                    platforms.setdefault(groups, groups), cwes, probability(epss),
+                    *rating(*scores), bool(kev), text)
 
 
-_recent = _older = None
+_recent = None
+_older = {}
 _refresh_lock = Lock()
 DAY = timedelta(days=1)
 
 
 def snapshot(cutoff, start):
-    # Fixed time bands per worker. A custom search never generates its own cache entry.
-    global _recent, _older
-    split = cutoff - 30*DAY
+    """Cache fixed, disjoint time bands per worker. Searches never create cache keys."""
+    global _recent
+    week = cutoff - 7*DAY
+    month = cutoff - 30*DAY
     with _refresh_lock:
         if _recent is None or _recent[0] != cutoff:
-            _older = None
-            entries = tuple(fetch_entries(split, cutoff))
+            entries = tuple(fetch_entries(week, cutoff))
             latest = Cve.objects.order_by("-updated_at").values_list("updated_at", flat=True).first()
             _recent = (cutoff, entries, latest.astimezone(timezone.utc) if latest else None)
-        if start < split and _older is None:
-            _older = tuple(fetch_entries(cutoff - 90*DAY, split))
-        return _recent[1] + (_older if start < split else ()), _recent[2]
+            _older.clear()
+        result = _recent[1]
+        for days, end in ((30, week), (90, month)):
+            if start >= end:
+                break
+            if days not in _older:
+                _older[days] = tuple(fetch_entries(cutoff - days*DAY, end))
+            result += _older[days]
+        return result, _recent[2]
 
 
 def resolve_range(query, cutoff):
@@ -226,6 +219,147 @@ def pct(count, total):
     return "<0.1%" if 0 < share < 0.1 else f"{share:.1f}%"
 
 
+EPSS_BANDS = {
+    "epss50": "50% and above",
+    "epss10": "10% to <50%",
+    "epss1": "1% to <10%",
+    "epss0": "Below 1%",
+    "epssna": "No score",
+}
+
+
+def probability(raw):
+    try:
+        score = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return score if 0 <= score <= 1 else None
+
+
+def epss_band(score):
+    if score is None:
+        return "epssna"
+    return "epss50" if score >= .5 else "epss10" if score >= .1 else "epss1" if score >= .01 else "epss0"
+
+
+def ecosystem_charts(entries, ticks, bucket, scope, link):
+    """Compare the full period on independent scales, one count per CVE per group."""
+    size = len(ticks)
+    series = {k: [0]*size for eco in ECOSYSTEMS.values() for k in (eco.product, eco.mention)}
+    urgent, exploited = Counter(), Counter()
+    for row in entries:
+        if not row.groups:
+            continue
+        i = bucket(row)
+        for key in row.groups:
+            if key in series:
+                series[key][i] += 1
+            if key in ECOSYSTEMS:
+                if row.level in ("critical", "high"):
+                    urgent[key] += 1
+                if row.kev:
+                    exploited[key] += 1
+
+    charts = []
+    for key, eco in ECOSYSTEMS.items():
+        products, mentions = series[eco.product], series[eco.mention]
+        peak = max(a+b for a, b in zip(products, mentions))
+        bars = []
+        for tick, a, b in zip(ticks, products, mentions):
+            bars.append(dict(
+                tick=tick, product=fmt(a), mention=fmt(b), count=fmt(a+b),
+                product_h=round(a*100/(peak or 1), 4), mention_h=round(b*100/(peak or 1), 4),
+                url=link("#records", scope=key, slot=tick["i"]),
+            ))
+        active = scope in (key, eco.product, eco.mention) or (key == "windows" and scope.startswith("win"))
+        charts.append(dict(
+            key=key, name=eco.name, examples=eco.examples, active=active,
+            url=link(scope=key), bars=bars, total=fmt(sum(products) + sum(mentions)), peak=peak,
+            products=fmt(sum(products)), mentions=fmt(sum(mentions)),
+            product_url=link("#records", scope=eco.product), mention_url=link("#records", scope=eco.mention),
+            urgent=fmt(urgent[key]), urgent_url=link("#records", scope=key, level="urgent"),
+            kev=fmt(exploited[key]), kev_url=link("#records", scope=key, level="kev"),
+        ))
+    return charts
+
+
+# Compact chart labels for common IDs when the catalog has no readable name.
+# The CVE detail page retains the original identifier and provider text.
+CWE_LABELS = {
+    "CWE-20": "Invalid input handling", "CWE-22": "Path traversal",
+    "CWE-59": "Unsafe link handling", "CWE-73": "User-controlled file path",
+    "CWE-74": "Injection", "CWE-77": "Command injection",
+    "CWE-78": "OS command injection", "CWE-79": "Cross-site scripting (XSS)",
+    "CWE-80": "Basic cross-site scripting", "CWE-89": "SQL injection",
+    "CWE-94": "Code injection", "CWE-119": "Buffer access error",
+    "CWE-120": "Unchecked buffer copy", "CWE-121": "Stack buffer overflow",
+    "CWE-122": "Heap buffer overflow", "CWE-125": "Out-of-bounds read",
+    "CWE-190": "Integer overflow", "CWE-193": "Off-by-one error",
+    "CWE-200": "Sensitive data exposure", "CWE-266": "Incorrect privilege assignment",
+    "CWE-269": "Privilege management error", "CWE-284": "Access control failure",
+    "CWE-285": "Authorization failure", "CWE-287": "Authentication failure",
+    "CWE-295": "Certificate validation error", "CWE-306": "Missing authentication",
+    "CWE-319": "Unencrypted sensitive data in transit", "CWE-346": "Origin validation error",
+    "CWE-347": "Signature verification error", "CWE-348": "Reliance on a less trusted source",
+    "CWE-352": "Cross-site request forgery", "CWE-362": "Race condition",
+    "CWE-366": "Thread race condition", "CWE-367": "Check/use race condition",
+    "CWE-400": "Uncontrolled resource use", "CWE-407": "Excessive algorithm complexity",
+    "CWE-416": "Use after free", "CWE-434": "Unsafe file upload",
+    "CWE-476": "Null pointer dereference", "CWE-502": "Unsafe deserialization",
+    "CWE-601": "Open redirect", "CWE-617": "Reachable assertion",
+    "CWE-639": "User-controlled key bypass", "CWE-693": "Protection mechanism failure",
+    "CWE-770": "Unbounded resource allocation", "CWE-772": "Unreleased resource",
+    "CWE-787": "Out-of-bounds write", "CWE-825": "Expired pointer access",
+    "CWE-835": "Infinite loop", "CWE-843": "Type confusion",
+    "CWE-862": "Missing authorization", "CWE-863": "Incorrect authorization",
+    "CWE-908": "Uninitialized resource", "CWE-918": "Server-side request forgery",
+}
+
+
+def risk_charts(rows, link):
+    scores = Counter(epss_band(row.epss) for row in rows)
+    bands = [
+        dict(key=key, label=label, count=fmt(scores[key]), url=link("#records", level=key),
+             share=pct(scores[key], len(rows)), width=round(100*scores[key]/(len(rows) or 1), 4))
+        for key, label in EPSS_BANDS.items()
+    ]
+    counts = Counter(code for row in rows for code in row.weaknesses)
+    codes = sorted(counts, key=lambda code: (-counts[code], code))[:5]
+    missing = [code for code in codes if code not in CWE_LABELS]
+    names = dict(Weakness.objects.filter(cwe_id__in=missing).values_list("cwe_id", "name"))
+    top = [
+        dict(code=code, label=CWE_LABELS.get(code) or names.get(code) or "View matching CVEs", count=fmt(counts[code]),
+             width=round(100*counts[code]/counts[codes[0]], 4), url=link("#records", level=code))
+        for code in codes
+    ]
+    return dict(
+        epss_bands=bands, scored=fmt(len(rows)-scores["epssna"]), weaknesses=top,
+        classified=fmt(sum(bool(row.weaknesses) for row in rows)), selected_count=fmt(len(rows)),
+    )
+
+
+def in_band(row, level):
+    if level == "kev":
+        return row.kev
+    if level == "urgent":
+        return row.level in ("critical", "high")
+    if level in EPSS_BANDS:
+        return epss_band(row.epss) == level
+    if level.startswith("CWE-"):
+        return level in row.weaknesses
+    return row.level == level
+
+
+def record(row, title, scope):
+    selected = next((eco for key, eco in ECOSYSTEMS.items() if scope in (key, eco.mention)), None)
+    return dict(
+        row=row, title=title, severity=LEVELS[row.level],
+        mention=selected and selected.mention in row.groups,
+        products=[eco.name for eco in ECOSYSTEMS.values() if eco.product in row.groups],
+        epss=epss_exact_display(row.epss) if row.epss is not None else "",
+    )
+
+
 @require_safe
 @never_cache
 def overview(request):
@@ -241,14 +375,14 @@ def overview(request):
     entries, latest = snapshot(cutoff, start)
     in_period = [row for row in entries if start <= row.time < end]
     vendor_counts = Counter(k for row in in_period for k in row.vendors)
-    win_counts = Counter(k for row in in_period for k in row.windows)
     common = [k for k, v in vendor_counts.most_common(24) if k not in VENDORS]
     vendor_options = {**VENDORS, **{k: name_for(k) for k in common}}
-    choices = {"all": "All CVEs", **WINDOWS, **{"v."+k: v for k, v in vendor_options.items()}}
+    choices = {"all": "All CVEs", **GROUPS, **{"v."+k: v for k, v in vendor_options.items()}}
     scope = query.get("scope", "all")
     if term:
         exact = {fold(v):k for k,v in choices.items()}
-        exact.update({"windows":"windows", "win10":"win10","win11":"win11"})
+        exact.update({key: key for key in (*ECOSYSTEMS, "win10", "win11")})
+        exact["linux (vendor)"] = "v.linux"
         scope = exact.get(fold(term),"all")
         if scope!="all" or fold(term)=="all cves":
             term = ""
@@ -261,6 +395,8 @@ def overview(request):
             return render(request,"nightwatch/invalid.html",status=400)
     needle = fold(term)
     scope_label = term or choices[scope]
+    if scope == "v.linux":
+        scope_label = "Linux (vendor)"
     rank = "top" if query.get("rank") == "top" else "key"
     sort = "name" if query.get("sort") == "name" else "count"
     root = reverse("public_overview")
@@ -281,14 +417,14 @@ def overview(request):
             return needle in row.text
         if scope == "all":
             return True
-        return scope[2:] in row.vendors if scope.startswith("v.") else scope in row.windows
+        return scope[2:] in row.vendors if scope.startswith("v.") else scope in row.groups
 
     def bucket(row):
         return (row.time - start) // step
 
     rows = [row for row in in_period if matches(row)]
     bands = Counter(row.level for row in rows)
-    values = {k: [0]*n for k in ("all", "critical", "high", "kev", "winproduct", "wintext")}
+    values = {k: [0]*n for k in ("all", "critical", "high", "kev")}
     for row in rows:
         i = bucket(row)
         values["all"][i] += 1
@@ -296,9 +432,6 @@ def overview(request):
             values[row.level][i] += 1
         if row.kev:
             values["kev"][i] += 1
-    for row in in_period:
-        if row.windows:
-            values["winproduct" if "winproduct" in row.windows else "wintext"][bucket(row)] += 1
     cards = []
     for key, title in (("all", "Total CVEs"), ("critical", "Critical"), ("high", "High severity"),
                        ("kev", "Known exploited")):
@@ -308,7 +441,6 @@ def overview(request):
     top = int(nice_ceiling(values["all"]))
     scale = [fmt(top - i*top//4) for i in range(5)]
     ticks = []
-    max_win = max((x+y for x, y in zip(values["winproduct"], values["wintext"])), default=0) or 1
     for i, count in enumerate(values["all"]):
         a = start + step*i
         b = min(a + step, end)
@@ -316,13 +448,9 @@ def overview(request):
                  a.strftime("%d %b %Hh") if step*stride < DAY else a.strftime("%d %b").lstrip("0"))
         when = a.strftime("%d %b %H:%M") + " – " + b.strftime(
             "%H:%M" if a.date() == b.date() else "%d %b %H:%M") + " UTC"
-        products, text = values["winproduct"][i], values["wintext"][i]
         ticks.append(dict(i=i, count=fmt(count), when=when, label=label,
                           major=i % stride == 0, minor=i % (stride*2) == 0,
-                          height=round(count*100/top, 4), url=link("#records", slot=i),
-                          product=products, text=text, win_count=fmt(products+text),
-                          product_h=round(products*100/max_win, 4), text_h=round(text*100/max_win, 4),
-                          win_url=link("#records", scope="windows", slot=i)))
+                          height=round(count*100/top, 4), url=link("#records", slot=i)))
     legend, offset = [], 0
     for key, title in LEVELS.items():
         count = bands[key]
@@ -339,24 +467,33 @@ def overview(request):
     peak = max((vendor_counts[k] for k in names), default=0) or 1
     vendors = [dict(name=name_for(k), count=fmt(vendor_counts[k]), active=scope == "v."+k,
                     width=round(100*vendor_counts[k]/peak, 4), url=link(scope="v."+k)) for k in names]
-    win_parts = [dict(key=k, name=v, count=fmt(win_counts[k]), url=link(scope=k))
-                 for k, v in (("winproduct", "Product matches"), ("wintext", "Text mentions only"))]
-    levels = {**LEVELS, "kev": "Known exploited"}
+    levels = {**LEVELS, "kev": "Known exploited", "urgent": "Critical or high",
+              **{key: "EPSS · " + label for key, label in EPSS_BANDS.items()}}
     level = query.get("level", "")
+    if CWE_ID.fullmatch(level):
+        levels[level] = CWE_LABELS.get(level, level)
     if level not in levels:
         level = ""
     slot = next((t for t in ticks if str(t["i"]) == query.get("slot")), None)
     matches_list = [row for row in rows if (not slot or bucket(row) == slot["i"])
-                    and (not level or (row.kev if level == "kev" else row.level == level))]
+                    and (not level or in_band(row, level))]
+    orders = {"new": "Newest", "cvss": "Highest CVSS", "epss": "Highest EPSS"}
+    order = query.get("order", "new")
+    if order not in orders:
+        order = "new"
+    if order == "epss":
+        matches_list.sort(key=lambda r: r.epss if r.epss is not None else -1, reverse=True)
+    if order == "cvss":
+        matches_list.sort(key=lambda r: float(r.score or -1), reverse=True)
     page = Paginator(matches_list, 10).get_page(query.get("page"))
     titles = {cid: (title or description or "No summary available")[:420]
               for cid, title, description in Cve.objects.filter(
                   cve_id__in=[r.cid for r in page]).values_list("cve_id", "title", "description")}
-    records = [dict(row=r, title=titles.get(r.cid, ""), severity=LEVELS[r.level],
-                    wintext="wintext" in r.windows and scope in WINDOWS) for r in page]
+    records = [record(r, titles.get(r.cid, ""), scope) for r in page]
 
-    def page_url(num):
-        return link("#records", page=num, level=level, slot=slot["i"] if slot else "")
+    def page_url(num, ordering=order):
+        return link("#records", page=num, level=level, slot=slot["i"] if slot else "",
+                    order=ordering if ordering != "new" else "")
 
     recent = cutoff.date()
     return render(request, "nightwatch/overview.html", {
@@ -368,15 +505,18 @@ def overview(request):
         "cutoff":cutoff,
         "periods": [(k, v[2], link(period=k)) for k, v in PERIODS.items()],
         "start": start, "end": end, "latest": latest, "stale": not latest or cutoff-latest > timedelta(hours=6),
-        "platforms": list(WINDOWS.items()),
-        "companies": sorted([("v."+k, v) for k, v in vendor_options.items()], key=lambda pair: pair[1].casefold()),
+        "platforms": list(GROUPS.items()),
+        "ecosystems": ecosystem_charts(in_period, ticks, bucket, scope, link),
+        "period_count": fmt(len(in_period)),
+        **risk_charts(rows, link),
+        "companies": sorted([("v."+k, v if k != "linux" else "Linux (vendor)") for k, v in vendor_options.items()], key=lambda pair: pair[1].casefold()),
         "reset": link(scope="all"), "cards": cards, "plot": line(values["all"], top), "scale": scale,
         "ticks": ticks, "interval": interval,
         "legend": legend, "urgent_pct": pct(bands["critical"]+bands["high"], len(rows)),
         "rank": rank, "sort": sort, "vendors": vendors, "key_url": link("#vendors", rank="key"),
         "top_url": link("#vendors", rank="top"),
         "sort_url": link("#vendors", sort="count" if sort == "name" else "name"),
-        "win_parts": win_parts, "win_total": fmt(win_counts["windows"]), "win_url": link(scope="windows"),
+        "order": order, "orders": [(k, v, page_url(1, k)) for k, v in orders.items()],
         "records": records, "record_count": fmt(len(matches_list)), "level": levels.get(level),
         "slot": slot, "clear": link("#records"), "pages": fmt(page.paginator.num_pages),
         "page": fmt(page.number), "previous": page_url(page.number-1) if page.has_previous() else "",

@@ -12,6 +12,9 @@ class Command(BaseCommand):
         client = Client(HTTP_HOST=host)
         checks = [
             ("/", 200, b"Vulnerability overview"),
+            ("/overview/?scope=linux", 200, b"Technology ecosystems"),
+            ("/overview/?scope=web&order=epss", 200, b"Exploitation likelihood"),
+            ("/overview/?scope=services&level=urgent", 200, b"Top weaknesses"),
             ("/overview/?period=custom&unit=hours&amount=6&term=Windows", 200, b"ts-filter"),
             ("/overview/?period=custom&unit=days&amount=91", 400, b"Check your filters"),
             ("/overview/?term=%3Cinvalid%3E", 400, b"Check your filters"),

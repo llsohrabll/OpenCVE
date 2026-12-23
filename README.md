@@ -5,10 +5,19 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Feature | Where to find it |
 | --- | --- |
 | Public CVE overview | `/overview/` with 24-hour, 7-day and 30-day presets, rolling windows and UTC dates up to 90 days |
-| Search and charts | Type a vendor, product, title or CVE ID. Open a time interval or severity to see the records. |
+| Search and charts | Filter by ecosystem, vendor, product, title or CVE ID. Open a time interval, severity, CWE or EPSS band to inspect records. |
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
 | Appearance | Nightwatch branding, responsive navigation and a light or dark theme saved in the browser |
+
+## Public overview
+
+Open **Overview** without signing in. The ecosystem bar compares Windows, Linux, Web, Services, Network & VPN, and Cloud & containers. A selection narrows the totals, publication trend, severity, most common weaknesses, exploitation likelihood and CVE list. Vendor and ecosystem charts keep the full time range for comparison. Select a chart interval or count to inspect its CVEs, then sort by newest, highest CVSS or highest EPSS.
+
+- **Product matches** use the [catalog rules](web/dashboards/ecosystems.py). **Text only** means the title or description mentions the ecosystem but its products did not match. Verify the affected versions before taking action.
+- A CVE can belong to several groups. Each chart counts it once and scales to its own peak. Choose **Linux (vendor)** for vendor-specific results or **Linux** for the ecosystem, including distributions.
+- **Top weaknesses** counts distinct CVEs per CWE. **EPSS** shows the current [FIRST estimate](https://www.first.org/epss/) for exploitation over 30 days. Missing scores have their own category. **CISA KEV** uses [known exploitation](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) recorded in the catalog.
+- The public dashboard uses catalog data only. It reads no organization subscriptions, asset inventory or private project data.
 
 ## Install
 
