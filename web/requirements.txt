@@ -1,21 +1,19 @@
-django[argon2,bcrypt]==5.2.11
+django[argon2,bcrypt]==5.2.20
 django-crispy-forms==2.3
 django-environ==0.11.2
 django-extensions==3.2.3
-django-debug-toolbar==4.4.6
-django-hijack==3.7.1
-django-allauth[socialaccount,openid, mfa]==65.13.0
-django-prometheus==2.3.1
+django-allauth[socialaccount,openid, mfa]==65.23.3
 django-auditlog==3.0.0
-djangorestframework==3.15.2
+djangorestframework==3.18.3
 drf-nested-routers==0.94.1
-drf-spectacular==0.28.0
+drf-spectacular==0.30.0
+drf-spectacular-sidecar==2026.10.1
 
 arrow==1.2.3
 crispy-bootstrap3==2022.1
 nested-lookup==0.2.25
 psycopg2-binary==2.9.10
-gunicorn==23.0.0
+gunicorn==27.0.1
 sentry-sdk==2.19.2
 pyparsing==3.2.1
-requests==2.32.3
+requests==2.34.2

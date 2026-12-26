@@ -373,16 +373,16 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ request.csp_nonce }}">
 window.vendorSubscriptionData = {
-    projects: {{ projects_json|safe }},
+    projects: JSON.parse("{{ projects_json|escapejs }}"),
     url: "{% url 'subscribe' %}"
 };
 </script>
 {% endif %}
 
 {% if user.is_authenticated and filtered_projects %}
-<script>
+<script nonce="{{ request.csp_nonce }}">
 window.cveTrackingData = {
     assignableMembersByProject: {
         {% for project_data in filtered_projects %}

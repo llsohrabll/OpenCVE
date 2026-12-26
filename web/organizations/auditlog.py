@@ -240,42 +240,20 @@ def _format_notification_configuration_value(raw_value):
       "metrics": {"cvss31": "..."}
     }
     """
+    # Historical entries may contain credentials in URLs, headers or tokens.
+    # Never fall back to rendering a raw configuration, even on parse errors.
     data = safe_load_json(raw_value)
-    if not data:
-        return raw_value
-
-    # Build human-readable lines from known keys
-    lines = []
-    extras = data.get("extras") or {}
-
-    email = extras.get("email") or extras.get("created_by_email")
-    if email:
-        lines.append(f"Email: {email}")
-
-    webhook_url = extras.get("webhook_url")
-    if webhook_url:
-        lines.append(f"Webhook URL: {webhook_url}")
-
-    url = extras.get("url")
-    if url and url != webhook_url:
-        lines.append(f"URL: {url}")
-
-    headers = extras.get("headers") or {}
-    if isinstance(headers, dict) and headers:
-        lines.append(f"Headers: {', '.join(f'{k}: {v}' for k, v in headers.items())}")
-
-    types = data.get("types") or []
-    if isinstance(types, (list, tuple)) and types:
-        lines.append(f"Types: {', '.join(str(t) for t in types)}")
-
-    metrics = data.get("metrics") or {}
-    if metrics.get("cvss31"):
-        lines.append(f"CVSS 3.1: {metrics['cvss31']}")
-
-    if not lines:
-        return raw_value
-
-    return "\n".join(lines)
+    extras = data.get("extras") if isinstance(data, dict) else None
+    if not isinstance(extras, dict):
+        return "Configuration hidden"
+    labels = {
+        "email": "Email recipient configured",
+        "url": "Webhook destination configured",
+        "webhook_url": "Slack destination configured",
+        "headers": "Custom headers configured",
+        "confirmation_token": "Confirmation pending",
+    }
+    return "\n".join(label for key, label in labels.items() if extras.get(key)) or "Configuration hidden"
 
 
 def _format_json_value(raw_value):

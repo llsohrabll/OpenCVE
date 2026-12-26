@@ -419,6 +419,7 @@ FROM
   JOIN opencve_organizations AS organizations ON organizations.id = projects.organization_id
 WHERE
   automations.is_enabled = 't'
+  AND projects.active = TRUE
   AND projects.id IN %(projects)s
 ORDER BY automations.name ASC;
 """
@@ -472,17 +473,35 @@ WHERE trackers.project_id IN %(project_ids)s
 SQL_NOTIFICATION_BY_IDS = """
 SELECT
     notifications.id,
+    notifications.project_id,
     notifications.name,
     notifications.type,
     notifications.configuration
 FROM opencve_notifications AS notifications
 WHERE notifications.id IN %(notification_ids)s
-  AND notifications.is_enabled = 't';
+  AND notifications.is_enabled = 't'
+  AND (notifications.configuration #>> '{extras,confirmation_token}') IS NULL
+  AND EXISTS (SELECT 1 FROM opencve_projects p
+              WHERE p.id = notifications.project_id AND p.active);
 """
 
 SQL_UPSERT_CVE_TRACKER = """
 INSERT INTO opencve_cve_trackers (id, cve_id, project_id, assignee_id, status, assigned_at, created_at, updated_at)
-VALUES (%(id)s, %(cve_id)s, %(project_id)s, %(assignee_id)s, %(status)s, NOW(), NOW(), NOW())
+SELECT %(id)s, c.id, p.id, %(assignee_id)s, %(status)s, NOW(), NOW(), NOW()
+FROM opencve_projects p JOIN opencve_cves c ON c.id = %(cve_id)s
+WHERE p.id = %(project_id)s AND p.active
+  AND (%(assignee_id)s::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM opencve_project_memberships pm
+      JOIN opencve_memberships m ON m.id = pm.membership_id
+      JOIN opencve_users u ON u.id = m.user_id
+      WHERE pm.project_id = p.id AND m.organization_id = p.organization_id
+        AND m.date_joined IS NOT NULL AND u.is_active AND u.id = %(assignee_id)s
+        AND pm.role IN ('contributor', 'project_admin')
+  ))
+  AND c.vendors ?| ARRAY(
+      SELECT jsonb_array_elements_text(p.subscriptions->'vendors')
+      UNION ALL SELECT jsonb_array_elements_text(p.subscriptions->'products')
+  )
 ON CONFLICT ON CONSTRAINT ix_unique_cve_project_tracker DO UPDATE SET
   assignee_id = COALESCE(EXCLUDED.assignee_id, opencve_cve_trackers.assignee_id),
   status = COALESCE(EXCLUDED.status, opencve_cve_trackers.status),
@@ -538,7 +557,11 @@ SELECT
     notifications.configuration
 FROM opencve_notifications AS notifications
 WHERE notifications.id = %(notification_id)s
+  AND notifications.project_id = %(project_id)s
   AND notifications.is_enabled = 't'
+  AND (notifications.configuration #>> '{extras,confirmation_token}') IS NULL
+  AND EXISTS (SELECT 1 FROM opencve_projects p
+              WHERE p.id = notifications.project_id AND p.active)
 """
 
 SQL_UPDATE_AUTOMATION_LAST_EXECUTION_AT = """

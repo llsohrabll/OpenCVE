@@ -150,6 +150,14 @@ class Operations(TestCase):
         form=dict(org=str(self.org.pk),action="update",decision="confirmed",note="Reviewed vendor build",
                   revision=f.updated_at.isoformat(),due=f.due.isoformat(),owner=str(self.user.pk),
                   comment="yes",sync="yes",status="resolved")
+        saved=self.project.subscriptions
+        self.project.subscriptions={"vendors":[],"products":[]}
+        self.project.save()
+        self.assertNotContains(self.client.get(url),'name="sync"')
+        self.assertContains(self.client.post(url,form),"outside the project subscriptions")
+        self.assertFalse(CveTracker.objects.exists())
+        self.project.subscriptions=saved
+        self.project.save()
         self.assertEqual(self.client.post(url,form).status_code,302)
         f.refresh_from_db()
         self.assertIsNotNone(f.resolved)

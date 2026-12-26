@@ -9,6 +9,7 @@ from typing import NamedTuple
 from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
+from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.timezone import now
@@ -109,7 +110,13 @@ def snapshot(cutoff, start):
     global _recent
     week = cutoff - 7*DAY
     rules = RuleSet.objects.filter(name="public").values_list("enabled",flat=True).first() or []
-    with _refresh_lock:
+    # Each worker holds at most one fixed set of bands. Never queue requests
+    # behind a slow database refresh or let an older request rewind the cache.
+    if not _refresh_lock.acquire(blocking=False):
+        return None
+    try:
+        if _recent is not None and _recent[0] > cutoff:
+            return None
         if _recent is None or _recent[0] != cutoff or _recent[3] != rules:
             entries = tuple(fetch_entries(week, cutoff, rules))
             latest = Cve.objects.order_by("-updated_at").values_list("updated_at", flat=True).first()
@@ -126,6 +133,8 @@ def snapshot(cutoff, start):
             result += _older[days]
             end = cutoff - days*DAY
         return result, _recent[2], _recent[4]
+    finally:
+        _refresh_lock.release()
 
 
 def resolve_range(query, cutoff):
@@ -387,7 +396,13 @@ def overview(request):
     def vector_ok(row):
         return (not av or row.av == av) and (not pr or row.pr == pr)
     prior_start = start-(end-start)
-    entries, latest, listed = snapshot(cutoff, prior_start)
+    data = snapshot(cutoff, prior_start)
+    if data is None:
+        return HttpResponse(
+            "The overview is refreshing. Please retry in five seconds.",
+            status=503, content_type="text/plain", headers={"Retry-After": "5"},
+        )
+    entries, latest, listed = data
     in_period = [row for row in entries if start <= row.time < end and vector_ok(row)]
     vendor_counts = Counter(k for row in in_period for k in row.vendors)
     common = [k for k, v in vendor_counts.most_common(24) if k not in VENDORS]

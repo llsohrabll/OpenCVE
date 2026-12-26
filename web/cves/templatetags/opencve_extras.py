@@ -9,6 +9,7 @@ from django.conf import settings
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.http import urlencode
+from django.utils.html import escape, format_html
 from django.utils.safestring import mark_safe
 
 from cves.constants import (
@@ -25,11 +26,13 @@ from projects.utils import (
     format_report_count_html,
     format_report_excerpt_html,
     format_report_cvss_summary_html,
+    sanitize_ai_summary,
 )
 
 logger = logging.getLogger(__name__)
 
 register = template.Library()
+register.filter("sanitize_ai_summary", sanitize_ai_summary)
 
 
 def excerpt(objects, _type):
@@ -64,10 +67,10 @@ def excerpt(objects, _type):
         if _type == "products":
             vendor, product = obj.split(PRODUCT_SEPARATOR)
             query_kwargs = urlencode({"vendor": vendor, "product": product})
-            output += f"<a href='{base_url}?{query_kwargs}'>{humanize(product)}</a>"
+            output += f"<a href='{base_url}?{query_kwargs}'>{escape(humanize(product))}</a>"
         elif _type == "vendors":
             query_kwargs = urlencode({"vendor": obj})
-            output += f"<a href='{base_url}?{query_kwargs}'>{humanize(obj)}</a>"
+            output += f"<a href='{base_url}?{query_kwargs}'>{escape(humanize(obj))}</a>"
 
         output += ", " if idx + 1 != len(objects) and _type != "tags" else " "
 
@@ -116,7 +119,7 @@ def enrichment_scores_tooltip(scores):
         f"{_humanize(s.get('source', '')) if s.get('source') else ''}: {s.get('score', '')}%"
         for s in scores
     ]
-    return mark_safe("<br />".join(lines))
+    return "\n".join(lines)
 
 
 @register.filter
@@ -495,8 +498,9 @@ def advisory_source_display(source):
 
     icon_url = static(f"img/sources/{source_lower}.png")
 
-    return mark_safe(
-        f'<img src="{icon_url}" alt="{display_text}" style="width: 22px; margin-right: 4px; vertical-align: middle;"> {display_text}'
+    return format_html(
+        '<img src="{}" alt="{}" style="width: 22px; margin-right: 4px; vertical-align: middle;"> {}',
+        icon_url, display_text, display_text,
     )
 
 

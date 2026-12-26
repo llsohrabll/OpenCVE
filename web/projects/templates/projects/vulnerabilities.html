@@ -132,7 +132,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ request.csp_nonce }}">
 window.cveTrackingData = {
     organizationMembers: [
         {% for member in organization_members %}

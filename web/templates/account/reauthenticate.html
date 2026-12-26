@@ -11,7 +11,7 @@
 <form action="#" method="POST" id="reauthForm">
     {% csrf_token %}
     {% crispy form %}
-    <button type="submit" onclick="document.getElementById('reauthForm').submit()" class="btn btn-primary pull-right btn-flat">Validate</button>
+    <button type="submit" class="btn btn-primary pull-right btn-flat">Validate</button>
 </form>
 {% endblock %}
 

@@ -53,6 +53,9 @@ from psycopg2.extras import Json
 logger = logging.getLogger(__name__)
 
 AUTOMATION_IDS_UPDATE_BATCH_SIZE = 500
+# RedisJSON rejects deeply nested documents, which would fail the task for every
+# organization. The web only accepts OR > AND > condition trees (about 7 JSON levels).
+MAX_AUTOMATION_CONFIGURATION_DEPTH = 64
 # Sentinel chunk_index for a single task that processes every Redis chunk (mapping off).
 ALL_CHUNKS_INDEX = -1
 
@@ -388,7 +391,20 @@ def filter_changes_for_automation(automation, changes, changes_details, cve_trac
         ):
             continue
 
-        if not evaluate_condition_tree(conditions_tree, change_details, cve_trackers):
+        try:
+            matches = evaluate_condition_tree(
+                conditions_tree, change_details, cve_trackers
+            )
+        except Exception:
+            logger.exception(
+                "Condition evaluation failed, skipping automation=%s project=%s change=%s",
+                automation.get("automation_id"),
+                automation.get("project_id"),
+                change_id,
+            )
+            return []
+
+        if not matches:
             continue
 
         matching_changes.append(change_id)
@@ -456,6 +472,35 @@ def chunk_actions(actions_to_execute):
     return divide_list(actions_to_execute, max_map_length)
 
 
+def is_configuration_too_deep(configuration):
+    stack = [(configuration, 1)]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, dict):
+            children = value.values()
+        elif isinstance(value, list):
+            children = value
+        else:
+            continue
+        if depth > MAX_AUTOMATION_CONFIGURATION_DEPTH:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
+def skip_too_deep_automations(records, conf_index):
+    kept = []
+    for record in records:
+        if is_configuration_too_deep(record[conf_index]):
+            logger.warning(
+                "Skipping automation %s: configuration is nested too deeply",
+                record[3],
+            )
+            continue
+        kept.append(record)
+    return kept
+
+
 @task(task_id="load_enabled_automations")
 def load_enabled_automations(**context):
     start, end = get_dates_from_context(context)
@@ -470,6 +515,7 @@ def load_enabled_automations(**context):
         sql=SQL_PROJECT_WITH_AUTOMATIONS,
         parameters={"projects": tuple(subscriptions.keys())},
     )
+    records = skip_too_deep_automations(records, conf_index=10)
     automations = group_automations_by_project(records, subscriptions)
     if not automations:
         raise AirflowSkipException("No automation found")
@@ -714,6 +760,7 @@ def evaluate_report_due_in_automation_timezone(**context):
         sql=SQL_REPORT_DUE_AUTOMATIONS,
         parameters={"data_interval_end": data_interval_end},
     )
+    records = skip_too_deep_automations(records, conf_index=10)
 
     if not records:
         redis_set(redis_hook, REDIS_PREFIX_REPORT_DUE_WORK_ITEMS, start, end, [])
@@ -874,16 +921,32 @@ def build_report_notification_payload(**context):
     return True
 
 
+def _canonical_uuid(value):
+    # Python parses forms Postgres rejects (e.g. "urn:uuid:..."), so normalize
+    # before the value reaches a uuid[] cast
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
 def build_notifications_cache(postgres_hook, action_items):
     """
     Build a cache of notifications to avoid multiple SQL queries.
     """
-    notification_ids = {
-        action["value"]
-        for item in action_items
-        for action in item.get("actions", [])
-        if action.get("type") == "send_notification" and action.get("value")
-    }
+    notification_ids = set()
+    for item in action_items:
+        for action in item.get("actions", []):
+            if not isinstance(action, dict):
+                continue
+            if action.get("type") != "send_notification":
+                continue
+            notification_id = _canonical_uuid(action.get("value"))
+            if notification_id:
+                notification_ids.add(notification_id)
+
     if not notification_ids:
         return {}
     records = postgres_hook.get_records(
@@ -891,10 +954,10 @@ def build_notifications_cache(postgres_hook, action_items):
         parameters={"notification_ids": tuple(notification_ids)},
     )
     return {
-        str(record[0]): {
-            "name": record[1],
-            "type": record[2],
-            "configuration": record[3],
+        (str(record[1]), str(record[0])): {
+            "name": record[2],
+            "type": record[3],
+            "configuration": record[4],
         }
         for record in records
     }
@@ -951,6 +1014,13 @@ async def execute_actions_async(
             }
             notification_tasks = []
             for action in item["actions"]:
+                if not isinstance(action, dict):
+                    logger.warning(
+                        "Skipping invalid action %r for automation %s",
+                        action,
+                        item["automation"].get("automation_id"),
+                    )
+                    continue
 
                 # send_notification actions are dispatched concurrently via asyncio.gather
                 # (collected below) to parallelise HTTP calls. All other action types

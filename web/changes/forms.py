@@ -9,7 +9,7 @@ VIEW_CHOICES = (
 
 class ActivitiesViewForm(forms.Form):
     view = forms.ChoiceField(
-        widget=forms.RadioSelect(attrs={"onchange": "this.form.submit();"}),
+        widget=forms.RadioSelect(attrs={"data-submit-on-change": "1"}),
         choices=VIEW_CHOICES,
     )
 

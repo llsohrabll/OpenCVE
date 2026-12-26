@@ -7,7 +7,7 @@ from cves.serializers import DateTimeWithoutMicrosecondsField
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from changes.models import Change, Report
 from organizations.models import Membership, Organization
-from authorization.registry import RoleRegistry
+from authorization.roles import ORG_MEMBER
 from organizations.services.organizations import validate_organization_name
 from projects.models import (
     Automation,
@@ -22,7 +22,11 @@ from projects.services.automations import (
     validate_and_normalize_automation_write,
 )
 from projects.services.notifications import safe_notification_configuration
-from projects.utils import report_unique_cves, report_unique_cves_count
+from projects.utils import (
+    report_unique_cves,
+    report_unique_cves_count,
+    sanitize_ai_summary,
+)
 from projects.services.notifications import (
     validate_notification_name,
     validate_notification_write_configuration,
@@ -532,7 +536,7 @@ class ReportDetailSerializer(ReportSerializer):
     def get_ai_summary(obj):
         if not obj.ai_summary or not obj.ai_summary.strip():
             return None
-        return {"html": obj.ai_summary}
+        return {"html": sanitize_ai_summary(obj.ai_summary)}
 
     @staticmethod
     @extend_schema_field(CveListSerializer(many=True))
@@ -576,11 +580,11 @@ class AuditLogEntrySerializer(serializers.Serializer):
 
 class MembershipCreateSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    role = serializers.ChoiceField(choices=RoleRegistry.get_org_role_choices())
+    role = serializers.ChoiceField(choices=[ORG_MEMBER])
 
 
 class MembershipUpdateSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=RoleRegistry.get_org_role_choices())
+    role = serializers.ChoiceField(choices=[ORG_MEMBER])
 
 
 @extend_schema_serializer(

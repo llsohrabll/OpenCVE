@@ -71,7 +71,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script>
+<script nonce="{{ request.csp_nonce }}">
 AutomationDrawer.init("{% url 'automation_execution_drawer' org_name=request.current_organization.name project_name=project.name automation=automation_url_name execution_id='00000000-0000-0000-0000-000000000000' %}");
 </script>
 {% endblock %}

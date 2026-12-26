@@ -1,4 +1,5 @@
 import logging
+import uuid
 from abc import ABC, abstractmethod
 from typing import Dict
 
@@ -104,13 +105,12 @@ class AssignUserAction(ActionExecutor):
         )
 
         postgres_hook = context["postgres_hook"]
-        upsert_tracker_records(
+        assigned_count = upsert_tracker_records(
             postgres_hook=postgres_hook,
             project_id=context["automation"]["project_id"],
             cve_id_strings=cve_id_strings,
             assignee_id=assignee_id,
         )
-        assigned_count = len(cve_id_strings)
         return _build_result_payload(
             "assign_user",
             RESULT_STATUS_SUCCESS,
@@ -137,13 +137,12 @@ class ChangeStatusAction(ActionExecutor):
         cve_id_strings = get_item_cve_ids(
             context["changes"], context["item_changes_details"]
         )
-        upsert_tracker_records(
+        updated_count = upsert_tracker_records(
             postgres_hook=context["postgres_hook"],
             project_id=context["automation"]["project_id"],
             cve_id_strings=cve_id_strings,
             status=status,
         )
-        updated_count = len(cve_id_strings)
         status_label = action.get("label", status)
         return _build_result_payload(
             "change_status",
@@ -188,8 +187,10 @@ class GenerateReportAction(ActionExecutor):
 @register_action("send_notification")
 class SendNotificationAction(ActionExecutor):
     async def execute(self, action, context):
-        notification_id = action.get("value")
-        if not notification_id:
+        project_id = str(context["automation"]["project_id"])
+        try:
+            notification_id = str(uuid.UUID(str(action.get("value"))))
+        except ValueError:
             logger.warning("No notification ID specified for send_notification")
             return _build_result_payload(
                 "send_notification",
@@ -199,7 +200,7 @@ class SendNotificationAction(ActionExecutor):
 
         postgres_hook = context["postgres_hook"]
         notifications_cache = context.get("notifications_cache") or {}
-        cached = notifications_cache.get(str(notification_id))
+        cached = notifications_cache.get((project_id, notification_id))
         if cached is not None:
             n_name = cached["name"]
             n_type = cached["type"]
@@ -207,7 +208,7 @@ class SendNotificationAction(ActionExecutor):
         else:
             record = postgres_hook.get_first(
                 sql=SQL_NOTIFICATION_BY_ID,
-                parameters={"notification_id": notification_id},
+                parameters={"notification_id": notification_id, "project_id": project_id},
             )
             if not record:
                 logger.warning("Notification %s not found or disabled", notification_id)

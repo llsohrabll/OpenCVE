@@ -16,6 +16,7 @@ from onboarding.forms import OnboardingForm
 from organizations.models import Membership, Organization
 from organizations.utils import is_organization_name_unique_violation
 from projects.models import Automation, Notification, Project
+from projects.services.automations import validate_automation_configuration
 from projects.services.defaults import create_default_projects
 from projects.utils import send_notification_confirmation_email
 
@@ -177,17 +178,13 @@ class OnboardingFormView(
                             "type": "cvss_gte",
                             "value": {
                                 "version": data.get("cvss_version") or "v3.1",
-                                "value": data.get("cvss_min", 0),
+                                "value": data.get("cvss_min") or 0,
                             },
                         }
                     ]
 
-                    Automation.objects.create(
-                        name="Recently published CVEs",
-                        trigger_type=Automation.TRIGGER_ALERT,
-                        is_enabled=True,
-                        project=project,
-                        configuration={
+                    configuration = validate_automation_configuration(
+                        {
                             "triggers": ["cve_enters_project"],
                             "conditions": {
                                 "operator": "OR",
@@ -205,6 +202,15 @@ class OnboardingFormView(
                                 }
                             ],
                         },
+                        trigger_type=Automation.TRIGGER_ALERT,
+                    )
+
+                    Automation.objects.create(
+                        name="Recently published CVEs",
+                        trigger_type=Automation.TRIGGER_ALERT,
+                        is_enabled=True,
+                        project=project,
+                        configuration=configuration,
                     )
         except IntegrityError as exc:
             if is_organization_name_unique_violation(exc):

@@ -2,7 +2,7 @@ import opencve.api.v2.openapi_extensions  # noqa: F401 — register auth extensi
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter
 from drf_spectacular.views import (
     SpectacularAPIView as DrfSpectacularAPIView,
-    SpectacularSwaggerView as DrfSpectacularSwaggerView,
+    SpectacularSwaggerSplitView as DrfSpectacularSwaggerView,
 )
 
 
@@ -759,7 +759,7 @@ MEMBERSHIP_CREATE_RESPONSE_EXAMPLE = OpenApiExample(
 
 MEMBERSHIP_UPDATE_REQUEST_EXAMPLE = OpenApiExample(
     "Update member role",
-    value={"role": "owner"},
+    value={"role": "member"},
     request_only=True,
 )
 
@@ -767,7 +767,7 @@ MEMBERSHIP_UPDATE_RESPONSE_EXAMPLE = OpenApiExample(
     "Updated member",
     value={
         "id": 37756,
-        "role": "owner",
+        "role": "member",
         "email": "user@example.com",
         "date_invited": "2026-06-29T10:16:53.085248Z",
         "date_joined": None,
@@ -893,7 +893,8 @@ class SpectacularAPIView(DrfSpectacularAPIView):
             },
         ],
         "SWAGGER_UI_SETTINGS": {
-            "persistAuthorization": True,
+            "persistAuthorization": False,
+            "validatorUrl": None,
             "tryItOutEnabled": True,
         },
         "ENUM_NAME_OVERRIDES": {

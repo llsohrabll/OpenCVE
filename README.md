@@ -1,5 +1,7 @@
 # Nightwatch
 
+See the [security upgrade guide](SECURITY-UPGRADE.md) for deployment changes, token scopes, backup and recovery steps, and the Airflow support status.
+
 A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This checkout contains the customized Django application, the Airflow workflows, Docker build files and an installer. A new host builds its own images. It does not need an existing OpenCVE server, a parent image from another installation or a key to another private repository.
 
 | Feature | Where to find it |

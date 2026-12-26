@@ -24,7 +24,8 @@ def upsert_tracker_records(
     postgres_hook, project_id, cve_id_strings, assignee_id=None, status=None
 ):
     if not cve_id_strings:
-        return
+        return 0
+    updated = 0
 
     cve_records = postgres_hook.get_records(
         sql=SQL_CVE_ID_BY_CVE_ID,
@@ -45,7 +46,11 @@ def upsert_tracker_records(
             "assignee_id": assignee_id,
             "status": status,
         }
-        postgres_hook.run(sql=SQL_UPSERT_CVE_TRACKER, parameters=params)
+        updated += postgres_hook.run(
+            sql=SQL_UPSERT_CVE_TRACKER, parameters=params,
+            handler=lambda cursor: cursor.rowcount,
+        )
+    return updated
 
 
 def as_number(value):

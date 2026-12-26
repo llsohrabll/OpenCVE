@@ -31,7 +31,6 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.postgres",
     "django_extensions",
-    "django_prometheus",
     "allauth",
     "allauth.account",
     "allauth.mfa",
@@ -39,11 +38,9 @@ INSTALLED_APPS = [
     "auditlog",
     "crispy_forms",
     "crispy_bootstrap3",
-    "debug_toolbar",
-    "hijack",
-    "hijack.contrib.admin",
     "rest_framework",
     "drf_spectacular",
+    "drf_spectacular_sidecar",
     "dashboards",
     "changes",
     "cves",
@@ -56,9 +53,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    "django_prometheus.middleware.PrometheusBeforeMiddleware",
-    "debug_toolbar.middleware.DebugToolbarMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "opencve.security.ContentSecurityPolicy",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -66,12 +62,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
-    "hijack.middleware.HijackUserMiddleware",
     "cves.middlewares.SanitizeInputMiddleware",
     "onboarding.middlewares.OnboardingMiddleware",
     "organizations.middlewares.OrganizationMiddleware",
     "auditlog.middleware.AuditlogMiddleware",
-    "django_prometheus.middleware.PrometheusAfterMiddleware",
 ]
 
 ROOT_URLCONF = "opencve.urls"
@@ -123,7 +117,6 @@ DATABASES = {
         default="postgresql://username:password@example.com:5432/opencve_web",
     )
 }
-DATABASES["default"]["ENGINE"] = "django_prometheus.db.backends.postgresql"
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
@@ -207,7 +200,7 @@ AUDITLOG_INCLUDE_TRACKING_MODELS = (
     {"model": "organizations.Organization", "exclude_fields": ["updated_at"]},
     {
         "model": "organizations.Membership",
-        "exclude_fields": ["updated_at"],
+        "exclude_fields": ["updated_at", "key"],
         "serialize_data": True,
         "serialize_auditlog_fields_only": True,
     },
@@ -219,8 +212,7 @@ AUDITLOG_INCLUDE_TRACKING_MODELS = (
     },
     {
         "model": "organizations.OrganizationAPIToken",
-        "mask_fields": ["token_hash"],
-        "exclude_fields": ["last_used_at", "updated_at"],
+        "exclude_fields": ["last_used_at", "updated_at", "token_hash"],
         "serialize_data": True,
         "serialize_auditlog_fields_only": True,
     },
@@ -238,7 +230,7 @@ AUDITLOG_INCLUDE_TRACKING_MODELS = (
     },
     {
         "model": "projects.Notification",
-        "exclude_fields": ["updated_at"],
+        "exclude_fields": ["updated_at", "configuration"],
         "serialize_data": True,
         "serialize_auditlog_fields_only": True,
     },
@@ -276,9 +268,9 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 INTERNAL_IPS = ["127.0.0.1"]
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "opencve.api.v1.authentication.OrganizationTokenAuthentication",
         "rest_framework.authentication.BasicAuthentication",
         "rest_framework.authentication.SessionAuthentication",
-        "opencve.api.v1.authentication.OrganizationTokenAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "opencve.api.v1.permissions.IsAuthenticatedOrOrganizationToken"
@@ -295,8 +287,12 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "OpenCVE REST API v2.",
     "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
     "SWAGGER_UI_SETTINGS": {
-        "persistAuthorization": True,
+        "persistAuthorization": False,
+        "validatorUrl": None,
         "tryItOutEnabled": True,
     },
     "ENUM_NAME_OVERRIDES": {},
@@ -304,7 +300,7 @@ SPECTACULAR_SETTINGS = {
 }
 
 # Enforce per-endpoint scopes on tokens
-API_SCOPES_ENABLED = env.bool("API_SCOPES_ENABLED", default=False)
+API_SCOPES_ENABLED = True
 
 # Paths to the form class used on the organization tokens page
 ORGANIZATION_TOKEN_FORM_CLASS = "organizations.forms.OrganizationAPITokenForm"

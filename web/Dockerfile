@@ -12,4 +12,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 COPY . .
 USER www-data
 EXPOSE 8000
-CMD ["gunicorn", "opencve.wsgi", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120", "--access-logfile", "-"]
+CMD ["gunicorn", "opencve.wsgi", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120", "--access-logfile", "-", "--access-logformat", "%(h)s %(m)s %(s)s %(L)s"]

@@ -7,7 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 COPY --chown=airflow:root requirements.lock /tmp/requirements.lock
 USER airflow
 RUN python -m pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.lock \
-    && python -m pip check
+    && python -m pip check \
+    && cp /home/airflow/.local/lib/python3.12/site-packages/airflow/config_templates/default_webserver_config.py /opt/airflow/webserver_config.py && test -s /opt/airflow/webserver_config.py
 COPY --chown=airflow:root airflow.cfg /opt/airflow/airflow.cfg
 COPY --chown=airflow:root seed.py verify_dags.py /opt/airflow/
 COPY --chown=airflow:root dags/ /opt/airflow/dags/

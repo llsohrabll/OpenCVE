@@ -72,9 +72,3 @@
 <p class="center">
     <a class="btn btn-default btn-sm" href="{% url 'cves' %}?q={{ view.query|urlencode }}">View All CVEs</a>
 </p>
-
-<script>
-$(function() {
-    $('.view-item [data-toggle="tooltip"]').tooltip();
-});
-</script>

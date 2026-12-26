@@ -190,12 +190,12 @@
                                 {% with stats=values.after %}
                                   {% if stats.vendors %}
                                     {{ stats.vendors|length }} vendor{% if stats.vendors|length != 1 %}s{% endif %}
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-after-vendors'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-after-vendors">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-after-vendors" style="display:none; margin-top:5px; white-space: pre;">{% for v in stats.vendors %}{{ v|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if stats.products %}
                                     {{ stats.products|length }} product{% if stats.products|length != 1 %}s{% endif %}
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-after-products'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-after-products">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-after-products" style="display:none; margin-top:5px; white-space: pre;">{% for p in stats.products %}{{ p|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if not stats.vendors and not stats.products %}
@@ -234,12 +234,12 @@
                                 {% with stats=values.before %}
                                   {% if stats.vendors %}
                                     {{ stats.vendors|length }} vendor{% if stats.vendors|length != 1 %}s{% endif %}
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-before-vendors'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-before-vendors">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-before-vendors" style="display:none; margin-top:5px; white-space: pre;">{% for v in stats.vendors %}{{ v|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if stats.products %}
                                     {{ stats.products|length }} product{% if stats.products|length != 1 %}s{% endif %}
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-before-products'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-before-products">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-before-products" style="display:none; margin-top:5px; white-space: pre;">{% for p in stats.products %}{{ p|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if not stats.vendors and not stats.products %}
@@ -278,12 +278,12 @@
                                 {% with stats=values.before %}
                                   {% if stats.vendors %}
                                     {{ stats.vendors|length }} vendor{% if stats.vendors|length != 1 %}s{% endif %}
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-before-vendors'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-before-vendors">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-before-vendors" style="display:none; margin-top:5px; white-space: pre;">{% for v in stats.vendors %}{{ v|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if stats.products %}
                                     {{ stats.products|length }} product{% if stats.products|length != 1 %}s{% endif %}
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-before-products'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-before-products">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-before-products" style="display:none; margin-top:5px; white-space: pre;">{% for p in stats.products %}{{ p|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if not stats.vendors and not stats.products %}
@@ -315,22 +315,22 @@
                                 {% with diff=values.diff %}
                                   {% if diff.vendors_added %}
                                     + {{ diff.vendors_added|length }} vendor{% if diff.vendors_added|length != 1 %}s{% endif %} added
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-after-vendors-added'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-after-vendors-added">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-after-vendors-added" style="display:none; margin-top:5px; white-space: pre;">{% for v in diff.vendors_added %}{{ v|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if diff.vendors_removed %}
                                     - {{ diff.vendors_removed|length }} vendor{% if diff.vendors_removed|length != 1 %}s{% endif %} removed
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-after-vendors-removed'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-after-vendors-removed">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-after-vendors-removed" style="display:none; margin-top:5px; white-space: pre;">{% for v in diff.vendors_removed %}{{ v|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if diff.products_added %}
                                     + {{ diff.products_added|length }} product{% if diff.products_added|length != 1 %}s{% endif %} added
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-after-products-added'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-after-products-added">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-after-products-added" style="display:none; margin-top:5px; white-space: pre;">{% for p in diff.products_added %}{{ p|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if diff.products_removed %}
                                     - {{ diff.products_removed|length }} product{% if diff.products_removed|length != 1 %}s{% endif %} removed
-                                    (<a href="#" onclick="var el=document.getElementById('subs-{{ entry.id }}-after-products-removed'); if(el){ el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none'; } return false;">display</a>)<br>
+                                    (<a href="#" data-display-id="subs-{{ entry.id }}-after-products-removed">display</a>)<br>
                                     <pre id="subs-{{ entry.id }}-after-products-removed" style="display:none; margin-top:5px; white-space: pre;">{% for p in diff.products_removed %}{{ p|humanize }}{% if not forloop.last %}&#10;{% endif %}{% endfor %}</pre>
                                   {% endif %}
                                   {% if not diff.vendors_added and not diff.vendors_removed and not diff.products_added and not diff.products_removed %}

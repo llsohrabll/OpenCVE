@@ -10,7 +10,7 @@ from cves.constants import PRODUCT_SEPARATOR
 from dashboards.evidence import evaluate
 from dashboards.insights import rating, VERSIONS
 from dashboards.operations import Asset, Event, Finding, Policy
-from projects.models import CveTracker
+from projects.services.subscriptions import project_in_scope_trackers
 
 CLOSED = ("resolved","not_applicable","risk_accepted")
 PRIORITIES = {1:"Urgent",2:"High",3:"Routine"}
@@ -55,7 +55,7 @@ def reconcile(asset,cve,evidence,policy):
     target=deadline(policy,level)
     f=Finding.objects.select_for_update().filter(asset=asset,cve=cve).first()
     if not f:
-        tracker=CveTracker.objects.filter(cve=cve,project=asset.project).first()
+        tracker=project_in_scope_trackers(asset.project).filter(cve=cve).first()
         # A project-wide resolution is not evidence of an asset-specific fix.
         f=Finding(asset=asset,cve=cve,due=target,evidence=evidence,priority=level,reasons=reasons)
         if tracker:

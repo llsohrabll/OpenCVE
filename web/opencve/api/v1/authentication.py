@@ -11,6 +11,9 @@ class OrganizationTokenAuthentication(authentication.BaseAuthentication):
     Usage: Authorization: Bearer opc_org.<token_id>.<secret>
     """
 
+    def authenticate_header(self, request):
+        return "Bearer"
+
     def authenticate(self, request):
         org_token = authenticate_organization_token(request)
         if org_token is None:

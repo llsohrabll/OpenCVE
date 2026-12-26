@@ -1,10 +1,28 @@
 import re
+import uuid
 from datetime import datetime
 
 from django.core.exceptions import ValidationError
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from projects.models import Automation, get_default_automation_config
+from authorization.helpers import assignable_tracker_users
+from cves.constants import CVSS_VERSIONS
+from projects.automations import TRIGGER_LABELS
+from projects.models import (
+    Automation,
+    CveTracker,
+    Notification,
+    get_default_automation_config,
+)
+
+_CVSS_VERSION_VALUES = frozenset(version for version, _label in CVSS_VERSIONS)
+_CVE_STATUS_VALUES = frozenset(status for status, _label in CveTracker.STATUS_CHOICES)
+CVE_NEWER_THAN_MAX_DAYS = 36500
+
+_CONFIGURATION_KEYS = frozenset({"triggers", "conditions", "actions"})
+_CONDITION_GROUP_KEYS = frozenset({"operator", "children"})
+_CONDITION_LEAF_KEYS = frozenset({"type", "value"})
+_ACTION_KEYS = frozenset({"type", "value", "notification_name", "username", "label"})
 
 RESERVED_AUTOMATION_NAMES = frozenset({"add"})
 AUTOMATION_NAME_RESERVED_MESSAGE = "This name is reserved."
@@ -69,44 +87,234 @@ def validate_automation_name(name, *, project=None, exclude_automation=None):
         raise ValidationError(AUTOMATION_NAME_TAKEN_MESSAGE)
 
 
-def validate_conditions_tree(node):
-    """Validate the conditions tree"""
-    if not isinstance(node, dict):
-        raise ValidationError("Condition node must be an object.")
+def _is_real_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
-    if "operator" in node:
-        if node["operator"] not in ("OR", "AND"):
-            raise ValidationError("Operator must be OR or AND.")
 
-        children = node.get("children")
-        if not isinstance(children, list):
-            raise ValidationError("Children must be a list.")
+def _is_uuid(value):
+    # Only the canonical form: uuid.UUID() also parses forms Postgres rejects
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value.lower()
+    except ValueError:
+        return False
 
-        for child in children:
-            validate_conditions_tree(child)
 
-    elif "type" in node:
-        if "value" not in node:
-            raise ValidationError("Condition leaf must have 'value'.")
-
+def _validate_cvss_gte(value):
+    if isinstance(value, dict):
+        threshold = value.get("value")
+        version = value.get("version")
+        if version is not None and (
+            not isinstance(version, str) or version not in _CVSS_VERSION_VALUES
+        ):
+            raise ValidationError("cvss_gte version is invalid.")
     else:
+        threshold = value
+
+    if not _is_real_number(threshold):
+        raise ValidationError("cvss_gte condition requires a numeric score.")
+    if not 0 <= threshold <= 10:
+        raise ValidationError("cvss_gte score must be between 0 and 10.")
+
+
+def _validate_epss_gte(value):
+    if isinstance(value, dict):
+        raise ValidationError("epss_gte value must be a number, not an object.")
+    if not _is_real_number(value):
+        raise ValidationError("epss_gte condition requires a numeric score.")
+    if not 0 <= value <= 1:
+        raise ValidationError("epss_gte score must be between 0 and 1.")
+
+
+def _validate_boolean(condition_type):
+    def _validate(value):
+        if not isinstance(value, bool):
+            raise ValidationError(f"{condition_type} value must be a boolean.")
+
+    return _validate
+
+
+def _validate_non_empty_string(condition_type):
+    def _validate(value):
+        if not isinstance(value, str) or not value.strip():
+            raise ValidationError(f"{condition_type} value must be a non-empty string.")
+
+    return _validate
+
+
+def _validate_cve_newer_than(value):
+    if not _is_real_number(value):
+        raise ValidationError("cve_newer_than value must be a whole number of days.")
+    # Range check first: it also rejects inf and nan before int() is called
+    if not 0 <= value <= CVE_NEWER_THAN_MAX_DAYS:
         raise ValidationError(
-            "Condition node must have 'operator' and 'children' or 'type' and 'value'."
+            f"cve_newer_than value must be between 0 and {CVE_NEWER_THAN_MAX_DAYS}."
         )
+    if value != int(value):
+        raise ValidationError("cve_newer_than value must be a whole number of days.")
 
 
-def validate_automation_configuration(configuration, *, trigger_type):
+def _is_cve_status(value):
+    return isinstance(value, str) and value in _CVE_STATUS_VALUES
+
+
+def _validate_cve_status(value):
+    if not _is_cve_status(value):
+        raise ValidationError("cve_status value is invalid.")
+
+
+_CONDITION_VALIDATORS = {
+    "cvss_gte": _validate_cvss_gte,
+    "epss_gte": _validate_epss_gte,
+    "kev_present": _validate_boolean("kev_present"),
+    "cve_unassigned": _validate_boolean("cve_unassigned"),
+    "vendor_equals": _validate_non_empty_string("vendor_equals"),
+    "product_equals": _validate_non_empty_string("product_equals"),
+    "cve_newer_than": _validate_cve_newer_than,
+    "cve_status": _validate_cve_status,
+}
+
+
+def _reject_unknown_keys(obj, allowed_keys, location):
+    unknown = sorted(key for key in obj if key not in allowed_keys)
+    if unknown:
+        raise ValidationError(f"Unknown key in {location}: {unknown[0]!r}.")
+
+
+def _validate_condition_leaf(node):
+    _reject_unknown_keys(node, _CONDITION_LEAF_KEYS, "condition")
+    if "value" not in node:
+        raise ValidationError("Condition leaf must have 'value'.")
+
+    condition_type = node.get("type")
+    validator = (
+        _CONDITION_VALIDATORS.get(condition_type)
+        if isinstance(condition_type, str)
+        else None
+    )
+    if validator is None:
+        raise ValidationError(f"Unknown condition type: {condition_type!r}.")
+
+    validator(node["value"])
+
+
+def _validate_action(action):
+    if not isinstance(action, dict):
+        raise ValidationError("Each action must be an object.")
+    _reject_unknown_keys(action, _ACTION_KEYS, "action")
+
+    action_type = action.get("type")
+    value = action.get("value")
+
+    if action_type in ("send_notification", "assign_user"):
+        if not _is_uuid(value):
+            raise ValidationError(f"{action_type} value must be a valid identifier.")
+    elif action_type == "change_status":
+        if not _is_cve_status(value):
+            raise ValidationError("change_status value is invalid.")
+    elif action_type == "generate_report":
+        if not isinstance(value, bool):
+            raise ValidationError("generate_report value must be a boolean.")
+    else:
+        raise ValidationError(f"Unknown action type: {action_type!r}.")
+
+
+def _validate_condition_group(node, operator, location):
+    if not isinstance(node, dict):
+        raise ValidationError(f"{location} must be an object.")
+    if node.get("operator") != operator:
+        raise ValidationError(f"{location} operator must be {operator}.")
+    _reject_unknown_keys(node, _CONDITION_GROUP_KEYS, location.lower())
+
+    children = node.get("children")
+    if not isinstance(children, list):
+        raise ValidationError("Children must be a list.")
+    return children
+
+
+def validate_conditions_tree(tree):
+    """Validate the conditions tree: an OR of AND groups of conditions."""
+    for group in _validate_condition_group(tree, "OR", "Conditions root"):
+        for condition in _validate_condition_group(group, "AND", "Condition group"):
+            if not isinstance(condition, dict):
+                raise ValidationError("Condition must be an object.")
+            if "operator" in condition:
+                raise ValidationError("Condition groups cannot be nested.")
+            _validate_condition_leaf(condition)
+
+
+def _validate_automation_action_rules(configuration, *, trigger_type):
+    """Enforce uniqueness and report-only action constraints."""
+    action_types = [action.get("type") for action in configuration["actions"]]
+
+    if action_types.count("assign_user") > 1:
+        raise ValidationError("Only one assign_user action is allowed.")
+    if action_types.count("change_status") > 1:
+        raise ValidationError("Only one change_status action is allowed.")
+
+    if trigger_type == Automation.TRIGGER_REPORT:
+        if "assign_user" in action_types or "change_status" in action_types:
+            raise ValidationError(
+                "Report automations cannot assign users or change CVE status."
+            )
+        generate_report_actions = [
+            action
+            for action in configuration["actions"]
+            if action.get("type") == "generate_report"
+        ]
+        if (
+            not generate_report_actions
+            or generate_report_actions[0].get("value") is not True
+        ):
+            raise ValidationError(
+                "Report automations require generate_report to be true."
+            )
+
+
+def _validate_automation_action_references(configuration, project):
+    """Ensure notification and assignee UUIDs belong to the project."""
+    notification_ids = {
+        str(notification_id)
+        for notification_id in Notification.objects.filter(project=project).values_list(
+            "id", flat=True
+        )
+    }
+    assignable_ids = {
+        str(user_id)
+        for user_id in assignable_tracker_users(
+            project.organization, project
+        ).values_list("id", flat=True)
+    }
+
+    for action in configuration["actions"]:
+        action_type = action.get("type")
+        value = action.get("value")
+        if action_type == "send_notification" and value not in notification_ids:
+            raise ValidationError(
+                "send_notification must reference a notification of this project."
+            )
+        if action_type == "assign_user" and value not in assignable_ids:
+            raise ValidationError(
+                "assign_user must reference an assignable user of this project."
+            )
+
+
+def validate_automation_configuration(configuration, *, trigger_type, project=None):
     """Validate the automation configuration"""
     if not isinstance(configuration, dict):
         raise ValidationError("Invalid configuration format.")
 
     if "conditions" not in configuration or "actions" not in configuration:
         raise ValidationError("Configuration must contain 'conditions' and 'actions'.")
+    _reject_unknown_keys(configuration, _CONFIGURATION_KEYS, "configuration")
 
     validate_conditions_tree(configuration["conditions"])
 
     if not isinstance(configuration["actions"], list):
         raise ValidationError("Actions must be a list.")
+    for action in configuration["actions"]:
+        _validate_action(action)
 
     if "triggers" in configuration:
         if not isinstance(configuration["triggers"], list):
@@ -114,6 +322,12 @@ def validate_automation_configuration(configuration, *, trigger_type):
         for trigger in configuration["triggers"]:
             if not isinstance(trigger, str):
                 raise ValidationError("Each trigger must be a string.")
+            if trigger not in TRIGGER_LABELS:
+                raise ValidationError(f"Unknown trigger: {trigger!r}.")
+        if len(configuration["triggers"]) != len(set(configuration["triggers"])):
+            raise ValidationError("Triggers must be unique.")
+
+    _validate_automation_action_rules(configuration, trigger_type=trigger_type)
 
     if trigger_type == Automation.TRIGGER_ALERT:
         triggers = configuration.get("triggers") or []
@@ -125,6 +339,9 @@ def validate_automation_configuration(configuration, *, trigger_type):
             raise ValidationError(
                 "At least one action is required for alert automations."
             )
+
+    if project is not None:
+        _validate_automation_action_references(configuration, project)
 
     return configuration
 
@@ -244,6 +461,13 @@ def validate_and_normalize_automation_write(
     except ValidationError as exc:
         errors["name"] = exc.messages
 
+    if (
+        instance is not None
+        and "trigger_type" in attrs
+        and attrs["trigger_type"] != instance.trigger_type
+    ):
+        errors["trigger_type"] = ["Trigger type cannot be changed."]
+
     # Validate the automation schedule
     trigger_type = effective["trigger_type"]
     try:
@@ -251,18 +475,18 @@ def validate_and_normalize_automation_write(
     except ValidationError as exc:
         errors.update(exc.message_dict)
 
-    # Validate the automation configuration
-    if not partial or "configuration" in attrs:
-        configuration = effective.get("configuration")
-        if configuration is None:
-            configuration = get_default_automation_config()
-        try:
-            effective["configuration"] = validate_automation_configuration(
-                configuration,
-                trigger_type=trigger_type,
-            )
-        except ValidationError as exc:
-            errors["configuration"] = exc.messages
+    # Always revalidate the effective configuration, including partial updates
+    configuration = effective.get("configuration")
+    if configuration is None:
+        configuration = get_default_automation_config()
+    try:
+        effective["configuration"] = validate_automation_configuration(
+            configuration,
+            trigger_type=trigger_type,
+            project=project,
+        )
+    except ValidationError as exc:
+        errors["configuration"] = exc.messages
 
     if errors:
         raise ValidationError(errors)

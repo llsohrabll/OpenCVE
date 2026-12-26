@@ -104,6 +104,13 @@ class MembershipForm(forms.Form):
 
 
 class OrganizationAPITokenForm(forms.Form):
+    scopes = forms.MultipleChoiceField(
+        required=True,
+        initial=["catalog:read"],
+        help_text="Select the permissions this integration needs. Write permission includes read access for that resource.",
+        widget=forms.CheckboxSelectMultiple,
+    )
+
     name = forms.CharField(
         max_length=100,
         required=True,
@@ -131,11 +138,15 @@ class OrganizationAPITokenForm(forms.Form):
         # Pop request if passed (from RequestViewMixin)
         kwargs.pop("request", None)
         super(OrganizationAPITokenForm, self).__init__(*args, **kwargs)
+        from opencve.api.v2.scopes import get_scope_choices
+
+        self.fields["scopes"].choices = get_scope_choices()
         self.helper = FormHelper()
         self.helper.layout = Layout(
             "name",
             "description",
             "access_mode",
+            "scopes",
             FormActions(
                 Submit("save", "Create Token"),
                 css_class="pull-right",

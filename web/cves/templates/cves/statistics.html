@@ -129,10 +129,13 @@
     </div>
 </section>
 
-<script type="text/javascript">
-{% for k, v in serialized_statistics.items %}
-const {{ k|upper }} = {{ v|safe }};
-{% endfor %}
+<script nonce="{{ request.csp_nonce }}" type="text/javascript">
+const STATISTICS_CVES_YEARLY_COUNTS = JSON.parse("{{ serialized_statistics.statistics_cves_yearly_counts|default:'null'|escapejs }}");
+const STATISTICS_CVES_CUMULATIVE_COUNTS = JSON.parse("{{ serialized_statistics.statistics_cves_cumulative_counts|default:'null'|escapejs }}");
+const STATISTICS_CVSS_ROUNDED_SCORES = JSON.parse("{{ serialized_statistics.statistics_cvss_rounded_scores|default:'null'|escapejs }}");
+const STATISTICS_CVSS_CATEGORIZED_SCORES = JSON.parse("{{ serialized_statistics.statistics_cvss_categorized_scores|default:'null'|escapejs }}");
+const STATISTICS_CVES_TOP_VENDORS = JSON.parse("{{ serialized_statistics.statistics_cves_top_vendors|default:'null'|escapejs }}");
+const STATISTICS_CVES_TOP_PRODUCTS = JSON.parse("{{ serialized_statistics.statistics_cves_top_products|default:'null'|escapejs }}");
 </script>
 
 {% endblock %}

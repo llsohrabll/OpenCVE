@@ -17,7 +17,7 @@
         <form method="post" action="{{ activate_url }}" id="activate2faForm">
             {% csrf_token %}
             {% crispy form %}
-            <button type="submit" onclick="document.getElementById('activate2faForm').submit()" class="btn btn-primary pull-right">Activate</button>
+            <button type="submit" class="btn btn-primary pull-right">Activate</button>
         </form>
     </div>
 </div>

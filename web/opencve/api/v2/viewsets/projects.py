@@ -1,5 +1,6 @@
 import secrets
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.helpers import forced_singular_serializer
@@ -82,9 +83,12 @@ from projects.models import (
 )
 from projects.services.notifications import (
     build_notification_extras,
+    ensure_notification_can_be_enabled,
     normalize_configuration_input,
 )
 from projects.services.subscriptions import (
+    cve_matches_project_subscriptions,
+    project_subscription_vendor_keys,
     replace_project_subscriptions,
     subscribe_project,
     subscriptions_to_api_format_from_project,
@@ -94,17 +98,9 @@ from projects.utils import send_notification_confirmation_email
 from users.models import User
 
 
-def _project_subscription_vendor_keys(project):
-    """Return the vendor keys from the project subscriptions"""
-    return project.subscriptions["vendors"] + project.subscriptions["products"]
-
-
 def _cve_matches_project_subscriptions(project, cve):
     """Return True if the CVE matches the project subscriptions"""
-    vendors = _project_subscription_vendor_keys(project)
-    if not vendors:
-        return False
-    return Cve.objects.filter(id=cve.id, vendors__has_any_keys=vendors).exists()
+    return cve_matches_project_subscriptions(project, cve)
 
 
 @extend_schema(tags=[PROJECTS_TAG])
@@ -350,7 +346,7 @@ class ProjectCveViewSet(
         if self.is_schema_generation:
             return Cve.objects.none()
         project = self.get_project()
-        vendors = _project_subscription_vendor_keys(project)
+        vendors = project_subscription_vendor_keys(project)
         if not vendors:
             return Cve.objects.none()
 
@@ -624,6 +620,20 @@ class NotificationViewSet(ViewSetMixin, ProjectScopedMixin, viewsets.ModelViewSe
                         email_changed = bool(new_email)
                         save_kwargs["is_enabled"] = False
             save_kwargs["configuration"] = {"extras": extras}
+
+        wanted_enabled = save_kwargs.get(
+            "is_enabled",
+            serializer.validated_data.get("is_enabled", notification.is_enabled),
+        )
+        pending_notification = notification
+        if "configuration" in save_kwargs:
+            pending_notification = Notification(
+                configuration=save_kwargs["configuration"],
+            )
+        try:
+            ensure_notification_can_be_enabled(pending_notification, wanted_enabled)
+        except DjangoValidationError as exc:
+            raise ValidationError({"is_enabled": list(exc.messages)}) from exc
 
         # Save the notification
         serializer.save(**save_kwargs)

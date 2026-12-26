@@ -3,6 +3,7 @@ import argparse
 import base64
 from datetime import datetime, timezone
 from http.client import HTTPConnection
+from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
@@ -73,6 +74,7 @@ def validate():
     services = json.loads(compose("config", "--format", "json", capture=True))["services"]
     web = services["webserver"]["environment"]
     public = origin(web["OPENCVE_WEB_BASE_URL"])
+    ip_address(services["nginx"]["environment"]["TRUSTED_PROXY_IP"])
     if public.scheme != services["nginx"]["environment"]["PUBLIC_SCHEME"]:
         raise ValueError("PUBLIC_SCHEME must match PUBLIC_URL")
     if not re.fullmatch(r"[a-f0-9]{64}", services["postgres"]["environment"]["POSTGRES_PASSWORD"]):

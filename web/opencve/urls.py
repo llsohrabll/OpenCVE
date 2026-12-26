@@ -52,7 +52,6 @@ products_cves_router.register(f"cve", ProductCveViewSet, basename="product-cves"
 
 
 urlpatterns = [
-    path("__debug__/", include("debug_toolbar.urls")),
     path("", include("dashboards.urls")),
     path("", include("changes.urls")),
     path("", include("cves.urls")),
@@ -60,14 +59,12 @@ urlpatterns = [
     path("", include("organizations.urls")),
     path("", include("projects.urls")),
     path("", include("views.urls")),
-    path("", include("django_prometheus.urls")),
     path("settings/", include("opencve.nightwatch_accounts")),
     path(r"login/", CustomLoginView.as_view(), name="account_login"),
     path(r"signup/", CustomSignupView.as_view(), name="account_signup"),
     path("settings/", include("users.urls")),
     path("admin/system-health/", admin.site.admin_view(health), name="system_health"),
     path("admin/", admin.site.urls),
-    path("hijack/", include("hijack.urls")),
     path(
         "notifications/confirm/<str:token>/",
         NotificationConfirmView.as_view(),

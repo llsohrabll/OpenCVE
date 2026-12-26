@@ -12,7 +12,6 @@ ONBOARDING_ALLOWED_VIEW_NAMES = frozenset(
         "onboarding",
         "system_health",
         "onboarding_search_vendors_products",
-        "hijack:release",
         "accept_organization_invitation",
     ]
 )
@@ -29,10 +28,6 @@ class OnboardingMiddleware:
 
         organizations = request.user.list_organizations()
         if not organizations and settings.ENABLE_ONBOARDING:
-            # Allow Debug Toolbar (and similar dev endpoints) so they don't get redirected
-            if request.path.startswith("/__debug__/"):
-                return self.get_response(request)
-
             try:
                 current_view_name = resolve(request.path).view_name
             except Resolver404:

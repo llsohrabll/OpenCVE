@@ -1,6 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from includes.constants import (
@@ -28,6 +28,22 @@ def register_condition(condition_type: str):
     return _decorator
 
 
+def _unwrap(value, key="value"):
+    if isinstance(value, dict):
+        return value.get(key)
+    return value
+
+
+def _threshold(value):
+    raw = _unwrap(value)
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def evaluate_condition_node(
     node: Dict, change_details: Dict, cve_trackers: Dict
 ) -> bool:
@@ -45,11 +61,18 @@ def evaluate_condition_tree(
     if not tree:
         return False
 
+    if not isinstance(tree, dict):
+        logger.warning("Invalid automation condition node: %r", tree)
+        return False
+
     if "type" in tree:
         return evaluate_condition_node(tree, change_details, cve_trackers)
 
     operator = tree.get("operator")
     children = tree.get("children") or []
+    if not isinstance(children, list):
+        logger.warning("Invalid automation condition children: %r", children)
+        return False
 
     if operator == "OR":
         if not children:
@@ -96,7 +119,7 @@ class CveStatusCondition(ConditionEvaluator):
         tracker = cve_trackers.get(cve_id)
         if tracker is None:
             return False
-        return tracker.get("status") == value
+        return tracker.get("status") == _unwrap(value, "status")
 
 
 @register_condition("cve_unassigned")
@@ -116,29 +139,30 @@ class CveUnassignedCondition(ConditionEvaluator):
 @register_condition("cve_newer_than")
 class CveNewerThanCondition(ConditionEvaluator):
     def evaluate(self, value, change_details, cve_trackers):
-        cve_id = change_details.get("cve_id", "")
+        # The creation date of a CVE in OpenCVE is its publication date
         try:
-            threshold_days = int(value)
-            cve_year = int(cve_id.split("-")[1])
-        except (TypeError, ValueError, IndexError):
+            max_age = timedelta(days=int(_unwrap(value)))
+            published_at = datetime.fromisoformat(change_details["cve_created_at"])
+        except (KeyError, TypeError, ValueError, OverflowError):
             return False
 
-        current_year = datetime.now(tz=timezone.utc).year
-        if cve_year >= current_year:
-            return True
-        return threshold_days > 365 and cve_year >= current_year - 1
+        if published_at.tzinfo is None:
+            published_at = published_at.replace(tzinfo=timezone.utc)
+
+        return datetime.now(tz=timezone.utc) - published_at < max_age
 
 
 @register_condition("cvss_gte")
 class CvssGteCondition(ConditionEvaluator):
     def evaluate(self, value, change_details, cve_trackers):
-        if isinstance(value, dict):
-            version = value.get("version", "v3.1")
-            threshold = float(value.get("value", 0))
-        else:
-            version = "v3.1"
-            threshold = float(value or 0)
+        threshold = _threshold(value)
+        if threshold is None:
+            logger.warning("Invalid cvss_gte threshold: %r", value)
+            return False
 
+        version = value.get("version") if isinstance(value, dict) else None
+        if not isinstance(version, str):
+            version = "v3.1"
         metric_key = CVSS_VERSION_MAP.get(version, "cvssV3_1")
         metrics = change_details.get("cve_metrics", {})
         metric_data = metrics.get(metric_key, {}).get("data", {})
@@ -151,7 +175,11 @@ class CvssGteCondition(ConditionEvaluator):
 @register_condition("epss_gte")
 class EpssGteCondition(ConditionEvaluator):
     def evaluate(self, value, change_details, cve_trackers):
-        threshold = float(value or 0)
+        threshold = _threshold(value)
+        if threshold is None:
+            logger.warning("Invalid epss_gte threshold: %r", value)
+            return False
+
         metrics = change_details.get("cve_metrics", {})
         epss_data = metrics.get("epss", {}).get("data", {})
         score = epss_data.get("score")
@@ -171,7 +199,7 @@ class KevPresentCondition(ConditionEvaluator):
 @register_condition("vendor_equals")
 class VendorEqualsCondition(ConditionEvaluator):
     def evaluate(self, value, change_details, cve_trackers):
-        expected_vendor = str(value or "").lower()
+        expected_vendor = str(_unwrap(value) or "").lower()
         vendors = change_details.get("cve_vendors", [])
         return any(
             vendor.lower() == expected_vendor
@@ -183,7 +211,7 @@ class VendorEqualsCondition(ConditionEvaluator):
 @register_condition("product_equals")
 class ProductEqualsCondition(ConditionEvaluator):
     def evaluate(self, value, change_details, cve_trackers):
-        expected_product = str(value or "").lower()
+        expected_product = str(_unwrap(value) or "").lower()
         vendors = change_details.get("cve_vendors", [])
         for vendor in vendors:
             if PRODUCT_SEPARATOR not in vendor:

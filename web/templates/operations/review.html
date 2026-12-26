@@ -31,8 +31,10 @@
  <div class="op-fields"><label>Due date<input name="due" type="date" value="{{ f.due|date:'Y-m-d' }}" required></label>
  <label>Review date for accepted risk<input name="review" type="date"></label></div>{% endif %}
  <label>{% if closed %}Reason to reopen{% else %}Evidence, fix or next step{% endif %}<textarea name="note" rows="3" maxlength="3000" required></textarea></label>
+ {% if in_scope %}
  <label><input type="checkbox" name="comment" value="yes"> Add note to {{ f.asset.project }} comments</label>
  <label><input type="checkbox" name="sync" value="yes"> Also update this project's CVE assignee and status</label>
+ {% else %}<p>This CVE is outside the project subscriptions. Changes stay with this asset.</p>{% endif %}
  {% if closed %}<button name="action" value="reopen">Reopen for review</button>{% else %}<button name="action" value="update">Save review</button>{% endif %}
  </form>{% else %}<p>Read-only access. A project contributor can update this review.</p>{% endif %}
  </article>

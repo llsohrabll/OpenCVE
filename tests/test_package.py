@@ -45,6 +45,14 @@ class PackageTests(unittest.TestCase):
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
                 self.assertEqual(len(services), 11)
                 self.assertEqual(services["inventory-worker"]["command"][-2:], ["review_assets","--watch"])
+                for service in ("web-init", "webserver", "inventory-worker", "airflow-init",
+                                "airflow-webserver", "airflow-worker", "airflow-scheduler"):
+                    app = services[service]
+                    self.assertTrue(app["read_only"])
+                    self.assertIn("ALL", app["cap_drop"])
+                    self.assertIn("no-new-privileges:true", app["security_opt"])
+                    self.assertTrue(app["tmpfs"])
+                    self.assertTrue(app["mem_limit"])
                 monitor = services["health-monitor"]
                 self.assertTrue(monitor["read_only"])
                 self.assertFalse(monitor.get("ports"))

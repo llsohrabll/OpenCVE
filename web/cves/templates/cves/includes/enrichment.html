@@ -23,7 +23,7 @@
       </td>
       <td>
         {% if item.enrichment %}
-        {% if item.enrichment.confidence is not None %}<span class="label {% if item.enrichment.confidence >= 80 %}label-success{% else %}label-warning{% endif %}">{{ item.enrichment.confidence }}%{% if item.enrichment.scores %} <i class="fa fa-info-circle pointer" data-toggle="tooltip" data-html="true" title="{{ item.enrichment.scores|enrichment_scores_tooltip }}"></i>{% endif %}</span>{% else %}—{% endif %}
+        {% if item.enrichment.confidence is not None %}<span class="label {% if item.enrichment.confidence >= 80 %}label-success{% else %}label-warning{% endif %}">{{ item.enrichment.confidence }}%{% if item.enrichment.scores %} <i class="fa fa-info-circle pointer" data-toggle="tooltip" data-html="false" title="{{ item.enrichment.scores|enrichment_scores_tooltip }}"></i>{% endif %}</span>{% else %}—{% endif %}
         {% else %}
         <span>—</span>
         {% endif %}

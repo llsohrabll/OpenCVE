@@ -11,7 +11,10 @@ def authenticate_organization_token(request):
     Returns the OrganizationAPIToken, or None if the header is absent or not
     an organization token. Raises AuthenticationFailed when the token is invalid.
     """
-    auth_header = get_authorization_header(request).decode("utf-8")
+    try:
+        auth_header = get_authorization_header(request).decode("utf-8")
+    except UnicodeDecodeError:
+        raise AuthenticationFailed("Invalid token.") from None
     if not auth_header.startswith("Bearer "):
         return None
 
@@ -45,3 +48,4 @@ def bind_organization_token(request, org_token):
     org_token.update_last_used()
     request.authenticated_organization = org_token.organization
     request.api_token = org_token
+    request.current_organization = org_token.organization

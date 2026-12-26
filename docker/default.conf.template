@@ -1,21 +1,60 @@
+# Accept the final address only from the configured TLS proxy. Other clients
+# share their socket address even when they send forwarding headers.
+set_real_ip_from ${TRUSTED_PROXY_IP};
+real_ip_header X-Forwarded-For;
+real_ip_recursive off;
+map $http_x_forwarded_proto $app_scheme {
+    default ${PUBLIC_SCHEME};
+    http http;
+}
+map $uri $overview_key { default ""; ~^/overview/?$ $binary_remote_addr; }
+map $uri $api_key { default ""; ~^/api/ $binary_remote_addr; }
+map "$request_method:$uri" $login_key {
+    default "";
+    ~^POST:/(login|admin/login|settings/login|settings/reauthenticate|settings/2fa/authenticate|settings/mfa/authenticate)/?$ $binary_remote_addr;
+}
+limit_req_zone $login_key zone=login:2m rate=10r/m;
+limit_req_zone $overview_key zone=overview:4m rate=2r/s;
+limit_req_zone $api_key zone=api:4m rate=10r/s;
+# Keep confirmation, invitation and unsubscribe tokens out of proxy logs.
+map $uri $log_path {
+    default $uri;
+    ~^/(notifications|invitations|invite|settings)/ /private;
+    ~^/org/[^/]+/(invitation|tokens)/ /private;
+}
+log_format minimal '$remote_addr $request_method $log_path $status $request_time';
+
 server {
     listen 80 default_server;
     server_name _;
     server_tokens off;
     client_max_body_size 10m;
+    access_log /var/log/nginx/access.log minimal;
+    limit_req_status 429;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    location ~ ^/(metrics|__debug__|hijack)(/|$) {
+        return 404;
+    }
     location /static/ {
         root /var/www/opencve;
         autoindex off;
     }
     location / {
+        limit_req zone=login burst=6 nodelay;
+        limit_req zone=overview burst=10 nodelay;
+        limit_req zone=api burst=40 nodelay;
         resolver 127.0.0.11 valid=10s ipv6=off;
         set $backend webserver:8000;
         proxy_pass http://$backend;
         proxy_read_timeout 125s;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Host $http_host;
-        proxy_set_header X-Forwarded-Proto ${PUBLIC_SCHEME};
+        proxy_set_header X-Forwarded-Proto $app_scheme;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header Referrer-Policy;
     }
 }

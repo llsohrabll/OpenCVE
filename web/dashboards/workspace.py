@@ -26,6 +26,7 @@ from dashboards.evidence import RESULTS
 from dashboards.operations import Asset, Finding, ImportBatch, Policy, RuleSet
 from dashboards.triage import CLOSED, PRIORITIES, deadline, log
 from projects.models import CveComment, CveTracker
+from projects.services.subscriptions import cve_matches_project_subscriptions
 
 STATUSES=dict(CveTracker.STATUS_CHOICES)
 EDIT={PROJECT_TRACKER_ASSIGN,PROJECT_TRACKER_UPDATE_STATUS,PROJECT_TRACKER_COMMENT}
@@ -184,6 +185,9 @@ def parse_date(value):
 
 def update(request,ctx,f,owners):
     post=request.POST
+    if post.get("comment")=="yes" or post.get("sync")=="yes":
+        if not cve_matches_project_subscriptions(f.asset.project, f.cve):
+            raise ValueError("This CVE is outside the project subscriptions. Save the asset review without sharing it.")
     if f.updated_at.isoformat()!=post.get("revision"):
         raise ValueError("Someone updated this review. Check the latest details and try again.")
     text=post.get("note","").strip()
@@ -261,11 +265,12 @@ def review(request,ctx,pk):
     related=[x for x in ctx["projects"] if x.pk!=p.pk and
              (vendor in x.subscriptions.get("vendors",[]) or key in x.subscriptions.get("products",[]))]
     events=f.events.order_by("-created_at")
-    ctx.update(f=f,owners=owners,editable=can_edit,closed=f.status in CLOSED,
+    in_scope=cve_matches_project_subscriptions(p, f.cve)
+    ctx.update(f=f,owners=owners,editable=can_edit,closed=f.status in CLOSED,in_scope=in_scope,
                grade=PRIORITIES[f.priority],confidence=RESULTS[f.certainty],state=STATUSES[f.status],
                related=related,results=RESULTS,statuses=CveTracker.STATUS_CHOICES,
-               comments=CveComment.objects.filter(project=p,cve=f.cve).select_related("author").order_by("-created_at")[:20],
-               tracker=CveTracker.objects.filter(project=p,cve=f.cve).first(),
+               comments=CveComment.objects.filter(project=p,cve=f.cve).select_related("author").order_by("-created_at")[:20] if in_scope else [],
+               tracker=CveTracker.objects.filter(project=p,cve=f.cve).first() if in_scope else None,
                items=Paginator(events,20).get_page(request.GET.get("page")))
     return render(request,"operations/review.html",ctx)
 

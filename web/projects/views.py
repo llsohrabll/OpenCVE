@@ -88,6 +88,10 @@ from projects.services.project_memberships import (
     remove_project_member,
     update_project_member_role,
 )
+from projects.services.subscriptions import (
+    get_project_subscribed_cve_or_404,
+    project_in_scope_trackers,
+)
 from projects.notifications import run_notification_try
 from projects.utils import (
     RESULT_TYPE_ICONS,
@@ -145,7 +149,7 @@ class ProjectDetailView(
     def _get_cve_tracking_stats(self):
         # Assignee statistics
         assignee_stats = (
-            CveTracker.objects.filter(project=self.project)
+            project_in_scope_trackers(self.project)
             .exclude(assignee__isnull=True)
             .values("assignee__username", "assignee__id")
             .annotate(count=Count("id"))
@@ -154,7 +158,7 @@ class ProjectDetailView(
 
         # Status statistics
         status_stats = (
-            CveTracker.objects.filter(project=self.project)
+            project_in_scope_trackers(self.project)
             .exclude(status__isnull=True)
             .values("status")
             .annotate(count=Count("id"))
@@ -1023,6 +1027,7 @@ class AssignCveUserView(
     OrganizationIsMemberMixin,
     ProjectObjectMixin,
     RequiresProjectPermissionMixin,
+    ProjectIsActiveMixin,
     View,
 ):
     required_project_permission = PROJECT_TRACKER_ASSIGN
@@ -1040,7 +1045,7 @@ class AssignCveUserView(
         assignee_id = data.get("assignee_id")
 
         # Get the CVE
-        cve = get_object_or_404(Cve, cve_id=cve_id)
+        cve = get_project_subscribed_cve_or_404(self.project, cve_id)
 
         # Get assignee if provided
         assignee = None
@@ -1091,6 +1096,7 @@ class UpdateCveStatusView(
     OrganizationIsMemberMixin,
     ProjectObjectMixin,
     RequiresProjectPermissionMixin,
+    ProjectIsActiveMixin,
     View,
 ):
     required_project_permission = PROJECT_TRACKER_UPDATE_STATUS
@@ -1116,7 +1122,7 @@ class UpdateCveStatusView(
                 )
 
         # Get the CVE
-        cve = get_object_or_404(Cve, cve_id=cve_id)
+        cve = get_project_subscribed_cve_or_404(self.project, cve_id)
 
         # Update tracker (will delete if no status and no assignee)
         tracker = CveTracker.update_tracker(
@@ -1144,6 +1150,7 @@ class CreateCveCommentView(
     OrganizationIsMemberMixin,
     ProjectObjectMixin,
     RequiresProjectPermissionMixin,
+    ProjectIsActiveMixin,
     View,
 ):
     required_project_permission = PROJECT_TRACKER_COMMENT
@@ -1167,7 +1174,7 @@ class CreateCveCommentView(
                 {"success": False, "error": "Comment body is required"}, status=400
             )
 
-        cve = get_object_or_404(Cve, cve_id=cve_id)
+        cve = get_project_subscribed_cve_or_404(self.project, cve_id)
 
         # Get the parent comment if provided
         parent = None
@@ -1216,6 +1223,7 @@ class UpdateCveCommentView(
     OrganizationIsMemberMixin,
     ProjectObjectMixin,
     RequiresProjectPermissionMixin,
+    ProjectIsActiveMixin,
     View,
 ):
     required_project_permission = PROJECT_TRACKER_COMMENT
@@ -1239,7 +1247,7 @@ class UpdateCveCommentView(
                 {"success": False, "error": "Comment body is required"}, status=400
             )
 
-        cve = get_object_or_404(Cve, cve_id=cve_id)
+        cve = get_project_subscribed_cve_or_404(self.project, cve_id)
         comment = get_object_or_404(
             CveComment,
             id=comment_id,
@@ -1273,6 +1281,7 @@ class DeleteCveCommentView(
     OrganizationIsMemberMixin,
     ProjectObjectMixin,
     RequiresProjectPermissionMixin,
+    ProjectIsActiveMixin,
     View,
 ):
     required_project_permission = PROJECT_TRACKER_COMMENT
@@ -1295,7 +1304,7 @@ class DeleteCveCommentView(
                 {"success": False, "error": "Missing comment id"}, status=400
             )
 
-        cve = get_object_or_404(Cve, cve_id=cve_id)
+        cve = get_project_subscribed_cve_or_404(self.project, cve_id)
         comment = get_object_or_404(
             CveComment,
             id=comment_id,
@@ -1885,9 +1894,6 @@ class AutomationExecutionDrawerView(
                 "results": results,
                 "cves_table_data": cves_table_data,
                 "impact_chart_data": impact_chart_data,
-                "impact_chart_data_json": (
-                    json.dumps(impact_chart_data) if impact_chart_data else "null"
-                ),
             },
         )
 
@@ -2081,6 +2087,7 @@ class ProjectMemberRoleUpdateView(
     OrganizationIsMemberMixin,
     ProjectObjectMixin,
     RequiresProjectPermissionMixin,
+    ProjectIsActiveMixin,
     View,
 ):
     required_project_permission = PROJECT_MEMBERS_MANAGE
