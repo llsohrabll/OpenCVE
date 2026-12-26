@@ -1,5 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="40" height="44" viewBox="0 0 40 44">
-  <title>Nightwatch</title>
-  <path d="M20 1 38 7v12c0 11-8.3 19.1-18 24C10.3 38.1 2 30 2 19V7z" fill="#5be8c7"/>
-  <path d="M10 28V11h5l10 12V11h5v20h-5L15 19v13Z" fill="#10223f"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <path fill="#92e7c4" d="M0 33 11 6h7L7 33zm11 0 8-20 4 9-4 11zm29-27L29 33h-7L33 6zM29 6l-8 20-4-9 4-11z"/>
 </svg>

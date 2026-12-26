@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101d36">
+  <meta name="theme-color" content="#131619">
   <title>{{ scope_label }} · {{ caption }} · Nightwatch</title>
-  <link rel="icon" href="{% static 'nightwatch/mark.svg' %}">
+  <link rel="icon" href="{% static 'nightwatch/mark.svg' %}?v=2">
   <link rel="preload" href="{% static 'nightwatch/inter-5.3.2.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'nightwatch/public.css' %}?v=6">
-  <script defer src="{% static 'nightwatch/public.js' %}?v=6"></script>
-  {% include 'nightwatch/theme.html' %}
+  <script defer src="{% static 'nightwatch/public.js' %}?v=7"></script>
 <link rel="stylesheet" href="{% static 'nightwatch/operations.css' %}?v=2">
+  {% include 'nightwatch/theme.html' %}
 </head>
 <body class="ts-public">
 {% timezone "UTC" %}
@@ -18,31 +18,28 @@
 <a class="skip" href="#main">Skip to dashboard</a>
 <header class="mast">
  <div class="wrap nav">
-  <a class="brand" href="{% url 'public_overview' %}"><img width="33" height="36" src="{% static 'nightwatch/mark.svg' %}" alt="">{% include 'nightwatch/brand.html' %}</a>
-  <nav aria-label="Main">
-   <a aria-current="page" href="{% url 'public_overview' %}">Overview</a>
-   <a href="{% url 'cves' %}?catalog=1">CVE catalog</a>
-   <a href="{% url 'vendors' %}">Vendors</a>
-  </nav>
+  <a class="brand" href="{% url 'public_overview' %}"><img width="33" height="36" src="{% static 'nightwatch/mark.svg' %}?v=2" alt="">{% include 'nightwatch/brand.html' %}</a>
+  {% include 'nightwatch/console_menu.html' %}
+  <span class="cs-crumb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>Workspace <b>CVE feed</b></span>
   <form role="search" class="search" action="{% url 'cves' %}">
     <button aria-label="Search catalog"><svg aria-hidden="true"><use href="#i-find"/></svg></button>
-    <input id="q" type="search" name="search" aria-label="Search the full CVE catalog" placeholder="Search CVEs…" maxlength="200" required>
+    <input id="q" type="search" name="search" aria-label="Search the full CVE catalog" placeholder="Search records" maxlength="200" required>
     <kbd aria-hidden="true">/</kbd>
   </form>
   {% include 'nightwatch/theme_button.html' %}
   <a class="account" href="{% if user.is_authenticated %}{% url 'home' %}{% else %}{% url 'account_login' %}{% endif %}">{% if user.is_authenticated %}Workspace{% else %}Sign in{% endif %}<svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
  </div>
 </header>
+{% include 'nightwatch/console_rail.html' with on_feed=True %}
 <main id="main" class="wrap">
  <header class="intro">
   <div>
-   <h1>Vulnerability overview</h1>
-   <p class="fresh{% if stale %} stale{% endif %}"><svg aria-hidden="true"><use href="#i-clock"/></svg>
-    {% if latest %}Latest catalog update {{ latest|date:"j M Y, H:i" }} UTC{% else %}Waiting for catalog data{% endif %}{% if stale and latest %} · Data may be delayed{% endif %}</p>
+   <h1>Vulnerability feed</h1>
   </div>
+  <span class="cs-dates" title="{{ start|date:'j M Y, H:i' }} – {{ end|date:'j M Y, H:i' }} UTC"><svg aria-hidden="true"><use href="#i-clock"/></svg>{{ start|date:"j M" }} – {{ end|date:"j M Y" }}</span>
   {% include 'nightwatch/controls.html' %}
- </header>
- {% if custom %}<div class="ts-current">{{ caption }} <span>· UTC</span><a href="{{ periods.1.2 }}">Reset to 7 days</a></div>{% endif %}
+ <details class="cs-advanced">
+ <summary title="Advanced filters" aria-label="Advanced filters"><svg aria-hidden="true"><use href="#i-filter"/></svg></summary>
  <form class="px-vector" action="{% url 'public_overview' %}">
    <input type="hidden" name="period" value="{{ period }}"><input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="term" value="{{ term }}">
    <input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
@@ -51,54 +48,44 @@
    <label>Privileges required <select name="pr">{% for k,v in privileges %}<option value="{{ k }}"{% if pr == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
    <button>Apply</button>{% if user.is_staff and user.is_superuser %}<a href="{% url 'classification' %}">Preview classification rules →</a>{% endif %}
  </form>
- <nav class="eco-nav" aria-label="Filter by ecosystem">
-  <a href="{{ reset }}"{% if not term and scope == "all" %} aria-current="true"{% endif %}><svg aria-hidden="true"><use href="#i-all"/></svg>All CVEs <span>{{ period_count }}</span></a>
-  {% for eco in ecosystems %}
-   <a class="eco-{{ eco.key }}" href="{{ eco.url }}"{% if eco.active %} aria-current="true"{% endif %}><svg aria-hidden="true"><use href="#i-{{ eco.key }}"/></svg>{{ eco.name }} <span>{{ eco.total }}</span></a>
-  {% endfor %}
- </nav>
- <nav class="overview-jumps" aria-label="Jump to dashboard section">
-  <a href="#changes">KEV additions &amp; trends</a><a href="#ecosystems">Ecosystem charts</a><a href="#insights">Vendors &amp; risk</a><a href="#records">CVE list <svg aria-hidden="true"><use href="#i-down"/></svg></a>
- </nav>
+ </details>
+ </header>
+ {% if custom %}<div class="ts-current">{{ caption }} <span>· UTC</span><a href="{{ periods.1.2 }}">Reset to 7 days</a></div>{% endif %}
+ {% if stale %}<p class="notice" role="status">{% if latest %}Catalog data may be delayed. Last updated {{ latest|date:"j M Y, H:i" }} UTC.{% else %}Waiting for catalog data.{% endif %}</p>{% endif %}
+
+ {% if av or pr %}<div class="notice"><span>Advanced filters applied</span><button type="button" class="cs-edit">Edit filters</button></div>{% endif %}
  {% if term or scope != 'all' %}<div class="notice"><span>Showing trends, severity, weaknesses, EPSS and records for <strong>{{ scope_label }}</strong></span><a href="{{ reset }}">Clear filter ×</a></div>{% endif %}
- <section class="summary" aria-label="CVEs published during {{ caption }}">
-  {% for c in cards %}
-   <a class="panel card {{ c.key }}" href="{{ c.url }}">
-    <span class="card-label"><span class="symbol"><svg aria-hidden="true"><use href="#i-{{ c.key }}"/></svg></span>{{ c.title }}</span>
-    <span class="metric">{{ c.count }}</span>
-    <svg class="spark" aria-hidden="true" viewBox="0 0 1000 100" preserveAspectRatio="none">
-     <defs><linearGradient id="tint-{{ c.key }}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".23"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/></linearGradient></defs>
-     {% if not c.flat %}<polygon stroke="none" fill="url(#tint-{{ c.key }})" points="{{ c.area }}"/>{% endif %}
-     <polyline vector-effect="non-scaling-stroke" points="{{ c.points }}"/>
-    </svg>
-   </a>
-  {% endfor %}
- </section>
- <div class="grid">
-  <section class="panel box trend" aria-labelledby="publication">
+ <section class="panel box trend" aria-label="CVEs published during {{ caption }}">
    <header class="between">
-    <div><h2 id="publication">CVEs over time</h2><p>{{ interval }} totals · {{ start|date:"j M, H:i" }} – {{ end|date:"j M, H:i" }} UTC</p></div>
+    <div class="cs-total" title="{{ interval }} totals · Compared with {{ stats.previous }} in the previous period"><a href="{{ clear }}">{{ cards.0.count }}</a> published <span>{{ stats.delta }}</span></div>
+    <div class="cs-legend">
+     <a href="{{ cards.1.url }}">Critical <b>{{ cards.1.count }}</b></a>
+     <a href="{{ cards.2.url }}">High <b>{{ cards.2.count }}</b></a>
+     <a href="#severity" title="Medium, low, none and unscored">Other <b>{{ other_count }}</b></a>
+    </div>
     <div class="segmented toggle" hidden role="group" aria-label="Chart style">
      <button type="button" aria-label="Line chart" title="Line chart" data-mode="line" aria-pressed="true"><svg aria-hidden="true"><use href="#i-line"/></svg></button>
      <button type="button" aria-label="Bar chart" title="Bar chart" data-mode="bars" aria-pressed="false"><svg aria-hidden="true"><use href="#i-bars"/></svg></button>
     </div>
    </header>
-   <div class="plot timeline" role="group" aria-label="Publication timeline. Use left and right arrows to inspect intervals.">
+   <div class="plot timeline bars" role="group" aria-label="Publication timeline. Use left and right arrows to inspect intervals.">
     {% for label in scale %}<div class="rule r{{ forloop.counter0 }}"><span>{{ label }}</span></div>{% endfor %}
     <svg class="curve" aria-hidden="true" viewBox="0 0 1000 100" preserveAspectRatio="none">
-     <defs><linearGradient id="blue-fill" x2="0" y2="1"><stop stop-color="#4766ef" stop-opacity=".26"/><stop offset="1" stop-color="#4766ef" stop-opacity=".025"/></linearGradient></defs>
+     <defs><linearGradient id="blue-fill" x2="0" y2="1"><stop stop-color="#56c2a3" stop-opacity=".26"/><stop offset="1" stop-color="#56c2a3" stop-opacity=".025"/></linearGradient></defs>
      {% if not plot.flat %}<polygon points="{{ plot.area }}" stroke="none" fill="url(#blue-fill)"/>{% endif %}
      <polyline points="{{ plot.points }}" vector-effect="non-scaling-stroke"/>
     </svg>
     {% for t in ticks %}
-     <a class="tick" href="{{ t.url }}" style="--height:{{ t.height }}%" aria-label="{{ t.when }}, {{ t.count }} CVEs" data-time="{{ t.when }}" data-value="{{ t.count }} CVEs">
-      <span class="bar"></span><span class="point"></span>
+     <a class="tick" href="{{ t.url }}" style="--height:{{ t.height }}%" aria-label="{{ t.when }}, {{ t.count }} CVEs" data-time="{{ t.when }}" data-value="{{ t.count }} CVEs · {{ t.critical }} critical · {{ t.high }} high">
+      <span class="bar"><i style="flex:{{ t.critical }}"></i><i style="flex:{{ t.high }}"></i><i style="flex:{{ t.other }}"></i></span><span class="point"></span>
       {% if t.major %}<span aria-hidden="true" class="axis{% if not t.minor %} aux{% endif %}">{{ t.label }}</span>{% endif %}
      </a>
     {% endfor %}
     {% if plot.flat %}<p class="no-results">No new CVEs in this selection.</p>{% endif %}
    </div>
   </section>
+ {% include 'nightwatch/console_records.html' %}
+ <div class="cs-breakdown">
   <section class="panel box severity" aria-labelledby="severity">
    <header class="between"><h2 id="severity">Severity breakdown</h2><a class="info" href="#method" aria-label="How severity is calculated" title="How severity is calculated"><svg aria-hidden="true"><use href="#i-info"/></svg></a></header>
    <div class="split">
@@ -158,28 +145,6 @@
    <p class="epss-note">EPSS estimates the chance of exploitation in the next 30 days. <a href="#method">Learn more</a></p>
   </section>
  </div>
- <section class="panel records" id="records" tabindex="-1" aria-labelledby="latest">
-  <header class="between">
-   <div><h2 id="latest">{% if drill %}{{ drill }}{% elif level %}{{ level }} CVEs{% elif slot %}CVEs in this interval{% elif order == 'new' %}Latest CVEs{% else %}Matching CVEs{% endif %} <span>{{ record_count }}</span></h2>
-    <p>{{ scope_label }} · {% if slot %}{{ slot.when }}{% else %}{{ caption }}{% endif %}</p></div>
-   <div class="record-tools">
-    <nav class="segmented small" aria-label="Sort CVEs">{% for key, label, url in orders %}<a href="{{ url }}"{% if order == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-    {% if level or slot or drill %}<a class="text-link" href="{{ clear }}">Clear selection ×</a>{% else %}<a class="text-link" href="{% url 'cves' %}?catalog=1">Full catalog <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>{% endif %}
-   </div>
-  </header>
-  {% if records %}
-   <table><thead><tr><th>CVE ID</th><th>Summary</th><th>CVSS / EPSS</th><th>{% if kev_list %}Added to KEV{% else %}Published (UTC){% endif %}</th></tr></thead>
-    <tbody>{% for record in records %}<tr>
-     <td><a href="{% url 'cve' record.row.cid %}">{{ record.row.cid }}</a>{% if record.row.kev %} <span class="flag">CISA KEV</span>{% endif %}</td>
-     <td><div>{% if record.mention %}<span class="flag">Text only</span> {% endif %}{{ record.title }}</div>
-      {% if record.products or record.row.weaknesses %}<p class="record-groups">{{ record.products|join:" · " }}{% if record.products and record.row.weaknesses %} · {% endif %}{{ record.row.weaknesses|slice:":3"|join:" · " }}</p>{% endif %}</td>
-     <td><span class="badge {{ record.row.level }}">{{ record.row.score }} {{ record.severity }}</span>{% if record.row.version %}<small>v{{ record.row.version }}</small>{% endif %}<span class="record-epss">EPSS {{ record.epss|default:"unavailable" }}</span></td>
-     <td>{% if kev_list %}{{ record.row.added }}{% else %}{{ record.row.time|date:"j M Y, H:i" }}{% endif %}</td>
-    </tr>{% endfor %}</tbody>
-   </table>
-   <nav class="pagination" aria-label="Matching CVEs">{% if previous %}<a href="{{ previous }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if next %}<a href="{{ next }}">Next →</a>{% endif %}</nav>
-  {% else %}<div class="empty">No records match this selection. <a href="{{ reset }}">Show all CVEs</a></div>{% endif %}
- </section>
  <details id="method" class="method">
   <summary>How the dashboard counts CVEs</summary>
   <p>Each CVE is counted once per group by its OpenCVE publication time. The latest snapshot covers records through {{ cutoff|date:"j M Y, H:i" }} UTC. The dashboard checks the local catalog every five minutes on request. The upstream import runs hourly.</p>

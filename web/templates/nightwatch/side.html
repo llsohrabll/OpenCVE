@@ -42,7 +42,7 @@
     <a class="{% is_active_link 'vendors' 'subscribe' %}" href="{% url 'vendors'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5"/></svg>Vendors & products</a>
     <a class="{% is_active_link 'weaknesses'  %}" href="{% url 'weaknesses'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v6H8z M12 9v4 M5 16v-3h14v3 M2 16h6v5H2z M16 16h6v5h-6z"/></svg>Weaknesses</a>
     <a class="{% is_active_link 'statistics'  %}" href="{% url 'statistics'  %}"><svg aria-hidden="true"><use href="#i-bars"/></svg>Statistics</a>
-    <a class="nw-mobile-public" href="{% url 'public_overview' %}"><svg aria-hidden="true"><use href="#i-external"/></svg>Public overview</a>
+    <a href="{% url 'public_overview' %}"><svg aria-hidden="true"><use href="#i-external"/></svg>CVE feed</a>
     <h2>Settings</h2>
     <a class="{% is_active_link 'list_organizations' 'create_organization' 'edit_organization' 'edit_organization_members' 'edit_organization_tokens' 'edit_organization_audit_logs' %}" href="{% url 'list_organizations'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18 M5 21V3h10v18 M15 8h4v13 M9 7h2 M9 11h2 M9 15h2"/></svg>Organizations</a>
     <a class="{% is_active_link 'tags' 'create_tag' 'edit_tag' 'delete_tag' %}" href="{% url 'tags'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v8l9 9 9-9-9-9H4a1 1 0 0 0-1 1z M8 8h.1"/></svg>Tags</a>

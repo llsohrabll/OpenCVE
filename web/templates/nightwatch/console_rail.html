@@ -1,0 +1,32 @@
+{% load opencve_extras %}
+{% url 'public_overview' as feed %}
+<button class="cs-shade" type="button" aria-label="Close navigation" tabindex="-1" hidden></button>
+<aside id="cs-rail" aria-label="Research navigation">
+  <button type="button" class="cs-close" aria-label="Close navigation">×</button>
+  <nav aria-label="Workspace">
+    <h2>Workspace</h2>
+    <a href="{% if on_feed %}{{ reset }}{% else %}{{ feed }}{% endif %}"{% if on_feed and not term and scope == "all" and not kev_list %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13h5l3-9 4 16 3-7h5"/></svg>CVE feed</a>
+    <a href="{% url 'cves' %}?catalog=1" class="{% is_active_link 'cves' 'cve' 'change' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 10v10"/></svg>Catalog</a>
+    <a href="{% if on_feed %}{{ stats.added_url }}{% else %}{{ feed }}#changes{% endif %}" title="New additions to CISA KEV across all publication years"{% if kev_list %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-kev"/></svg>KEV watch{% if on_feed %}<span>{{ stats.added }}</span>{% endif %}</a>
+    {% if on_feed %}
+    <h2>Ecosystems</h2>
+    {% for eco in ecosystems %}
+    <a href="{{ eco.url }}"{% if eco.active and not kev_list %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-{{ eco.key }}"/></svg>{% if eco.key == 'network' %}Network{% elif eco.key == 'cloud' %}Cloud{% else %}{{ eco.name }}{% endif %}<span>{{ eco.total }}</span></a>
+    {% endfor %}
+    {% endif %}
+    <h2>Analysis</h2>
+    <a href="{% if not on_feed %}{{ feed }}{% endif %}#ecosystems"><svg aria-hidden="true"><use href="#i-all"/></svg>Ecosystem charts</a>
+    <a href="{% if not on_feed %}{{ feed }}{% endif %}#changes"><svg aria-hidden="true"><use href="#i-line"/></svg>Period changes</a>
+    <a href="{% if not on_feed %}{{ feed }}{% endif %}#insights"><svg aria-hidden="true"><use href="#i-bars"/></svg>Vendors &amp; risk</a>
+    <h2>Reference</h2>
+    <a href="{% url 'vendors' %}" class="{% is_active_link 'vendors' 'subscribe' %}"><svg aria-hidden="true"><use href="#i-services"/></svg>Vendors &amp; products</a>
+    <a href="{% url 'weaknesses' %}" class="{% is_active_link 'weaknesses' %}"><svg aria-hidden="true"><use href="#i-network"/></svg>Weaknesses</a>
+    <a href="{% url 'statistics' %}" class="{% is_active_link 'statistics' %}"><svg aria-hidden="true"><use href="#i-bars"/></svg>Statistics</a>
+  </nav>
+  <div class="cs-status{% if stale %} cs-delay{% endif %}">
+    <b>OpenCVE</b>
+    {% if on_feed %}
+      {% if latest %}Updated {{ latest|date:"j M H:i" }} UTC{% else %}Waiting for catalog data{% endif %}
+    {% else %}Vulnerability catalog{% endif %}
+  </div>
+</aside>

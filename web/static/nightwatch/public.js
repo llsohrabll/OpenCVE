@@ -29,8 +29,8 @@
       btn.setAttribute('aria-pressed', btn.dataset.mode === mode ? 'true' : 'false');
   }
   toggle.hidden = false;
-  try { display(localStorage.getItem('nightwatch.chart') === 'bars' ? 'bars' : 'line'); }
-  catch (_) { display('line'); }
+  try { display(localStorage.getItem('nightwatch.chart') === 'line' ? 'line' : 'bars'); }
+  catch (_) { display('bars'); }
   toggle.addEventListener('click', e => {
     const button = e.target.closest('button');
     if (!button) return;

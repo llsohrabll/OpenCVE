@@ -1,5 +1,6 @@
 <div class="tools">
- <form action="{% url 'public_overview' %}" class="ts-filter" role="search" aria-label="Filter dashboard">
+ <button type="button" class="cs-expand" aria-label="Filter feed" aria-expanded="false" aria-controls="cs-query"><svg aria-hidden="true"><use href="#i-filter"/></svg></button>
+ <form id="cs-query" action="{% url 'public_overview' %}" class="ts-filter" role="search" aria-label="Filter dashboard">
   <input type="hidden" name="period" value="{{ period }}">
   {% for k,v in range_fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
   <input type="hidden" name="av" value="{{ av }}"><input type="hidden" name="pr" value="{{ pr }}"><input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
@@ -22,8 +23,8 @@
  </form>
  <div class="ts-period">
   <nav class="ranges segmented" aria-label="Time range">
-   {% for key, title, url in periods %}<a href="{{ url }}"{% if period == key %} aria-current="true"{% endif %}>{{ title }}</a>{% endfor %}
-   <button type="button" class="ts-open" aria-label="Custom time range" aria-haspopup="dialog" aria-controls="ts-range" aria-expanded="false"{% if custom %} aria-current="true"{% endif %}>Custom <svg aria-hidden="true"><use href="#i-down"/></svg></button>
+   {% for key, title, url in periods %}<a href="{{ url }}" title="{{ title }}" aria-label="{{ title }}"{% if period == key %} aria-current="true"{% endif %}>{{ key }}</a>{% endfor %}
+   <button type="button" class="ts-open" aria-label="Custom time range" aria-haspopup="dialog" aria-controls="ts-range" aria-expanded="false"{% if custom %} aria-current="true"{% endif %} title="Custom time range"><span>Custom</span> <svg aria-hidden="true"><use href="#i-down"/></svg></button>
   </nav>
   <dialog id="ts-range" aria-labelledby="ts-title">
     <header><h2 id="ts-title">Custom time range</h2><button aria-label="Close" type="button" class="ts-close">×</button></header>

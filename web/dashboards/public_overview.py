@@ -22,7 +22,7 @@ from dashboards.insights import PRIVILEGES, VECTOR, compare, dimensions, point, 
 from dashboards.operations import RuleSet
 from dashboards.ecosystems import ECOSYSTEMS, GROUPS, classify
 
-PERIODS = {"24h": (24, 1, "24 hours"), "7d": (28, 6, "7 days"), "30d": (30, 24, "30 days")}
+PERIODS = {"24h": (24, 1, "24 hours"), "7d": (84, 2, "7 days"), "30d": (30, 24, "30 days")}
 LEVELS = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low",
           "none": "None", "unscored": "Unscored"}
 KEY_VENDORS = {
@@ -170,7 +170,7 @@ def bucket_settings(period, delta):
     caption = (f"{mins}-minute" if mins < 60 else "Hourly" if mins == 60 else
                f"{mins//60}-hour" if mins < 1440 else "Daily" if mins==1440 else f"{mins//1440}-day")
     n = max(1, math.ceil(delta/step))
-    stride = {"24h":3, "7d":4, "30d":5}.get(period, max(1, math.ceil(n/7)))
+    stride = {"24h":3, "7d":12, "30d":5}.get(period, max(1, math.ceil(n/7)))
     return step, n, caption, stride
 
 
@@ -353,7 +353,15 @@ def in_band(row, level):
 
 def record(row, title, scope):
     selected = next((eco for key, eco in ECOSYSTEMS.items() if scope in (key, eco.mention)), None)
+    # Catalog entries can have multiple affected products. Keep the preview stable.
+    labels = sorted(name_for(key.split(PRODUCT_SEPARATOR, 1)[-1]) for key in row.products)
+    if not labels:
+        labels = sorted(name_for(key) for key in row.vendors)
     return dict(
+        product=labels[0] if labels else "",
+        additional=len(labels) - 1 if labels else 0,
+        cvss_pct=round(float(row.score or 0) * 10, 2),
+        epss_pct=round((row.epss or 0) * 100, 4),
         row=row, title=title, severity=LEVELS[row.level],
         mention=selected and selected.mention in row.groups,
         products=[eco.name for eco in ECOSYSTEMS.values() if eco.product in row.groups],
@@ -468,7 +476,9 @@ def overview(request):
                  a.strftime("%d %b %Hh") if step*stride < DAY else a.strftime("%d %b").lstrip("0"))
         when = a.strftime("%d %b %H:%M") + " – " + b.strftime(
             "%H:%M" if a.date() == b.date() else "%d %b %H:%M") + " UTC"
+        critical, high = values["critical"][i], values["high"][i]
         ticks.append(dict(i=i, count=fmt(count), when=when, label=label,
+                          critical=critical, high=high, other=count-critical-high,
                           major=i % stride == 0, minor=i % (stride*2) == 0,
                           height=round(count*100/top, 4), url=link("#records", slot=i)))
     legend, offset = [], 0
@@ -548,7 +558,8 @@ def overview(request):
         "ecosystems": ecosystems[:6], "extra_ecosystems": ecosystems[6:],
         "expanded": any(e["active"] for e in ecosystems[6:]), "stats": stats, "drill": drill,
         "kev_list": kind=="added", "vectors":VECTOR, "privileges": PRIVILEGES, "av":av, "pr":pr,
-        "period_count": fmt(len(in_period)),
+        "period_count": fmt(len(in_period)), "feed_level": level,
+        "other_count": fmt(len(rows)-bands["critical"]-bands["high"]),
         **risk_charts(rows, link),
         "companies": sorted([("v."+k, v if k != "linux" else "Linux (vendor)") for k, v in vendor_options.items()], key=lambda pair: pair[1].casefold()),
         "reset": link(scope="all"), "cards": cards, "plot": line(values["all"], top), "scale": scale,

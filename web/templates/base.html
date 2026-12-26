@@ -18,7 +18,7 @@
   <a class="nw-skip" href="#main">Skip to content</a>
   {% include 'nightwatch/icons.html' %}
   {% include 'nightwatch/top.html' %}
-  {% if user.is_authenticated %}{% include 'nightwatch/side.html' %}{% endif %}
+  {% if user.is_authenticated %}{% include 'nightwatch/side.html' %}{% else %}{% include 'nightwatch/console_rail.html' %}{% endif %}
   <div class="nw-page">
     <main id="main" class="nw-main" tabindex="-1">
       <header class="nw-intro">

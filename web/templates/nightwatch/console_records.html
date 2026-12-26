@@ -1,0 +1,57 @@
+<section class="cs-panes panel" id="records" tabindex="-1" aria-label="Vulnerability records">
+ <div class="cs-list">
+  <nav class="cs-tabs" aria-label="Filter published records">
+   <a href="{{ clear }}"{% if not level and not slot and not drill %} aria-current="true"{% endif %}>All</a>
+   <a href="{{ cards.3.url }}" title="Published in this period and listed in CISA KEV"{% if feed_level == 'kev' and not drill %} aria-current="true"{% endif %}>KEV</a>
+   <a href="{{ cards.2.url }}"{% if feed_level == 'high' and not drill %} aria-current="true"{% endif %}>High severity</a>
+   <a href="#ts-filter" aria-label="Filter feed" title="Filter by product, vendor or CVE" class="cs-filter-link"><svg aria-hidden="true"><use href="#i-find"/></svg></a>
+  </nav>
+  {% if level or slot or drill %}
+  <div class="cs-selection"><span>{{ drill|default:level }}{% if slot %} {{ slot.when }}{% endif %} · {{ record_count }} records</span><a href="{{ clear }}">Clear ×</a></div>
+  {% endif %}
+  {% if records %}
+  <div class="cs-head cs-grid">
+   <a class="cs-new" href="{{ orders.0.2 }}" title="Newest first">CVE ID</a><span>Product / summary</span>
+   <a href="{{ orders.1.2 }}" title="Highest CVSS first"{% if order == 'cvss' %} aria-current="true"{% endif %}>CVSS {% if order == 'cvss' %}↓{% else %}⇅{% endif %}</a>
+   <a href="{{ orders.2.2 }}" title="Highest EPSS first"{% if order == 'epss' %} aria-current="true"{% endif %}>EPSS {% if order == 'epss' %}↓{% else %}⇅{% endif %}</a>
+   <a href="{{ orders.0.2 }}" title="Newest first"{% if order == 'new' %} aria-current="true"{% endif %}>{% if kev_list %}Added{% else %}UTC{% endif %}{% if order == 'new' %} ↓{% endif %}</a>
+  </div>
+  {% for record in records %}
+  <a class="cs-grid cs-row" href="{% url 'cve' record.row.cid %}" data-severity="{{ record.row.level }}" aria-controls="cs-record-{{ forloop.counter }}">
+   <b>{{ record.row.cid }}</b>
+   {% if record.product %}<span title="{{ record.product }}">{{ record.product }}{% if record.additional %} +{{ record.additional }}{% endif %}</span>
+   {% else %}<span class="cs-summary" title="{{ record.title }}">{{ record.title }}</span>{% endif %}
+   <strong title="CVSS {{ record.row.version }} · {{ record.severity }}">{{ record.row.score|default:"—" }}</strong>
+   {% if record.epss %}<span>{{ record.epss }}</span>{% else %}<span class="cs-pending" title="No EPSS estimate in the catalog">N/A</span>{% endif %}
+   <time title="{{ record.row.time|date:'j M Y, H:i' }} UTC">{% if kev_list %}{{ record.row.added }}{% else %}{{ record.row.time|date:"j M H:i" }}{% endif %}</time>
+  </a>
+  {% endfor %}
+  <nav class="pagination" aria-label="Matching CVEs">{% if previous %}<a href="{{ previous }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if next %}<a href="{{ next }}">Next →</a>{% endif %}</nav>
+  {% else %}<div class="empty">No records match this selection. <a href="{{ reset }}">Show all CVEs</a></div>{% endif %}
+ </div>
+ {% if records %}
+ <aside class="cs-inspector" aria-label="Record details">
+  <header>Record details <button type="button" aria-label="Previous record" data-step="-1">‹</button><button type="button" aria-label="Next record" data-step="1">›</button></header>
+  <div aria-live="polite" aria-atomic="true">
+  {% for record in records %}
+  <article id="cs-record-{{ forloop.counter }}" data-severity="{{ record.row.level }}"{% if not forloop.first %} hidden{% endif %}>
+   <a href="{% url 'cve' record.row.cid %}">{{ record.row.cid }}</a>
+   <h2{% if record.title|length > 72 %} class="cs-long"{% endif %}>{{ record.title|truncatechars:165 }}</h2>
+   {% if record.product %}<p>{{ record.product }}{% if record.additional %} +{{ record.additional }}{% endif %}</p>{% endif %}
+   <div class="cs-scores">
+    <div><small>CVSS {{ record.row.version }}</small><b>{{ record.row.score|default:"—" }}</b> <span>{{ record.severity }}</span><div><i style="width:{{ record.cvss_pct }}%"></i></div></div>
+    <div><small>EPSS</small>{% if record.epss %}<b>{{ record.epss }}</b>{% else %}<b class="cs-pending">Unavailable</b>{% endif %}<div><i style="width:{{ record.epss_pct }}%"></i></div></div>
+   </div>
+   <dl>
+    {% if record.mention or record.products %}<dt>Ecosystem</dt><dd>{% if record.mention %}Text only{% else %}{{ record.products|join:", " }}{% endif %}</dd>{% endif %}
+    <dt>CISA KEV</dt><dd>{% if record.row.kev %}Listed {{ record.row.added }}{% else %}No listing{% endif %}</dd>
+    <dt>Published</dt><dd>{{ record.row.time|date:"j M Y, H:i" }} UTC</dd>
+    {% if record.row.weaknesses %}<dt>Weakness</dt><dd>{{ record.row.weaknesses|slice:":3"|join:", " }}</dd>{% endif %}
+   </dl>
+   <a class="cs-open" href="{% url 'cve' record.row.cid %}">Open record <svg aria-hidden="true"><use href="#i-external"/></svg></a>
+  </article>
+  {% endfor %}
+  </div>
+ </aside>
+ {% endif %}
+</section>
