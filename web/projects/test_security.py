@@ -55,6 +55,14 @@ class SecurityTests(TestCase):
                                               "url": "https://example.org/sensitive-example"}}))
         self.assertNotIn("sensitive-example", text)
 
+    def test_release_checks_match_console(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        public_overview._recent = None
+        self.addCleanup(setattr, public_overview, "_recent", None)
+        call_command("verify_stack", stdout=StringIO())
+
     def test_api_and_template_only_keep_strong(self):
         summary = "<strong>Summary</strong> <em>sample</em> & notes"
         expected = "<strong>Summary</strong> &lt;em&gt;sample&lt;/em&gt; &amp; notes"

@@ -7,7 +7,11 @@ map $http_x_forwarded_proto $app_scheme {
     default ${PUBLIC_SCHEME};
     http http;
 }
-map $uri $overview_key { default ""; ~^/overview/?$ $binary_remote_addr; }
+map $uri $overview_key {
+    default "";
+    / $binary_remote_addr;
+    ~^/(overview|cve)/?$ $binary_remote_addr;
+}
 map $uri $api_key { default ""; ~^/api/ $binary_remote_addr; }
 map "$request_method:$uri" $login_key {
     default "";

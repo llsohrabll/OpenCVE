@@ -11,7 +11,7 @@ class Command(BaseCommand):
         host = urlsplit(settings.WEB_BASE_URL).netloc
         client = Client(HTTP_HOST=host)
         checks = [
-            ("/", 200, b"Vulnerability overview"),
+            ("/", 200, b"Vulnerability feed"),
             ("/overview/?scope=linux", 200, b"Technology ecosystems"),
             ("/overview/?scope=web&order=epss", 200, b"Exploitation likelihood"),
             ("/overview/?scope=services&level=urgent", 200, b"Top weaknesses"),
@@ -31,6 +31,12 @@ class Command(BaseCommand):
                                 b"/nightwatch/theme.js" not in response.content or
                                 b"password/reset/" in response.content):
                 raise CommandError(f"Unexpected theme or recovery link on {path}")
+        for path in ("/metrics", "/hijack/", "/__debug__/"):
+            try:
+                resolve(path)
+            except Resolver404:
+                continue
+            raise CommandError(f"Disabled production route is mounted at {path}")
         for suffix in ("", "done/", "key/1-sample/", "key/done/"):
             try:
                 resolve("/settings/password/reset/" + suffix)

@@ -3,6 +3,7 @@ import argparse
 import base64
 from datetime import datetime, timezone
 from http.client import HTTPConnection
+from hashlib import sha256
 from ipaddress import ip_address
 import json
 import os
@@ -110,6 +111,12 @@ def verify(public, port):
             result = conn.getresponse()
             if result.status != 200 or marker not in result.read():
                 raise ValueError(f"Proxy check failed on {route} with HTTP {result.status}")
+    with closing(HTTPConnection("127.0.0.1", port, timeout=15)) as conn:
+        conn.request("GET", "/static/js/custom.js", headers={"Host": public.netloc})
+        result = conn.getresponse()
+        source = (ROOT / "web/static/js/custom.js").read_bytes()
+        if result.status != 200 or sha256(result.read()).digest() != sha256(source).digest():
+            raise ValueError("The proxy is serving a stale custom.js. Refresh collected static files.")
     compose("exec", "-T", "airflow-scheduler", "python", "/opt/airflow/verify_dags.py")
     print("Stack checks passed")
 

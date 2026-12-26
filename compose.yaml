@@ -11,6 +11,7 @@ x-web: &web
   tmpfs:
     - /tmp:noexec,nosuid,nodev,size=128m
   environment:
+    GUNICORN_CMD_ARGS: "--no-control-socket"
     OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?Run python3 deploy.py init}"
     HEALTH_PAGE: "${HEALTH_PAGE:-true}"
     FEED_STORAGE: "${FEED_STORAGE:-full}"
@@ -35,6 +36,7 @@ x-web: &web
 
 x-airflow-env: &airflow-env
   FEED_STORAGE: "${FEED_STORAGE:-full}"
+  GUNICORN_CMD_ARGS: "--no-control-socket"
   PYTHONDONTWRITEBYTECODE: "1"
   AIRFLOW__CORE__EXECUTOR: CeleryExecutor
   AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
