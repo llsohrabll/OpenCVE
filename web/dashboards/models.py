@@ -121,3 +121,18 @@ class Dashboard(BaseModel):
         return {"widgets": widgets}
 
 from dashboards.operations import Asset, Event, Finding, ImportBatch, Policy, RuleSet  # noqa: E402,F401
+
+
+class SelectionPolicy(BaseModel):
+    class Mode(models.TextChoices):
+        OFF = "off", "Off"
+        PREVIEW = "preview", "Preview only"
+        SELECTED = "selected", "Selected matches"
+        ALL = "all", "All matches"
+
+    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="selection_policy")
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.OFF)
+    rules = models.JSONField(default=dict)
+    enabled_since = models.DateTimeField(null=True)
+    updated_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
+    revision = models.PositiveIntegerField(default=1)

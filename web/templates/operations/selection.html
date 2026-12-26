@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}Smart CVE selection · {{ block.super }}{% endblock %}
+{% block navbar_title %}Smart CVE selection{% endblock %}
+{% block content %}
+<section class="content ops sel">
+ {% include "messages.html" %}
+ <div class="op-line"><span>{{ org.name }} · Local preview only · No AI calls or delivery</span>
+  <a href="{% url 'list_projects' org_name=org.name %}">Manage subscriptions →</a></div>
+ <article class="op-box">
+  <h2>Which projects should we compare?</h2>
+  <p>{% if pilot %}Start with Products and Vendors where available. Their saved settings are still Off.{% else %}Choose projects to test together. Checking a project here leaves its saved rule unchanged.{% endif %}</p>
+  <form method="get" action="{% url 'selection' %}#results" data-picker>
+   <input type="hidden" name="pick" value="1">
+   <div class="op-inline sel-filters" hidden data-tools>
+    <input type="search" aria-label="Search projects" placeholder="Find a project" data-find>
+    <select aria-label="Filter projects" data-state><option value="">All projects</option><option value="enabled">Selected</option><option value="preview">Preview only</option><option value="off">Off</option><option value="paused">Paused</option></select>
+    <button class="sel-light" type="button" data-all>Select visible</button>
+    <button class="sel-light" type="button" data-clear>Clear all</button>
+   </div>
+   {% for p in choices %}
+   <div class="sel-project" data-name="{{ p.name }}" data-group="{% if p.paused %}paused{% elif p.mode == 'all' or p.mode == 'selected' %}enabled{% else %}{{ p.mode }}{% endif %}">
+    <label><input type="checkbox" name="project" value="{{ p.pk }}"{% if p.checked %} checked{% endif %}{% if p.paused %} disabled{% endif %}> <b>{{ p.name }}</b>
+      <small>{{ p.subscriptions.vendors|length }} vendor{{ p.subscriptions.vendors|length|pluralize }} · {{ p.subscriptions.products|length }} product{{ p.subscriptions.products|length|pluralize }}</small></label>
+    <div>{% if p.paused %}{{ p.paused }}{% else %}<b>{{ p.mode.label }}</b> <small>{{ p.summary }}</small>{% endif %}</div>
+    <div>{% if p.checked %}{{ p.n_matches }} match{{ p.n_matches|pluralize:"es" }}{% endif %}</div>
+    <a href="{% url 'selection_rule' p.pk %}">View rule<span class="sr-only"> for {{ p.name }}</span> →</a>
+   </div>
+   {% empty %}<p>You have no projects in this organization yet.</p>{% endfor %}
+   <div class="op-line sel-actions">
+    <span aria-live="polite" data-count>{{ picked|length }} checked</span>
+    <div class="op-inline">{% include 'operations/selection_window.html' %}<button type="submit">Run preview</button></div>
+   </div>
+  </form>
+ </article>
+ {% if picked %}
+ {% if can_bulk %}
+ <details class="op-box"><summary>Change selection for the {{ picked|length }} previewed project{{ picked|length|pluralize }}</summary>
+  <p>{% for p in picked %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %} · Requires permission to manage automations for all listed projects.</p>
+  <form method="post" class="op-inline">{% csrf_token %}
+   <input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="period" value="{{ period }}"><input type="hidden" name="stamp" value="{{ stamp }}">
+   {% for p in picked %}<input type="hidden" name="project" value="{{ p.pk }}">{% endfor %}
+   <select name="bulk" aria-label="Change selection" required><option value="">Choose an action</option>{% for k,v in bulk.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+   <button>Review changes</button>
+  </form>
+ </details>
+ {% endif %}
+ {% include 'operations/selection_results.html' %}
+ {% else %}<div id="results" class="op-box"><h2>No projects selected</h2><p>Check at least one active project with subscriptions, then run a preview.</p></div>{% endif %}
+</section>
+{% endblock %}

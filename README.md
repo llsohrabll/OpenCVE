@@ -10,10 +10,25 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Search and charts | Filter by ecosystem, vendor, product, title or CVE ID. Open a time interval, severity, CWE or EPSS band to inspect records. |
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
+| Smart CVE selection | [Compare project matches and review selection rules](#smart-cve-selection) at `/selection/` |
 | Asset inventory | `/inventory/` with organization-managed imports and project access |
 | Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
 | Appearance | Nightwatch branding, responsive navigation and a light or dark theme saved in the browser |
 | System health | Active staff superusers can review hardware, imports and incidents at [Administration → System health](#administrator-system-health). |
+
+## Smart CVE selection
+
+Sign in and open **Workspace → Smart CVE selection** at `/selection/`. This is a local preview and rule editor. It makes no AI calls, creates no review queue entries and sends no messages. Existing project notifications and automations continue independently.
+
+1. Choose an organization in the sidebar. On first use, the seven-day preview compares **Products** and **Vendors** when present. New projects start **Off**. Check any accessible projects and choose 24 hours, 7 days or 30 days. Disabled and empty projects are shown with a reason.
+2. Open **View rule**. Try **Preview only** for Products. Select one or more events. Leave the subscription list unchecked to follow the whole project, or restrict it to specific subscribed vendors or vendor/product pairs. Review the projected matches and confirm to save. The review expires after 15 minutes. A rename keeps the policy. Removing a subscription prevents further matches against that entry.
+3. For Vendors, try **CVSS 9**, exclude unscored CVEs and inspect the resulting volume. To measure newly exploited CVEs at any severity instead, clear the minimum, include unscored CVEs and select **Added to CISA KEV**. Different event types are alternatives. All risk filters must pass. EPSS is entered as a percentage, so 2.5 means 2.5%. A minimum excludes missing EPSS. CVSS uses the dashboard order of 3.1, 4.0, then 3.0.
+4. Compare the projects together. Counts before and after filtering are project–CVE pairs. Each qualifying CVE appears once, with its matching subscriptions and events. History is an estimate based on today's subscriptions and scores. The last successful sync is available when the OpenCVE Airflow database is shared.
+5. **Selected matches** uses saved filters for future selection. **All matches** resets filters. **Off** preserves them. For bulk changes, run a preview first, then expand **Change selection** and review each proposed rule. Saving requires permission to manage project automations. Changing a rule resets its start time. Historical previews never authorize backfill.
+
+The selector in [selection.py](web/dashboards/selection.py) uses the local catalog and change history. It recognizes publications, new subscription matches, KEV additions, upward CVSS crossings, changed affected products or CPEs, explicit patch references and rejection or withdrawal markers. Unrelated text changes and routine EPSS refreshes do not qualify. Verify any proposed fix against the vendor advisory. Events without sufficient local evidence are omitted. The preview flags unavailable history. CVEs no longer associated with any current subscription cannot qualify.
+
+For an upgrade, run the usual Docker web initialization to apply `dashboards.0004_selection_policy` and collect static assets. This adds one table without modifying subscriptions. Run `python manage.py test dashboards.test_selection` against a disposable PostgreSQL instance. Future consumers should pass fresh permission-scoped projects from one organization to `select(projects, start, end)` with a half-open interval up to 30 days. It excludes Off and Preview only policies, enforces activation times and returns a stable key per organization, CVE and latest qualifying event. Delivery and persistent send history belong to a future release.
 
 ## Public overview
 

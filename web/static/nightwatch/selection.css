@@ -1,0 +1,40 @@
+/* Scoped to the selection workspace. Use the Console palette in both themes. */
+.sel [hidden] {display:none!important}
+.sel .op-box {min-width:0}
+.sel [data-conditions]:disabled {opacity:.72}
+.sel fieldset {border:0;padding:0;min-width:0;margin:0}
+.sel small,.sel p,.sel dt,.sel .sel-actions>span {color:var(--muted)}
+.sel small {display:block;font-size:12px;line-height:1.55}
+.sel p {margin:7px 0 16px}
+.sel .sel-project,.sel .sel-entry {display:grid;align-items:center;gap:12px 20px;border-top:1px solid var(--line);padding:14px 0}
+.sel .sel-project {grid-template-columns:minmax(155px,1fr) 2fr 100px auto}
+.sel .sel-entry {grid-template-columns:154px minmax(0,1fr) 136px;align-items:start}
+.sel .sel-entry a,.sel .sel-score,.sel .sel-totals dd {font-variant-numeric:tabular-nums}
+.sel .sel-project label,.sel .sel-checks label {cursor:pointer;margin:0}
+.sel .sel-project label small {margin-left:24px}
+.sel input[type=checkbox] {accent-color:var(--focus);width:16px;height:16px;margin:0 4px 0 0;vertical-align:middle}
+.sel .sel-filters {margin:15px 0}
+:root body.nw .sel button.sel-light {background:var(--surface);color:var(--focus);border:1px solid var(--stroke)}
+.sel .sel-actions {border-top:1px solid var(--line);padding-top:16px;margin-top:8px}
+.sel .sel-checks>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:5px 16px}
+.sel .sel-checks>div label {margin:3px 0;padding:5px}
+.sel .sel-checks label:hover {background:var(--raised)}
+.sel .sel-scope {max-height:300px;overflow:auto;margin:12px 0 18px;border:1px solid var(--line);padding:8px}
+.sel .sel-ledger {margin:16px 0}
+.sel .sel-reason {margin-top:8px;padding-left:10px;border-left:2px solid var(--stroke);font-size:13px}
+.sel .sel-totals {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-block:1px solid var(--line);margin:18px 0}
+.sel .sel-totals div {padding:15px 10px}
+.sel .sel-totals div:last-child {background:var(--soft);color:var(--focus)}
+.sel .sel-totals dt {font-size:12px;font-weight:550}
+.sel .sel-totals dd {margin:5px 0 0;font-size:24px;line-height:1.2;font-weight:620}
+.sel .sel-score .op-tag {display:table}
+.sel #results {scroll-margin-top:90px}
+.sel :is(input,select) {max-width:100%;min-width:0}
+.sel summary {cursor:pointer;color:var(--focus)}
+@media(max-width:900px) {
+  .sel .sel-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sel .sel-totals div:last-child {grid-column:span 2}
+  .sel .sel-entry,.sel .sel-project {grid-template-columns:1fr}
+  .sel .sel-entry .sel-score {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .sel .sel-entry .sel-score small {margin-left:auto}
+}

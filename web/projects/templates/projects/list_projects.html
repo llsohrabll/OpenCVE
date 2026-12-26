@@ -51,6 +51,7 @@
                                 </div>
                                 <span class="product-description">
                                     {{ project.description|default:'' }}
+                                    <a href="{% url 'selection_rule' project.pk %}">CVE selection · {{ project.selection_policy.get_mode_display|default:"Off" }}</a>
                                 </span>
                                 {% if project.subscriptions.vendors or project.subscriptions.products %}
                                 <div class="product-vendors">

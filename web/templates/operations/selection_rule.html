@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}{{ target.name }} · CVE selection · {{ block.super }}{% endblock %}
+{% block navbar_title %}{{ target.name }} · Selection rule{% endblock %}
+{% block content %}
+<section class="content ops sel">
+ <div class="op-line"><a href="{% url 'selection' %}">← Smart CVE selection</a><span>{{ org.name }} · {{ target.name }} · {{ target.mode.label }}</span></div>
+ {% if target.paused %}<p role="status" class="op-error">{{ target.paused }}. Selection is paused.</p>{% endif %}
+ <form class="op-box" method="post" data-rule>{% csrf_token %}
+  <input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="stamp" value="{{ stamp }}">
+  <h2>Which CVEs should qualify?</h2>
+  {% if form.errors %}<div class="op-error" role="alert">{{ form.errors }}</div>{% endif %}
+  {% if not edit %}<p>Read only. A project administrator can change this rule.</p>{% endif %}
+  <fieldset{% if not edit %} disabled{% endif %}>
+   <label for="{{ form.mode.id_for_label }}">Selection mode</label>{{ form.mode }}
+   <p>Choose <b>Preview only</b> to test filters or <b>Selected matches</b> to use them going forward. <b>Off</b> keeps your saved filters. <b>All matches</b> resets filters and includes every tracked event.</p>
+   <fieldset data-conditions>
+    <h3>Events</h3>
+    <p>Choose any that should qualify. CVSS increases must cross the minimum below, or cross 4, 7 or 9 when no minimum is set.</p>
+    <div class="sel-checks">{{ form.events }}</div>
+    <h3>Risk filters</h3>
+    <p>All filters must pass. Blank fields have no minimum. An EPSS minimum excludes unknown probabilities.</p>
+    <div class="op-fields">
+     <label>Minimum CVSS · 0 to 10 {{ form.cvss }}</label>
+     <label>Minimum EPSS · % {{ form.epss }}</label>
+     <label>Known exploitation {{ form.kev }}</label>
+    </div>
+    <label>{{ form.unscored }} Include CVEs without a CVSS score</label>
+    <h3>Vendors and products</h3>
+    <p>Leave everything unchecked to follow all current and future subscriptions. Check specific entries to limit matches to any of them.</p>
+    {% if missing %}<div class="op-error">Removed subscriptions · {{ missing|join:", " }}. These cannot match.
+    <label><input type="checkbox" name="reset" value="1"> Use all subscriptions if none are checked</label></div>{% endif %}
+    <div class="op-line"><input type="search" data-find aria-label="Find a subscription" placeholder="Find a vendor or product">
+    <span aria-live="polite" data-count></span></div>
+    <div class="sel-checks sel-scope">{{ form.scope }}</div>
+   </fieldset>
+  </fieldset>
+  {% if edit %}<div class="op-inline sel-actions">{% include 'operations/selection_window.html' %}<button>Preview and review</button></div>{% endif %}
+ </form>
+</section>
+{% endblock %}

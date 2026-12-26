@@ -109,7 +109,7 @@ class ProjectsListView(LoginRequiredMixin, OrganizationIsMemberMixin, ListView):
     template_name = "projects/list_projects.html"
 
     def get_queryset(self):
-        return accessible_projects(self.request.user, self.request.current_organization)
+        return accessible_projects(self.request.user, self.request.current_organization).select_related("selection_policy")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

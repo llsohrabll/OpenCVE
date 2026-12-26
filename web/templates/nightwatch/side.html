@@ -21,6 +21,7 @@
     <a class="{% is_active_link 'home'  %}" href="{% url 'home'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
     {% if request.current_organization %}
     <a class="{% is_active_link 'list_projects' 'project' 'create_project' 'edit_project' 'project_members' 'notifications' 'reports' 'report' 'subscriptions' 'project_vulnerabilities' 'automations' 'automation_overview' 'automation_configuration' 'automation_executions' 'create_notification' 'edit_notification' 'create_automation' 'automation_execution_detail' %}" href="{% url 'list_projects' org_name=request.current_organization.name %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 11h18"/></svg>Projects</a>
+    <a class="{% is_active_link 'selection' 'selection_rule' %}" href="{% url 'selection' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>Smart CVE selection</a>
     {% if accessible_projects %}
      <details class="nw-projects"{% if project %} open{% endif %}>
       <summary>My projects</summary>

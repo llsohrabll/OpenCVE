@@ -1,0 +1,1 @@
+<select name="period" aria-label="Preview period">{% for k,v in periods.items %}<option value="{{ k }}"{% if period == k %} selected{% endif %}>Last {{ v }}</option>{% endfor %}</select>

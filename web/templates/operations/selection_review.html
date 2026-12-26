@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Review selection · {{ block.super }}{% endblock %}
+{% block navbar_title %}Review selection{% endblock %}
+{% block content %}
+<section class="content ops sel">
+ <article class="op-box">
+  <h2>{{ org.name }} · {{ reviewing|length }} project{{ reviewing|length|pluralize }}</h2>
+  <p>Check how these filters would have performed. Off and Preview only stay outside future selection. Enabled rules start when saved. No AI requests or messages will be sent.</p>
+  {% for p in reviewing %}
+   <div class="op-item"><div><b>{{ p.name }} · {{ p.mode.label }} → {{ p.proposed.label }}</b>
+   <p>{{ p.proposed_text }}</p>
+   {% if p.proposed_scope %}<small>{{ p.proposed_scope|join:", " }}</small>{% endif %}
+   <small>{{ p.n_matches }} historical match{{ p.n_matches|pluralize:"es" }}</small></div><a href="{% url 'selection_rule' p.pk %}">Edit saved rule</a></div>
+  {% endfor %}
+  <form method="post" action="{% url 'selection' %}" class="op-inline">{% csrf_token %}
+   <input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="confirm" value="{{ confirm }}">
+   {% for p in reviewing %}<input type="hidden" name="project" value="{{ p.pk }}">{% endfor %}
+   <button>Save selection</button><a href="{% url 'selection' %}">Cancel</a>
+  </form>
+ </article>
+ {% include 'operations/selection_results.html' %}
+</section>
+{% endblock %}

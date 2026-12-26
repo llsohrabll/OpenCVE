@@ -60,9 +60,11 @@ urlpatterns += [
     path("company/kev/", company_page, {"mode": "kev"}, name="company_kev"),
 ]
 
-from dashboards import workspace
+from dashboards import selection_views, workspace
 
 urlpatterns += [
+    path("selection/", selection_views.selection, name="selection"),
+    path("selection/<uuid:pk>/", selection_views.selection_rule, name="selection_rule"),
     path("attention/", workspace.attention, name="attention"),
     path("attention/<uuid:pk>/", workspace.review, name="asset_review"),
     path("inventory/", workspace.assets, name="assets"),

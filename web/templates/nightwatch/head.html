@@ -6,3 +6,7 @@
 <script src="{% static 'nightwatch/workspace-v1.js' %}" defer></script>
 
 {% include 'nightwatch/theme.html' %}
+{% if request.resolver_match.url_name == 'selection' or request.resolver_match.url_name == 'selection_rule' %}
+<link rel="stylesheet" href="{% static 'nightwatch/selection.css' %}?v=1">
+<script src="{% static 'nightwatch/selection.js' %}?v=1" defer></script>
+{% endif %}
