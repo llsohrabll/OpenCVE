@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block title %}Asset inventory · {{ block.super }}{% endblock %}
+{% block navbar_title %}Asset inventory{% endblock %}
+{% block content %}
+<section class="content ops">
+ {% if error %}<p role="alert" class="op-error">{{ error }}</p>{% endif %}
+<div class="op-line"><span>{{ org.name }} · {{ items.paginator.count }} active asset{{ items.paginator.count|pluralize }}</span><a href="{% url 'attention' %}">Needs attention →</a></div>
+ {% if admin %}
+ {% if batch %}
+ <article class="op-box">
+  <h2>{% if batch.undone %}Import reversed{% elif batch.applied %}Import complete{% else %}Preview import{% endif %}</h2>
+  <p>{{ batch.project }} · {{ batch.source }} · {{ batch.actor }} · {{ batch.created_at|date:"j M Y H:i" }} UTC</p>
+  {% if batch.errors %}<p class="op-error">{{ batch.errors|length }} invalid row{{ batch.errors|pluralize }} will be skipped. <a href="?errors=1">Download error list</a></p>
+  {% for n,code,why in batch.errors|slice:":5" %}<p>Row {{ n }} · {{ code }} · {{ why }}</p>{% endfor %}{% endif %}
+  <div class="op-scroll" tabindex="0"><table><thead><tr><th>Asset</th><th>Change</th><th>Previous</th><th>Proposed</th></tr></thead><tbody>
+  {% for r in batch.changes %}<tr><th>{{ r.code }}</th><td>{{ r.action }}</td>
+  <td>{% for k,v in r.before.items %}{% if v and k != 'source' %}<div>{{ k }} · {{ v }}</div>{% endif %}{% empty %}—{% endfor %}</td>
+  <td>{% for k,v in r.after.items %}{% if v and k != 'source' %}<div>{{ k }} · {{ v }}</div>{% endif %}{% empty %}—{% endfor %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if batch.undone %}<p>Reversed by {{ batch.reversed_by }} · {{ batch.undone }}</p>
+  {% elif batch.changes %}<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+  {% if batch.applied %}<details><summary>Reverse this import</summary><p>Restore the previous inventory. New assets will be archived. Review history stays available when reactivated.</p><button name="action" value="undo">Confirm reversal</button></details>
+  {% else %}<p>Only valid changes are applied. A removal archives the asset and hides its matches. Updated assets are checked again.</p>
+  <div class="op-line"><button name="action" value="apply">Apply valid changes</button><a href="{% url 'assets' %}">Cancel</a></div>{% endif %}</form>{% endif %}
+ </article>
+ {% endif %}
+ <details class="op-box"{% if not items and not batch %} open{% endif %}><summary>Import CSV or software inventory</summary>
+  <p>Use one stable ID per asset and product. Choose the project whose members may see these records. Use exact catalog vendor and product IDs.</p>
+  <p><a href="{% url 'assets' %}?template=1">Download CSV template ↓</a> · Required columns are asset_id, vendor, product, version, environment, exposure and owner. To archive, set action to remove and supply the ID.</p>
+  <form method="post" enctype="multipart/form-data" action="{% url 'assets' %}">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+   <div class="op-fields"><label>Access project<select name="project" required><option value="">Choose project</option>{% for p in projects %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}</select></label>
+   <label>File · 1 MiB or 500 rows<input type="file" name="file" accept=".csv,.json" required></label></div>
+   <details><summary>For CycloneDX or SPDX 2.x JSON, set system details here</summary>
+   <p>Use the same system ID on reimport. Component IDs use the system, vendor and product. Check the preview for catalog naming differences.</p>
+   <div class="op-fields"><label>System ID<input name="prefix" maxlength="48"></label><label>Owner<input name="owner"></label><label>Environment<input name="environment"></label><label>Platform<input name="platform"></label>
+   <label>Exposure<select name="exposure"><option>unknown</option><option>internet-facing</option><option>internal</option><option>isolated</option></select></label>
+   <label>Importance<select name="importance"><option>normal</option><option>low</option><option>high</option><option>critical</option></select></label></div></details>
+   <button>Preview file</button>
+  </form>
+ </details>
+ {% endif %}
+ <article class="op-box">
+ <h2>Monitored products</h2><p>Matches require the exact vendor and product pair. No matches can mean a missing identifier or incomplete catalog coverage. Select an asset to see evidence.</p>
+ {% for a in items %}<div class="op-item">
+ <div><a href="{% url 'attention' %}?asset={{ a.code|urlencode }}&amp;tab=all">{{ a.code }} · {{ a.data.vendor }} / {{ a.data.product }} {{ a.data.version }}</a>
+ <p>{{ a.data.owner }} · {{ a.data.environment }} · {{ a.data.exposure }} · {{ a.project }}</p>
+ <details><summary>Identifiers and source</summary>{% for k,v in a.data.items %}{% if v %}<div>{{ k }} · {{ v }}</div>{% endif %}{% endfor %}</details></div>
+ <div><b>{{ a.matches }} matches</b><p>{% if a.error %}Check deferred · retry pending{% elif a.scanned %}Checked {{ a.scanned|date:"j M, H:i" }} UTC{% else %}Checking catalog…{% endif %}</p></div></div>
+ {% empty %}<p>No active assets in your projects.{% if not admin %} Ask an organization administrator to preview an inventory import.{% endif %}</p>{% endfor %}
+ {% include 'operations/pager.html' %}
+ </article>
+ {% if batches %}<details class="op-box"><summary>Recent imports</summary>
+ {% for b in batches %}<a class="op-item" href="{% url 'asset_batch' b.pk %}"><span>{{ b.source }} · {{ b.project }}</span><span>{{ b.created_at|date:"j M H:i" }} · {% if b.undone %}Reversed{% elif b.applied %}Applied{% else %}Preview{% endif %}</span></a>{% endfor %}</details>{% endif %}
+</section>
+{% endblock %}

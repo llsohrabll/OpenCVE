@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Classification rules · {{ block.super }}{% endblock %}
+{% block navbar_title %}Classification rules{% endblock %}
+{% block content %}
+<section class="content ops">
+ {% if error %}<p role="alert" class="op-error">{{ error }}</p>{% endif %}
+<article class="op-box"><h2>Preview an ecosystem rule</h2><p>Changes apply to the public overview. Use public catalog identifiers only. Rules classify exact product pairs and leave private asset assessments unchanged.</p>
+ <form method="post">{% csrf_token %}<div class="op-fields"><label>Vendor<input name="vendor" required maxlength="160" placeholder="microsoft"></label><label>Product<input name="product" required maxlength="160" placeholder="windows_11"></label>
+ <label>Ecosystem<select name="group">{% for k,v in groups.items %}<option value="{{ k }}">{{ v.name }}</option>{% endfor %}</select></label></div><button>Preview matches</button></form></article>
+ {% if token %}<article class="op-box"><h3>{{ rule|join:" · " }} · {{ count }} matching CVEs</h3>
+ <p>All publication years. Some records may already be included by built-in rules. These remain when a custom rule is removed.</p>
+ {% for c in examples %}<p><a href="{% url 'cve' c.cve_id %}">{{ c.cve_id }}</a> · {{ c.title|default:"Title unavailable" }}</p>{% endfor %}
+ <form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}"><button>{% if removing %}Remove rule{% else %}Enable rule{% endif %}</button></form></article>{% endif %}
+ <article class="op-box"><h3>Active custom rules</h3><p>To remove a rule, preview the same combination again.</p>{% for entry in rules %}<p>{{ entry|join:" · " }}</p>{% empty %}<p>Using built-in rules only.</p>{% endfor %}</article>
+</section>
+{% endblock %}

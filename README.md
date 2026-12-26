@@ -7,6 +7,8 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Public CVE overview | `/overview/` with 24-hour, 7-day and 30-day presets, rolling windows and UTC dates up to 90 days |
 | Search and charts | Filter by ecosystem, vendor, product, title or CVE ID. Open a time interval, severity, CWE or EPSS band to inspect records. |
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
+| Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
+| Asset inventory | `/inventory/` with organization-managed imports and project access |
 | Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
 | Appearance | Nightwatch branding, responsive navigation and a light or dark theme saved in the browser |
 | System health | Active staff superusers can review hardware, imports and incidents at [Administration → System health](#administrator-system-health). |
@@ -19,6 +21,27 @@ Open **Overview** without signing in. The ecosystem bar compares Windows, Linux,
 - A CVE can belong to several groups. Each chart counts it once and scales to its own peak. Choose **Linux (vendor)** for vendor-specific results or **Linux** for the ecosystem, including distributions.
 - **Top weaknesses** counts distinct CVEs per CWE. **EPSS** shows the current [FIRST estimate](https://www.first.org/epss/) for exploitation over 30 days. Missing scores have their own category. **CISA KEV** uses [known exploitation](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) recorded in the catalog.
 - The public dashboard uses catalog data only. It reads no organization subscriptions, asset inventory or private project data.
+
+### Compare changes
+
+Use **Changes and priorities** on the overview or inside Company insights. The vendor heatmap counts each CVE once per vendor. Trending products rank by absolute increase over the preceding equal interval. A positive count after zero is marked **New**. The all-ages KEV page ranks products by total instead. The CVSS versus EPSS plot groups overlapping points in one-point CVSS ranges and variable EPSS intervals that expand the lower probabilities. Open a dot, count or data row to inspect the matching records. Company charts use database aggregates and 20-row pages.
+
+Both dashboards select the first valid score from CVSS 3.1, 4.0 and 3.0, in that order. Zero is a scored result. Missing scores remain unscored. Attack vector and privileges use that same version's vector. **Unknown** includes missing or unsupported values. Publication counts use the catalog creation time. The separate [CISA KEV](https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities_schema.json) timeline counts addition dates across every UTC calendar day touched by the selected range. A rolling 24-hour window can touch two dates. A listing records when CISA added the CVE, which may be later than the first exploitation.
+
+Expand **9 more ecosystems** for additional groups. Active staff superusers can preview and enable up to 50 extra exact catalog rules at `/admin/classification/`. Review the affected records first. Preview links expire after ten minutes. Custom rules apply to the public site. Never enter private identifiers there.
+
+## Asset inventory and review
+
+1. An organization owner or administrator opens **Asset inventory**, selects the project allowed to see the records and downloads the CSV template. Use one stable ID per asset and product pair. Include the exact catalog vendor and product, installed version, environment, exposure and service owner. Optional fields include platform, package identifier, build, business importance and advisory evidence.
+2. Upload UTF-8 CSV, [CycloneDX JSON](https://cyclonedx.org/docs/1.6/json/) components or [SPDX 2.x JSON](https://spdx.github.io/spdx-spec/v2.3/package-information/) packages. Use up to 500 records or 1 MiB per file. For SBOM files supply the system ID and ownership details. Component IDs derive from system ID, vendor and product name. Use distinct CSV IDs for multiple versions of one product. Normalize missing or nonstandard suppliers against the catalog before import.
+3. Review the proposed changes and download invalid rows. Confirmation applies only valid changes. Missing rows leave existing inventory intact. The CSV action `remove` archives the specified ID. The uploader can confirm a preview for one hour. Unapplied previews expire after a day. Open an applied batch under Recent imports to reverse it. Resolve conflicting newer changes first. Reversals keep audit history. Re-activated findings require review again.
+4. The `inventory-worker` reads local provider data in batches and revisits completed assets for updates about every 15 minutes. A candidate requires the exact vendor and product pair. The matcher checks available [NVD configurations](https://nvd.nist.gov/developers/vulnerabilities) and [CNA version evidence](https://cveproject.github.io/cve-schema/schema/docs/). It handles explicit versions and dotted numeric ranges. Complex prerequisites, uncertain version ordering and distribution backports require human review. Missing evidence is unknown. An empty result can also indicate incomplete catalog coverage.
+5. In **Needs attention**, select an asset and CVE to check evidence. The asset's project controls access. Overlapping subscriptions add links only for projects visible to the viewer. Contributors and administrators can choose a project analyst, set one deadline, record evidence, resolve, accept risk with a review date or reopen an issue. Existing project trackers seed assignments and open states. Notes and tracker changes stay asset-specific unless explicitly shared with the access project. Shared trackers cannot be overwritten from a multi-asset review.
+6. Urgent work includes KEV listings and qualifying critical internet-facing matches. Other elevated exposure, importance, high severity or EPSS of at least 10% can trigger high priority. Organization administrators can change the default 2, 7 and 30 calendar day targets. Missed deadlines and expired exceptions escalate in the queue. **My alerts** groups urgent or overdue work and upcoming reviews by accessible project for the assigned user. Administrators also see unassigned alerts and expiring exceptions. Asset data stays inside the application. Existing project email and webhook automations remain independent.
+
+### Upgrade notes for inventory
+
+The standard upgrade adds six tables and a concurrent index for the KEV timeline during web initialization. Preserve PostgreSQL, including imported asset data and decisions, in protected backups. No sample assets or new recipients are configured. To exercise the integration suite in an isolated test stack, run `python manage.py test dashboards.test_operations` with a disposable PostgreSQL service and permission to create a test database.
 
 ## Install
 
@@ -158,7 +181,7 @@ The collector uses the deployment's PostgreSQL account in read-only sessions. It
 
 ### Optional configuration
 
-Add only the required fields to the existing protected `.env` and run `python3 deploy.py up`. Existing deployments must first follow the upgrade instructions and rebuild **both** images. No migration of OpenCVE tables is required.
+Add only the required fields to the existing protected `.env` and run `python3 deploy.py up`. Existing deployments must first follow the upgrade instructions and rebuild **both** images. Health history uses its own volume. The inventory migrations are separate.
 
 | Setting | Default | Effect |
 | --- | --- | --- |

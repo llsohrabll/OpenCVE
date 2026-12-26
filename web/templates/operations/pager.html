@@ -1,0 +1,7 @@
+{% if items.has_other_pages %}
+<nav class="op-line" aria-label="Pagination">
+ {% if items.has_previous %}<a rel="prev" href="{% querystring page=items.previous_page_number %}">← Previous</a>{% endif %}
+ <span>Page {{ items.number }} of {{ items.paginator.num_pages }}</span>
+ {% if items.has_next %}<a rel="next" href="{% querystring page=items.next_page_number %}">Next →</a>{% endif %}
+</nav>
+{% endif %}

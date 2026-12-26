@@ -119,3 +119,5 @@ class Dashboard(BaseModel):
             ]
         )
         return {"widgets": widgets}
+
+from dashboards.operations import Asset, Event, Finding, ImportBatch, Policy, RuleSet  # noqa: E402,F401

@@ -14,6 +14,10 @@
   {% endif %}
   <nav class="nw-groups" aria-label="Workspace">
     <h2>Workspace</h2>
+    {% if request.current_organization %}
+    <a class="{% is_active_link 'attention' 'asset_review' %}" href="{% url 'attention' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4z M8 3v4 M16 3v4 M8 13l3 3 5-6"/></svg>Needs attention</a>
+    <a class="{% is_active_link 'assets' 'asset_batch' %}" href="{% url 'assets' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v7H3z M3 14h18v6H3z M6 7h3 M6 17h3"/></svg>Asset inventory</a>
+    {% endif %}
     <a class="{% is_active_link 'home'  %}" href="{% url 'home'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
     {% if request.current_organization %}
     <a class="{% is_active_link 'list_projects' 'project' 'create_project' 'edit_project' 'project_members' 'notifications' 'reports' 'report' 'subscriptions' 'project_vulnerabilities' 'automations' 'automation_overview' 'automation_configuration' 'automation_executions' 'create_notification' 'edit_notification' 'create_automation' 'automation_execution_detail' %}" href="{% url 'list_projects' org_name=request.current_organization.name %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 11h18"/></svg>Projects</a>
@@ -43,6 +47,7 @@
     <a class="{% is_active_link 'list_organizations' 'create_organization' 'edit_organization' 'edit_organization_members' 'edit_organization_tokens' 'edit_organization_audit_logs' %}" href="{% url 'list_organizations'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18 M5 21V3h10v18 M15 8h4v13 M9 7h2 M9 11h2 M9 15h2"/></svg>Organizations</a>
     <a class="{% is_active_link 'tags' 'create_tag' 'edit_tag' 'delete_tag' %}" href="{% url 'tags'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v8l9 9 9-9-9-9H4a1 1 0 0 0-1 1z M8 8h.1"/></svg>Tags</a>
     <a class="{% is_active_link 'settings_profile' 'settings_password' 'account_email' 'settings_social' 'settings_account' 'mfa_index' %}" href="{% url 'settings_profile'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>Profile</a>
+    {% if user.is_superuser and user.is_staff %}<a href="{% url 'classification' %}"><svg aria-hidden="true"><use href="#i-bars"/></svg>Classification rules</a>{% endif %}
     {% if user.is_superuser %}<a href="{% url 'admin:index' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 1 1 12 0v2 M4 10h16v11H4z M12 14v3"/></svg>Administration</a>{% endif %}
     {% if user.is_active and user.is_staff and user.is_superuser and request.health_page_enabled %}
     <a href="{% url 'system_health' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>System health</a>

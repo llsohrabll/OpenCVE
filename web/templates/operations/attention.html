@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}Needs attention · {{ block.super }}{% endblock %}
+{% block navbar_title %}Needs attention{% endblock %}
+{% block content %}
+<section class="content ops">
+ {% if error %}<p role="alert" class="op-error">{{ error }}</p>{% endif %}
+<div class="op-line"><span>{{ org.name }} · {% if target %}{{ target.code }} <a href="{% url 'attention' %}">Clear asset ×</a>{% else %}All accessible assets{% endif %}</span><a href="{% url 'assets' %}">Asset inventory →</a></div>
+ {% if digests %}<article class="op-box"><div class="op-line"><h3>Priority alerts</h3><a href="{% querystring tab='alerts' page=None %}">Review alerts →</a></div>
+ <p>Urgent or overdue work and exceptions due within seven days. {% if admin %}Unassigned reviews are included for administrators.{% endif %}</p>
+ {% for d in digests %}<div class="op-item"><b>{{ d.asset__project__name }}</b><span>{{ d.n }} reviews · {{ d.urgent }} urgent · {{ d.exceptions }} expiring</span></div>{% endfor %}</article>{% endif %}
+ <nav class="op-tabs" aria-label="Work queue">{% for k,label,n in queues %}<a href="{% querystring tab=k page=None %}"{% if tab == k %} aria-current="page"{% endif %}>{{ label }} <b>{{ n }}</b></a>{% endfor %}</nav>
+ <div class="op-box">
+ <div class="op-line"><h2>Asset reviews</h2><form class="op-inline">{% if target %}<input type="hidden" name="asset" value="{{ target.code }}">{% endif %}
+ <input type="hidden" name="tab" value="all"><select name="result" aria-label="Version assessment"><option value="">All assessments</option>{% for k,label in results.items %}<option value="{{ k }}"{% if k == result %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><button>Filter</button></form></div>
+ <p>Escalations appear first, then priority and deadline. Each row represents one asset and CVE.</p>
+ {% for f in items %}
+ <div class="op-item">
+ <div><span class="op-tag op-p{{ f.priority }}">{{ f.grade }}</span> <a href="{% url 'asset_review' f.pk %}">{{ f.cve.cve_id }} · {{ f.asset.code }}</a>
+ <p>{{ f.asset.data.product }} {{ f.asset.data.version }} · {{ f.confidence }} · {{ f.asset.project }}</p>
+ <small>{{ f.reasons|join:" · " }}</small></div>
+ <div><b>{{ f.owner|default:"Unassigned" }}</b> · {{ f.state }}
+ <p>{% if f.review_on %}Review {{ f.review_on }}{% elif f.resolved %}Closed {{ f.resolved|date:"j M Y" }}{% else %}{% if f.escalated %}Escalated · {% endif %}{% if f.due < today %}<b>Overdue</b>{% else %}Due{% endif %} {{ f.due|date:"j M Y" }}{% endif %}</p></div>
+ </div>
+ {% empty %}
+ <div class="op-empty">{% if not has_assets %}<h3>Connect your first asset</h3><p>Import software versions to see which vulnerabilities deserve a closer look. Subscription charts remain available under Company insights.</p><a class="op-btn" href="{% url 'assets' %}">Open inventory</a>
+ {% else %}<h3>No matching reviews</h3><p>Check inventory for pending scans or try another queue.</p><a href="{% url 'attention' %}?tab=all">Show all matches</a>{% endif %}</div>
+ {% endfor %}
+ {% include 'operations/pager.html' %}
+ </div>
+ <div class="op-grid"><div class="op-box"><h3>Time to first assignment</h3><p>Median for assigned reviews in this selection</p><strong>{{ assignment }}</strong></div>
+ <div class="op-box"><h3>Time to resolution</h3><p>Median for resolved reviews in this selection</p><strong>{{ resolution }}</strong></div></div>
+ {% if admin %}<details class="op-box"><summary>Organization deadlines</summary><p>Calendar days for new, reopened or escalated priority levels. Existing deadlines are preserved. Overdue work and expired exceptions escalate in this queue.</p>
+ <form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}"><div class="op-fields">
+ <label>Urgent<input type="number" min="1" max="365" name="urgent" value="{{ policy.urgent }}" required></label>
+ <label>High<input type="number" min="1" max="365" name="high" value="{{ policy.high }}" required></label>
+ <label>Routine<input type="number" min="1" max="365" name="routine" value="{{ policy.routine }}" required></label></div>
+ <button>Save deadlines</button></form></details>{% endif %}
+</section>
+{% endblock %}

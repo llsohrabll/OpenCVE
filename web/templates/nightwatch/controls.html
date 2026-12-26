@@ -2,7 +2,7 @@
  <form action="{% url 'public_overview' %}" class="ts-filter" role="search" aria-label="Filter dashboard">
   <input type="hidden" name="period" value="{{ period }}">
   {% for k,v in range_fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
-  <input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="av" value="{{ av }}"><input type="hidden" name="pr" value="{{ pr }}"><input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
   <input type="hidden" name="scope" value="all" id="ts-scope">
   <label for="ts-filter" class="ts-reader">Filter by vendor, product, title or CVE ID</label>
   <div class="ts-field">
@@ -33,7 +33,7 @@
       <button type="button" data-panel="dates" aria-pressed="{% if period == 'dates' %}true{% else %}false{% endif %}">Date range</button>
     </div>
     <form action="{% url 'public_overview' %}" id="ts-time">
-     <input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
+     <input type="hidden" name="av" value="{{ av }}"><input type="hidden" name="pr" value="{{ pr }}"><input type="hidden" name="rank" value="{{ rank }}"><input type="hidden" name="sort" value="{{ sort }}">
      <input type="hidden" name="term" value="{{ term }}"><input type="hidden" name="scope" value="{{ scope }}">
      <fieldset data-view="custom"{% if period == 'dates' %} hidden disabled{% endif %}>
       <input type="hidden" name="period" value="custom">

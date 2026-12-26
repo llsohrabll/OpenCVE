@@ -167,6 +167,19 @@ services:
       retries: 6
       start_period: 30s
 
+  inventory-worker:
+    <<: *web
+    restart: unless-stopped
+    command: ["python", "manage.py", "review_assets", "--watch"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - repositories:/app/repositories:ro
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+
   health-monitor:
     image: nightwatch-opencve/web:3.1.0-1
     pull_policy: never

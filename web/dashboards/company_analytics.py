@@ -1,7 +1,8 @@
 """Read-only, bounded analytics for the OpenCVE 3.1 project model."""
 from collections import Counter
 from datetime import timedelta, timezone
-from math import isfinite
+from dashboards.insights import LEVELS, VECTOR, PRIVILEGES, compare
+from dashboards.project_stats import Report
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
@@ -15,10 +16,9 @@ from django.views.decorators.http import require_safe
 from authorization.querysets import accessible_projects
 from cves.constants import PRODUCT_SEPARATOR as SEP
 from cves.models import Cve
-from users.models import CveTag, UserTag
+from users.models import UserTag
 
-LIMIT = 20000
-SEVERITIES = ("Critical", "High", "Medium", "Low", "None", "Unscored")
+
 FEATURES = {"vpn": "VPN", "webadmin": "Web management", "identity": "Identity",
             "filesharing": "File sharing"}
 TITLES = {"overview": "Overview", "compare": "Compare vendors", "kev": "Known exploitation"}
@@ -31,71 +31,6 @@ def human(value):
 def pair_name(key):
     vendor, _, product = key.partition(SEP)
     return human(vendor) + " / " + (human(product) if product else "Unspecified product")
-
-
-def grade(raw):
-    try:
-        score = float(raw)
-    except (TypeError, ValueError):
-        return "Unscored", "—"
-    if not isfinite(score) or score < 0 or score > 10:
-        return "Unscored", "—"
-    level = ("Critical" if score >= 9 else "High" if score >= 7 else
-             "Medium" if score >= 4 else "Low" if score > 0 else "None")
-    return level, f"{score:.1f}"
-
-
-def matched_pairs(keys, vendor_subs, product_subs):
-    """Keep actual pairs matching the visible scope. No Cartesian product."""
-    pairs = {k for k in keys if SEP in k and
-             (k in product_subs or k.partition(SEP)[0] in vendor_subs)}
-    named = {k.partition(SEP)[0] for k in pairs}
-    return pairs | ((set(keys) & vendor_subs) - named)
-
-
-def aggregate(rows, mode, sides, period, first, order):
-    charts = []
-    def counts(field):
-        return Counter(val for row in rows for val in row["groups"][field])
-
-    def make(field, title, hint, formatter, categories=None, scale=None):
-        totals = counts(field)
-        if categories is None:
-            ranking = (lambda k: (formatter(k).casefold(), k)) if order == "name" else (
-                lambda k: (-totals[k], formatter(k).casefold(), k))
-            categories = sorted(totals, key=ranking)[:10]
-        maximum = scale or max(totals.values(), default=0) or 1
-        bars = [dict(key=key, label=formatter(key), count=totals[key],
-                     percent=max(1, round(100 * totals[key] / maximum)) if totals[key] else 0)
-                for key in categories]
-        extra = len(totals) - len(bars)
-        charts.append(dict(field=field, title=title, hint=hint, bars=bars,
-                           kind="trend" if field == "period" else "rank",
-                           footer=f"Showing 10 of {len(totals)} groups." if extra > 0 else ""))
-    if mode == "compare":
-        maximum = max((max(counts(k).values(), default=0) for k in sides), default=0)
-        for field, vendor in sides.items():
-            n = sum(bool(r["groups"][field]) for r in rows)
-            make(field, human(vendor), f"{n} distinct CVEs · Shared product scale",
-                 pair_name, scale=maximum)
-    elif mode == "kev":
-        make("vendors", "Listed CVEs by vendor", "All ages · Distinct CVEs", human)
-        make("products", "Listed CVEs by product", "All ages · Distinct CVEs", pair_name)
-    else:
-        width = 1 if period == 7 else 7
-        labels = {}
-        for i in range(period // width):
-            start = first + timedelta(days=width * i)
-            end = start + timedelta(days=width-1)
-            labels[str(i)] = start.strftime("%d %b") + (end.strftime(" – %d %b") if width > 1 else "")
-        make("period", "CVEs over time", "UTC · Oldest first · Includes today",
-             labels.get, list(labels))
-        make("vendors", "CVEs by vendor", "Distinct CVEs per vendor", human)
-    make("severity", "Severity", "CVSS 3.1 · One rating per CVE", str, SEVERITIES)
-    if mode == "overview":
-        make("features", "My feature tags", "Personal labels · A CVE can have several tags",
-             lambda key: FEATURES.get(key, "No feature tag"))
-    return charts
 
 
 def url_for(params, **extra):
@@ -175,6 +110,8 @@ def company_page(request, mode):
     tag = choose("tag", "My feature tag", [("", "All CVEs")] + [
         (name, caption) for name, caption in FEATURES.items() if name in known_tags])
     order = choose("sort", "Rank groups by", [("count", "Most CVEs"), ("name", "Name A–Z")], "count")
+    choose("av","Attack vector",VECTOR)
+    choose("pr","Privileges required",PRIVILEGES)
     field, days, first = "updated_at", 0, None
     if mode != "kev":
         field = choose("date", "Date field", [("created_at", "Created"), ("updated_at", "Last updated")], "created_at")
@@ -185,71 +122,83 @@ def company_page(request, mode):
         ctx["subtitle"] = f"{ctx['date_label']} · {first.isoformat()} through {today.isoformat()} UTC"
     else:
         kev_only = True
-        ctx.update(date_label="Updated", subtitle="CISA KEV · All ages, including older CVEs")
+        ctx.update(date_label="Added to KEV", subtitle="CISA KEV · All ages, including older CVEs")
     if stale:
         return show_error("The following selections are unavailable in this scope. Check " +
                           ", ".join(stale) + " and choose Apply.")
     if set(query) - set(params) - {"chart", "key", "page"}:
         return HttpResponseBadRequest("Unexpected filter. Reset the page to try again.")
 
-    match_keys = sorted(wide | exact)
-    qs = Cve.objects.filter(vendors__has_any_keys=match_keys) if match_keys else Cve.objects.none()
-    if first:
-        cutoff = stamp.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
-        qs = qs.filter(**{field+"__gte": cutoff, field+"__lte": stamp})
-    if tag:
-        qs = qs.filter(cve_tags__user=request.user, cve_tags__tags__contains=[tag]).distinct()
-    if kev_only:
-        qs = qs.filter(metrics__kev__data__dateAdded__isnull=False)
-    qs = qs.order_by("-"+field, "cve_id").values_list(
-        "cve_id", "title", field, "vendors", "metrics__cvssV3_1__data__score",
-        "metrics__kev__data__dateAdded")[:LIMIT+1]
-    rows = []
-    for i, (cid, title, timestamp, keys, raw_score, kev_date) in enumerate(qs.iterator(chunk_size=500)):
-        if i >= LIMIT:
-            return show_error(f"More than {LIMIT:,} matches. Narrow the scope before plotting.")
-        pairs = matched_pairs(keys, wide, exact)
-        names = {p.partition(SEP)[0] for p in pairs}
-        day = (timestamp.astimezone(timezone.utc) if timestamp.tzinfo else timestamp).date()
-        severity, score = grade(raw_score)
-        groups = dict(vendors=names, products=pairs, severity={severity})
-        if first:
-            groups["period"] = {str((day - first).days // (1 if days == 7 else 7))}
-        for side, vendor in sides.items():
-            groups[side] = {p for p in pairs if p.partition(SEP)[0] == vendor}
-        rows.append(dict(cve_id=cid, title=title or "Title unavailable",
-                         vendor_text=", ".join(human(v) for v in sorted(names)),
-                         date=day.isoformat(), score=score, severity=severity,
-                         kev=bool(kev_date), groups=groups))
-
-    if mode == "overview":
-        lookup = {row["cve_id"]: set() for row in rows}
-        if known_tags.intersection(FEATURES) and lookup:
-            assignments = CveTag.objects.filter(user=request.user, cve__cve_id__in=list(lookup))
-            for cid, tags in assignments.values_list("cve__cve_id", "tags"):
-                lookup[cid].update(set(tags or []) & known_tags & set(FEATURES))
-        for row in rows:
-            row["groups"]["features"] = lookup[row["cve_id"]] or {"untagged"}
-    charts = aggregate(rows, mode, sides, days, first, order)
-    details, drill = rows, ""
-    for chart in charts:
-        for bar in chart["bars"]:
-            group, key = chart["field"], bar["key"]
-            bar["href"] = url_for(params, chart=group, key=key)
-            bar["selected"] = query.get("chart") == group and query.get("key") == key
-            if bar["selected"]:
-                details = [row for row in rows if key in row["groups"][group]]
-                drill = chart["title"] + " · " + bar["label"]
+    cutoff = stamp.replace(hour=0,minute=0,second=0,microsecond=0) - timedelta(days=(days or 30)-1)
+    report = Report(wide,exact,request.user,known_tags.intersection(FEATURES),params,
+                    cutoff,stamp,field,mode=="kev")
+    groups = report.counts()
+    total = sum(groups["severity"].values())
+    charts, links = [], {}
+    def link(kind,key,caption=None):
+        label = caption or {"added":"KEV additions","point":"CVSS and EPSS","product":"Product",
+                            "heat":"Vendor severity"}[kind]
+        key_text = pair_name(key) if kind=="product" else key.replace("|"," · ")
+        links[kind,key] = label if caption else f"{label} · {key_text}"
+        return url_for(params,chart=kind,key=key)
+    def chart(kind,title,hint,counts,formatter,keys=None,maximum=None):
+        if keys is None:
+            keys = sorted(counts, key=lambda k:(0 if order=="name" else -counts[k],formatter(k).casefold(),k))[:10]
+        peak = maximum or max(counts.values(),default=0) or 1
+        bars = [dict(label=formatter(k), count=counts[k], percent=max(1,round(100*counts[k]/peak)) if counts[k] else 0,
+                     href=link(kind,k,title+" · "+formatter(k)),
+                     selected=query.get("chart")==kind and query.get("key")==k) for k in keys]
+        charts.append(dict(title=title,hint=hint,bars=bars,kind="trend" if kind=="period" else "rank",
+                           footer=f"Showing 10 of {len(counts)} groups." if len(counts)>len(bars) else ""))
+    if sides:
+        for v in sides.values():
+            counts = Counter({k:n for k,n in groups["product"].items() if k.partition(SEP)[0]==v})
+            chart("product",human(v),f'{groups["vendors"][v]} distinct CVEs · Shared product scale',
+                  counts,pair_name,maximum=max(groups["product"].values(),default=1))
+    else:
+        if days:
+            width = 1 if days==7 else 7
+            labels = {}
+            for i in range(days//width):
+                day = first+timedelta(days=width*i)
+                labels[str(i)] = day.strftime("%d %b")+((day+timedelta(days=6)).strftime(" – %d %b") if width>1 else "")
+            chart("period","CVEs over time","UTC · Includes today",groups["period"],labels.get,list(labels))
+        else:
+            chart("product","Listed CVEs by product","All ages",groups["product"],pair_name)
+        chart("vendors","CVEs by vendor","Distinct CVEs per vendor",groups["vendors"],human)
+    chart("severity","Severity","CVSS 3.1, then 4.0, then 3.0",groups["severity"],str,LEVELS)
+    if mode=="overview":
+        chart("features","My feature tags","A CVE can have several tags",groups["features"],
+              lambda k:FEATURES.get(k,"No feature tag"))
+    heat = Counter()
+    for k,n in groups["heat"].items():
+        grade,_,v = k.partition("|")
+        heat[v,grade] = n
+    stats = compare(total,groups["prior"]["all"],groups["product"],groups["baseline"],heat,
+                    groups["point"],groups["added"],cutoff.date(),today,link,
+                    lambda k:pair_name(k) if SEP in k else human(k))
+    stats["baseline"] = ((cutoff-(stamp-cutoff)).strftime("%d %b %Y, %H:%M")+cutoff.strftime(" – %d %b %Y, %H:%M UTC")) if days else ""
+    kind,key = query.get("chart",""),query.get("key","")
+    drill = links.get((kind,key),"")
     if ("chart" in query or "key" in query) and not drill:
         return show_error("That chart selection is no longer available. Apply the filters again.")
-    links = dict(params)
-    if drill:
-        links.update(chart=query["chart"], key=query["key"])
-    page = Paginator(details, 20).get_page(query.get("page", 1))
-    ctx.update(charts=charts, total=len(rows), kev_total=sum(r["kev"] for r in rows),
-               unscored_total=sum(r["severity"]=="Unscored" for r in rows),
-               drill_label=drill, clear_url=url_for(params), record_count=len(details),
-               records=page.object_list, page_num=page.number, pages=page.paginator.num_pages,
-               prev_url=url_for(links, page=page.number-1) if page.has_previous() else "",
-               next_url=url_for(links, page=page.number+1) if page.has_next() else "")
-    return render(request, "company/analytics.html", ctx)
+    if kind=="added":
+        a,_,b=key.partition("|")
+        count = sum(n for k,n in groups["added"].items() if a<=k<=b)
+        ctx["date_label"] = "Added to KEV"
+    else:
+        count = groups[kind][key] if kind else total
+    links = {**params,"chart":kind,"key":key} if drill else params
+    page = Paginator(range(count),20).get_page(query.get("page"))
+    records = report.records(kind,key,page.number,"added" if mode=="kev" else "") if count else []
+    titles = dict(Cve.objects.filter(cve_id__in=[r[0] for r in records]).values_list("cve_id","title"))
+    rows = [dict(cve_id=cid,title=titles.get(cid),date=added if ctx["date_label"]=="Added to KEV" else date.date().isoformat(),
+                 score=f"{score:.1f} · v{version}" if score is not None else "",severity=grade,
+                 kev=bool(added),vendor_text=", ".join(human(v) for v in sorted(names)))
+            for cid,date,names,score,version,grade,added in records]
+    ctx.update(charts=charts,total=total,kev_total=groups["kev"]["yes"],stats=stats,
+               unscored_total=groups["severity"]["Unscored"],drill_label=drill,clear_url=url_for(params),
+               record_count=count,records=rows,page_num=page.number,pages=page.paginator.num_pages,
+               prev_url=url_for(links,page=page.number-1) if page.has_previous() else "",
+               next_url=url_for(links,page=page.number+1) if page.has_next() else "")
+    return render(request,"company/analytics.html",ctx)

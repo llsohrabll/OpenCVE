@@ -18,6 +18,8 @@ from django.views.decorators.http import require_safe
 from cves.constants import PRODUCT_SEPARATOR
 from cves.models import Cve, Weakness
 from cves.templatetags.opencve_extras import epss_exact_display
+from dashboards.insights import PRIVILEGES, VECTOR, compare, dimensions, point, rating, with_day
+from dashboards.operations import RuleSet
 from dashboards.ecosystems import ECOSYSTEMS, GROUPS, classify
 
 PERIODS = {"24h": (24, 1, "24 hours"), "7d": (28, 6, "7 days"), "30d": (30, 24, "30 days")}
@@ -39,20 +41,6 @@ ALIASES = {"red_hat": "redhat", "apache_software_foundation": "apache",
 CWE_ID = re.compile(r"CWE-[1-9][0-9]{0,9}")
 
 
-def rating(*scores):
-    for version, raw in zip(("3.1", "4.0", "3.0"), scores):
-        try:
-            value = float(raw)
-        except (ValueError, TypeError):
-            continue
-        if not 0 <= value <= 10:
-            continue
-        level = ("critical" if value >= 9 else "high" if value >= 7 else "medium" if value >= 4
-                 else "low" if value > 0 else "none")
-        return level, f"{value:.1f}", version
-    return "unscored", "", ""
-
-
 class Entry(NamedTuple):
     cid: str
     time: object
@@ -65,19 +53,26 @@ class Entry(NamedTuple):
     version: str
     kev: bool
     text: str
+    products: frozenset
+    av: str
+    pr: str
+    added: str
 
 
 def fold(value):
     return " ".join(normalize("NFKC", value).casefold().replace("_", " ").replace("-", " ").split())
 
 
-def fetch_entries(start, end):
-    rows = Cve.objects.filter(created_at__gte=start, created_at__lt=end).order_by(
+def fetch_entries(start, end, rules=(), kev_only=False):
+    base = (with_day(Cve.objects.all()).filter(added__range=(start,end)) if kev_only else
+            Cve.objects.filter(created_at__gte=start, created_at__lt=end))
+    rows = base.order_by(
         "-created_at", "cve_id"
     ).values_list("cve_id", "created_at", "vendors", "title", "description",
                   "weaknesses", "metrics__epss__data__score",
                   "metrics__kev__data__dateAdded", "metrics__cvssV3_1__data__score",
-                  "metrics__cvssV4_0__data__score", "metrics__cvssV3_0__data__score")
+                  "metrics__cvssV4_0__data__score", "metrics__cvssV3_0__data__score",
+                  "metrics__cvssV3_1__data__vector","metrics__cvssV4_0__data__vector","metrics__cvssV3_0__data__vector")
     # Intern repeated vendor sets for the worker lifetime of this snapshot.
     firms, platforms = {}, {}
     for cid, date, keys, title, desc, weaknesses, epss, kev, *scores in rows.iterator(chunk_size=400):
@@ -90,14 +85,17 @@ def fetch_entries(start, end):
             if sep:
                 pairs.append((name, product))
         names = frozenset(names)
-        groups = classify(pairs, title, desc)
+        groups = classify(pairs, title, desc, rules)
+        selected = rating(*scores[:3])
+        vector = dict(zip(("3.1","4.0","3.0"), scores[3:])).get(selected[2])
+        products = frozenset(v+PRODUCT_SEPARATOR+p for v,p in pairs)
         cwes = tuple(sorted({k for k in weaknesses or () if isinstance(k, str) and CWE_ID.fullmatch(k)}))
         # A plain substring index. No query syntax, dynamic regex or user-supplied SQL.
         parts = [cid, (title or "")[:512], *(name_for(k) for k in names), *names, *(p for _, p in pairs)]
         text = "\n".join(fold(part) for part in parts if part)
         yield Entry(cid, date.astimezone(timezone.utc), firms.setdefault(names, names),
                     platforms.setdefault(groups, groups), cwes, probability(epss),
-                    *rating(*scores), bool(kev), text)
+                    *selected, bool(kev), text, products, *dimensions(vector), (kev or "")[:10])
 
 
 _recent = None
@@ -110,21 +108,24 @@ def snapshot(cutoff, start):
     """Cache fixed, disjoint time bands per worker. Searches never create cache keys."""
     global _recent
     week = cutoff - 7*DAY
-    month = cutoff - 30*DAY
+    rules = RuleSet.objects.filter(name="public").values_list("enabled",flat=True).first() or []
     with _refresh_lock:
-        if _recent is None or _recent[0] != cutoff:
-            entries = tuple(fetch_entries(week, cutoff))
+        if _recent is None or _recent[0] != cutoff or _recent[3] != rules:
+            entries = tuple(fetch_entries(week, cutoff, rules))
             latest = Cve.objects.order_by("-updated_at").values_list("updated_at", flat=True).first()
-            _recent = (cutoff, entries, latest.astimezone(timezone.utc) if latest else None)
+            _recent = (cutoff, entries, latest.astimezone(timezone.utc) if latest else None, rules,
+                       tuple(fetch_entries((cutoff.date()-90*DAY).isoformat(),cutoff.date().isoformat(),rules,True)))
             _older.clear()
         result = _recent[1]
-        for days, end in ((30, week), (90, month)):
+        end = week
+        for days in (14,30,60,90,120,180):
             if start >= end:
                 break
             if days not in _older:
-                _older[days] = tuple(fetch_entries(cutoff - days*DAY, end))
+                _older[days] = tuple(fetch_entries(cutoff - days*DAY, end, rules))
             result += _older[days]
-        return result, _recent[2]
+            end = cutoff - days*DAY
+        return result, _recent[2], _recent[4]
 
 
 def resolve_range(query, cutoff):
@@ -372,8 +373,14 @@ def overview(request):
     except ValueError:
         return render(request,"nightwatch/invalid.html",status=400)
     step, n, interval, stride = bucket_settings(period, end-start)
-    entries, latest = snapshot(cutoff, start)
-    in_period = [row for row in entries if start <= row.time < end]
+    av, pr = query.get("av",""), query.get("pr","")
+    if av not in dict(VECTOR) or pr not in dict(PRIVILEGES):
+        return render(request,"nightwatch/invalid.html",status=400)
+    def vector_ok(row):
+        return (not av or row.av == av) and (not pr or row.pr == pr)
+    prior_start = start-(end-start)
+    entries, latest, listed = snapshot(cutoff, prior_start)
+    in_period = [row for row in entries if start <= row.time < end and vector_ok(row)]
     vendor_counts = Counter(k for row in in_period for k in row.vendors)
     common = [k for k, v in vendor_counts.most_common(24) if k not in VENDORS]
     vendor_options = {**VENDORS, **{k: name_for(k) for k in common}}
@@ -402,7 +409,7 @@ def overview(request):
     root = reverse("public_overview")
 
     def link(anchor="", **override):
-        values = dict(period=period, scope=scope, rank=rank, sort=sort, term=term)
+        values = dict(period=period, scope=scope, rank=rank, sort=sort, term=term, av=av, pr=pr)
         if "period" not in override:
             values.update(fields)
         if "scope" in override:
@@ -423,6 +430,19 @@ def overview(request):
         return (row.time - start) // step
 
     rows = [row for row in in_period if matches(row)]
+    prior = [r for r in entries if prior_start <= r.time < start and vector_ok(r) and matches(r)]
+    # KEV has day precision. Use the UTC calendar dates touched by the selected range.
+    day1 = start.date()
+    day2 = max(day1, (end-timedelta(microseconds=1)).date())
+    added = [r for r in listed if day1.isoformat() <= r.added <= day2.isoformat() and matches(r) and vector_ok(r)]
+    added.sort(key=lambda r:r.added, reverse=True)
+    stats = compare(len(rows), len(prior), Counter(p for r in rows for p in r.products),
+                    Counter(p for r in prior for p in r.products),
+                    Counter((v,LEVELS[r.level]) for r in rows for v in r.vendors),
+                    Counter(k for r in rows if (k:=point(r.score,r.epss))), Counter(r.added for r in added),
+                    day1, day2, lambda kind,key:link("#records",chart=kind,key=key),
+                    lambda s:" / ".join(name_for(k) for k in s.split(PRODUCT_SEPARATOR)))
+    stats["baseline"] = prior_start.strftime("%d %b %Y, %H:%M")+start.strftime(" – %d %b %Y, %H:%M UTC")
     bands = Counter(row.level for row in rows)
     values = {k: [0]*n for k in ("all", "critical", "high", "kev")}
     for row in rows:
@@ -477,6 +497,24 @@ def overview(request):
     slot = next((t for t in ticks if str(t["i"]) == query.get("slot")), None)
     matches_list = [row for row in rows if (not slot or bucket(row) == slot["i"])
                     and (not level or in_band(row, level))]
+    kind, key = query.get("chart",""),query.get("key","")
+    drill = ""
+    if kind == "added" and re.fullmatch(r"[0-9-]{10}\|[0-9-]{10}",key):
+        a,b = key.split("|")
+        matches_list = [r for r in added if a <= r.added <= b]
+        drill = f"KEV additions · {a} – {b}"
+    elif kind == "point":
+        matches_list = [r for r in rows if point(r.score,r.epss) == key]
+        drill = next((v["label"] for v in stats["points"] if v["url"]==link("#records",chart=kind,key=key)), "")
+    elif kind == "product":
+        matches_list = [r for r in rows if key in r.products]
+        drill = " / ".join(name_for(k) for k in key.split(PRODUCT_SEPARATOR))
+    elif kind == "heat":
+        grade,_,v = key.partition("|")
+        matches_list = [r for r in rows if LEVELS[r.level] == grade and v in r.vendors]
+        drill = name_for(v)+" · "+grade
+    if kind and (not drill or len(key)>512):
+        return render(request,"nightwatch/invalid.html",status=400)
     orders = {"new": "Newest", "cvss": "Highest CVSS", "epss": "Highest EPSS"}
     order = query.get("order", "new")
     if order not in orders:
@@ -492,10 +530,11 @@ def overview(request):
     records = [record(r, titles.get(r.cid, ""), scope) for r in page]
 
     def page_url(num, ordering=order):
-        return link("#records", page=num, level=level, slot=slot["i"] if slot else "",
+        return link("#records", page=num, chart=kind, key=key if kind else "", level=level, slot=slot["i"] if slot else "",
                     order=ordering if ordering != "new" else "")
 
     recent = cutoff.date()
+    ecosystems = ecosystem_charts(in_period,ticks,bucket,scope,link)
     return render(request, "nightwatch/overview.html", {
         "period": period, "caption": caption, "scope": scope, "scope_label": scope_label,
         "term":term, "range_fields":list(fields.items()), "custom":period not in PERIODS,
@@ -506,7 +545,9 @@ def overview(request):
         "periods": [(k, v[2], link(period=k)) for k, v in PERIODS.items()],
         "start": start, "end": end, "latest": latest, "stale": not latest or cutoff-latest > timedelta(hours=6),
         "platforms": list(GROUPS.items()),
-        "ecosystems": ecosystem_charts(in_period, ticks, bucket, scope, link),
+        "ecosystems": ecosystems[:6], "extra_ecosystems": ecosystems[6:],
+        "expanded": any(e["active"] for e in ecosystems[6:]), "stats": stats, "drill": drill,
+        "kev_list": kind=="added", "vectors":VECTOR, "privileges": PRIVILEGES, "av":av, "pr":pr,
         "period_count": fmt(len(in_period)),
         **risk_charts(rows, link),
         "companies": sorted([("v."+k, v if k != "linux" else "Linux (vendor)") for k, v in vendor_options.items()], key=lambda pair: pair[1].casefold()),

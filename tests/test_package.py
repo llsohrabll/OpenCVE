@@ -43,7 +43,8 @@ class PackageTests(unittest.TestCase):
                 url, port = deploy.validate()
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
-                self.assertEqual(len(services), 10)
+                self.assertEqual(len(services), 11)
+                self.assertEqual(services["inventory-worker"]["command"][-2:], ["review_assets","--watch"])
                 monitor = services["health-monitor"]
                 self.assertTrue(monitor["read_only"])
                 self.assertFalse(monitor.get("ports"))

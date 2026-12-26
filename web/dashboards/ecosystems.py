@@ -18,6 +18,20 @@ ECOSYSTEMS = {
     "network": Ecosystem("Network & VPN", "Firewalls, routers, gateways and VPN software", "networkproduct", "networktext"),
     "cloud": Ecosystem("Cloud & containers", "Cloud platforms, containers and orchestration", "cloudproduct", "cloudtext"),
 }
+EXTRA = {
+    "identity": ("Identity", "Directory services, SSO and authentication", r"keycloak|active directory|entra id|okta|openldap|auth0|adfs|saml|oauth"),
+    "databases": ("Databases", "SQL, document databases and caches", r"postgresql|mysql|redis|mariadb|mongodb|sql server|oracle database|sqlite|elasticsearch"),
+    "virtualization": ("Virtualization", "Hypervisors and virtual machines", r"esxi|vsphere|vcenter|hyper v|virtualbox|qemu|kvm|proxmox|xen"),
+    "appliances": ("Security appliances", "Gateways, firewalls and security consoles", r"fortigate|fortios|sonicwall|sonicos|pan ?os|globalprotect|netscaler|adaptive security appliance|big ip"),
+    "devops": ("DevOps", "Repositories, automation and build pipelines", r"gitlab|github actions|jenkins|bitbucket|ansible|terraform|argo cd|azure devops"),
+    "collaboration": ("Collaboration", "Messaging, meetings and shared content", r"teams|sharepoint|confluence|jira|zoom|slack|mattermost|nextcloud"),
+    "backup": ("Backup", "Recovery software and backup agents", r"veeam|commvault|netbackup|backup exec|acronis|bacula|restic|borgbackup"),
+    "mobile": ("Mobile", "Mobile operating systems and device management", r"android|ipados|iphone os|apple ios|mobileiron|intune|lineageos"),
+    "ai": ("AI tooling", "Model servers, machine learning and orchestration", r"pytorch|tensorflow|langchain|ollama|vllm|hugging ?face|transformers|gradio|open webui|mlflow"),
+}
+for key, (name, examples, _) in EXTRA.items():
+    ECOSYSTEMS[key] = Ecosystem(name, examples, key+"product", key+"text")
+_EXTRA = re.compile(r"(?<![a-z0-9])(?:"+"|".join(f"(?P<{k}>{v[2]})" for k,v in EXTRA.items())+r")(?![a-z0-9])")
 GROUPS = {key: f"{eco.name} ecosystem" for key, eco in ECOSYSTEMS.items()}
 for key, eco in ECOSYSTEMS.items():
     GROUPS[eco.product] = f"{eco.name} products"
@@ -84,7 +98,7 @@ _REACT = re.compile(r"\bReact\b")
 
 
 def _groups(text):
-    groups = set()
+    groups = {match.lastgroup for match in _EXTRA.finditer(text)}
     for match in _PATTERN.finditer(text):
         groups.add(match.lastgroup)
         if extra := _SHARED.get(match[0]):
@@ -92,12 +106,15 @@ def _groups(text):
     return groups
 
 
-def classify(pairs, title, description):
+def classify(pairs, title, description, rules=()):
     """Return unique group and evidence keys for one CVE, across all vendors."""
     products, families = set(), set()
     for vendor, product in pairs:
         name = product.casefold().translate(_SEPARATORS)
         hits = _groups(name)
+        if vendor == "apple" and name == "ios":
+            hits.add("mobile")
+        hits.update(k for v,p,k in rules if v == vendor and p == product)
         if vendor in _WEB_VENDORS:
             hits.add("web")
         if vendor == "cisco" and name in ("ios", "asa", "nx os"):

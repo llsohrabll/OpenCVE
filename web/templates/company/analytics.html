@@ -37,7 +37,7 @@
       <dl class="co-totals">
         <div><dt>Matching CVEs</dt><dd>{{ total }}</dd></div>
         <div><dt>In CISA KEV</dt><dd>{{ kev_total }}</dd></div>
-        <div><dt>No CVSS 3.1 score</dt><dd>{{ unscored_total }}</dd></div>
+        <div><dt>Unscored</dt><dd>{{ unscored_total }}</dd></div>
       </dl>
       <div class="co-note">
         <span>Check versions and enabled features to confirm exposure. A CVE can match several groups.</span>
@@ -73,6 +73,7 @@
       </div>
     {% endif %}
 
+    {% include 'nightwatch/comparisons.html' %}
     <section class="co-panel co-records" id="records" tabindex="-1" aria-labelledby="co-results-heading">
       <header class="co-record-head">
         <div>

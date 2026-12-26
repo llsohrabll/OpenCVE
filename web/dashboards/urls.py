@@ -59,3 +59,13 @@ urlpatterns += [
     path("company/compare/", company_page, {"mode": "compare"}, name="company_compare"),
     path("company/kev/", company_page, {"mode": "kev"}, name="company_kev"),
 ]
+
+from dashboards import workspace
+
+urlpatterns += [
+    path("attention/", workspace.attention, name="attention"),
+    path("attention/<uuid:pk>/", workspace.review, name="asset_review"),
+    path("inventory/", workspace.assets, name="assets"),
+    path("inventory/<uuid:batch_id>/", workspace.assets, name="asset_batch"),
+    path("admin/classification/", workspace.classification, name="classification"),
+]

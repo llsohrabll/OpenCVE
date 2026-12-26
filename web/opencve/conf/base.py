@@ -173,7 +173,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 CRISPY_TEMPLATE_PACK = "bootstrap3"
 
 # Redirection page for authentication
-LOGIN_REDIRECT_URL = "home"
+LOGIN_REDIRECT_URL = "attention"
 LOGOUT_REDIRECT_URL = "cves"
 LOGIN_URL = "account_login"
 

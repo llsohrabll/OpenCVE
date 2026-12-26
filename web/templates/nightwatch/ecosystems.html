@@ -1,7 +1,7 @@
-<section class="eco-section" id="ecosystems" aria-labelledby="eco-title">
+<section class="eco-section" {% if not extra %}id="ecosystems"{% endif %} aria-label="Ecosystem charts">
  <header class="between">
   <div>
-   <h2 id="eco-title">Technology ecosystems</h2>
+   <h2>{% if extra %}More ecosystems{% else %}Technology ecosystems{% endif %}</h2>
    <p>All vendors · {{ caption }} · {{ interval }} totals in UTC. Each chart has its own scale.</p>
   </div>
   <a class="text-link" href="#method">How matches work <svg aria-hidden="true"><use href="#i-info"/></svg></a>
@@ -11,7 +11,7 @@
   <section class="panel eco-card eco-{{ eco.key }}{% if eco.active %} selected{% endif %}" aria-labelledby="heading-{{ eco.key }}">
    <header class="between">
     <h3 id="heading-{{ eco.key }}"><a href="{{ eco.url }}">
-     <span class="eco-icon"><svg aria-hidden="true"><use href="#i-{{ eco.key }}"/></svg></span>
+     <span class="eco-icon"><svg aria-hidden="true"><use href="#i-{% if extra %}bars{% else %}{{ eco.key }}{% endif %}"/></svg></span>
      {{ eco.name }}<svg aria-hidden="true"><use href="#i-external"/></svg>
     </a></h3>
     <a class="eco-total" href="{{ eco.url }}" aria-label="Explore {{ eco.total }} {{ eco.name }} CVEs">{{ eco.total }}</a>

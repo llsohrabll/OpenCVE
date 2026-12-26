@@ -1,0 +1,41 @@
+<section class="px" id="changes" aria-label="Period comparisons">
+ <div class="px-heading"><h2>Changes and priorities</h2><span>{% if scope_label %}{{ scope_label }} · {{ start|date:"j M, H:i" }} – {{ end|date:"j M, H:i" }} UTC{% else %}{{ subtitle }}{% endif %}</span></div>
+ <div class="px-grid">
+  <article class="px-box">
+   <h3>Newly added to CISA KEV</h3>
+   <p>{{ stats.first|date:"j M Y" }} – {{ stats.last|date:"j M Y" }} · UTC calendar dates · All publication years</p>
+   <a class="px-highlight" href="{{ stats.added_url }}">{{ stats.added }} addition{{ stats.added|pluralize }} <span>View records →</span></a>
+   {% if stats.added %}<div class="px-add">
+   {% for bar in stats.bars %}<a href="{{ bar.url }}" title="{{ bar.label }} · {{ bar.n }} additions" aria-label="{{ bar.label }}, {{ bar.n }} KEV additions"><i style="height:{{ bar.height }}%"></i>{% if bar.n %}<b>{{ bar.n }}</b>{% endif %}</a>{% endfor %}
+   </div><div class="px-axis"><span>{{ stats.first|date:"j M" }}</span><span>{{ stats.last|date:"j M" }}</span></div>
+   {% else %}<p class="px-empty">No additions in this selection. A catalog entry can predate its KEV listing by years.</p>{% endif %}
+   <details><summary>Counts by date</summary>{% for bar in stats.bars %}<a class="px-row" href="{{ bar.url }}">{{ bar.label }}<b>{{ bar.n }}</b></a>{% endfor %}</details>
+  </article>
+  <article class="px-box">
+   <h3>{% if stats.baseline %}Trending products{% else %}Most listed products{% endif %}</h3>
+   {% if stats.baseline %}<p>{{ stats.count }} CVEs · <b>{{ stats.delta }}</b> vs {{ stats.previous }} in the previous period<br>{{ stats.baseline }}</p>
+   <div class="px-rank px-label"><span>Product</span><span>Prior</span><span>Now</span><span>Change</span></div>
+   {% else %}<p>All publication years · {{ stats.count }} CVEs</p>{% endif %}
+   {% for item in stats.trends %}<a class="px-rank" href="{{ item.url }}"><span>{{ item.name }}</span>{% if stats.baseline %}<span>{{ item.before }}</span>{% endif %}<b>{{ item.count }}</b>{% if stats.baseline %}<span>{{ item.change }}</span>{% endif %}</a>
+   {% empty %}<p class="px-empty">No product identifiers in this selection.</p>{% endfor %}
+  </article>
+  <article class="px-box">
+   <h3>Severity by vendor</h3><p>Top vendors · Each CVE counts once per vendor</p>
+   {% if stats.heatmap %}<div class="px-scroll" tabindex="0" role="region" aria-label="Vendor severity table"><table class="px-heat">
+    <thead><tr><th>Vendor</th>{% for k in stats.levels %}<th>{{ k }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for name, cells in stats.heatmap %}<tr><th scope="row">{{ name }}</th>
+    {% for c in cells %}<td>{% if c.n %}<a style="--w:{{ c.weight }}%" aria-label="{{ name }} · {{ c.level }} · {{ c.n }} CVEs" href="{{ c.url }}">{{ c.n }}</a>{% else %}0{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+   </table></div>{% else %}<p class="px-empty">No vendor matches.</p>{% endif %}
+  </article>
+  <article class="px-box">
+   <h3>CVSS severity vs EPSS probability</h3><p>{{ stats.coverage }} of {{ stats.count }} CVEs have both scores · Larger dots mean more CVEs · Expanded scale below 10%</p>
+   {% if stats.points %}<div class="px-plot">
+    <span>100%</span><span>2%</span><span>0%</span><span style="top:30%">10%</span><span style="top:80%">0.1%</span>
+    {% for pt in stats.points %}<a style="left:{{ pt.x }}%;top:{{ pt.y }}%;--size:{{ pt.size }}px" href="{{ pt.url }}" title="{{ pt.label }}" aria-label="{{ pt.label }}"></a>{% endfor %}
+   </div><div class="px-axis px-x"><span>0</span><span>5 · CVSS</span><span>10</span></div>
+   <details><summary>Data by score range</summary><p>Each range includes its lower bound. The last ranges include 10 and 100%.</p>
+    {% for pt in stats.points %}<a class="px-row" href="{{ pt.url }}">{{ pt.label }}</a>{% endfor %}</details>
+   {% else %}<p class="px-empty">No records with both scores.</p>{% endif %}
+  </article>
+ </div>
+</section>

@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block title %}Asset review · {{ block.super }}{% endblock %}
+{% block navbar_title %}Asset review{% endblock %}
+{% block content %}
+<section class="content ops">
+ {% if error %}<p role="alert" class="op-error">{{ error }}</p>{% endif %}
+<div class="op-line"><a href="{% url 'attention' %}">← Needs attention</a><a href="{% url 'cve' f.cve.cve_id %}">{{ f.cve.cve_id }} · Source record →</a></div>
+ <div class="op-box">
+ <div class="op-line"><h2>{{ f.asset.code }} · {{ f.asset.data.vendor }} / {{ f.asset.data.product }} {{ f.asset.data.version }}</h2><span class="op-tag op-p{{ f.priority }}">{{ grade }}</span></div>
+ <p>{{ f.reasons|join:" · " }}</p><h3>{{ f.cve.title|default:f.cve.cve_id }}</h3>
+ <p>{{ f.asset.data.environment }} · Service owner {{ f.asset.data.owner }} · Access project <a href="{{ f.asset.project.get_absolute_url }}">{{ f.asset.project }}</a></p>
+ {% if related %}<p>Also subscribed {% for p in related %} · <a href="{{ p.get_absolute_url }}">{{ p }}</a>{% endfor %}</p>{% endif %}
+ </div>
+ <div class="op-grid">
+ <article class="op-box"><h3>Version assessment · {{ confidence }}</h3>
+ <p>Matched by catalog vendor and product. Validate platform, build and vendor advisories before taking action.</p>
+ {% for line in f.evidence.lines %}<p>{{ line }}</p>{% endfor %}
+ {% if f.reviewed %}<p>Reviewed by {{ f.reviewer }} · {{ f.reviewed }}</p>{% endif %}
+ <details><summary>Imported evidence</summary>{% for k,v in f.asset.data.items %}{% if v %}<div>{{ k }} · {{ v }}</div>{% endif %}{% endfor %}</details>
+ <h3>Project context</h3>
+ {% if tracker %}<p>{{ tracker.assignee|default:"Unassigned" }} · {{ tracker.get_status_display|default:"No project status" }}</p>{% endif %}
+ {% for c in comments %}<p><b>{{ c.author }}</b> · {{ c.created_at|date:"j M Y" }}<br>{{ c.body }}</p>{% empty %}<p>No project comments.</p>{% endfor %}
+ </article>
+ <article class="op-box"><h3>{{ state }} · {{ f.owner|default:"Unassigned" }}</h3>
+ <p>Due {{ f.due }}{% if f.review_on %} · Exception review {{ f.review_on }}{% endif %}</p>
+ {% if editable %}<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="revision" value="{{ f.updated_at.isoformat }}">
+ <label>Accountable analyst<select required name="owner"><option value="">Choose an analyst</option>{% for user in owners %}<option value="{{ user.pk }}"{% if f.owner_id == user.pk %} selected{% endif %}>{{ user.username }}</option>{% endfor %}</select></label>
+ {% if not closed %}
+ <label>Assessment<select name="decision"><option value="">Use catalog evidence</option>{% for k,label in results.items %}<option value="{{ k }}"{% if f.decision == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+ <label>Status<select name="status">{% for k,label in statuses %}<option value="{{ k }}"{% if f.status == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+ <div class="op-fields"><label>Due date<input name="due" type="date" value="{{ f.due|date:'Y-m-d' }}" required></label>
+ <label>Review date for accepted risk<input name="review" type="date"></label></div>{% endif %}
+ <label>{% if closed %}Reason to reopen{% else %}Evidence, fix or next step{% endif %}<textarea name="note" rows="3" maxlength="3000" required></textarea></label>
+ <label><input type="checkbox" name="comment" value="yes"> Add note to {{ f.asset.project }} comments</label>
+ <label><input type="checkbox" name="sync" value="yes"> Also update this project's CVE assignee and status</label>
+ {% if closed %}<button name="action" value="reopen">Reopen for review</button>{% else %}<button name="action" value="update">Save review</button>{% endif %}
+ </form>{% else %}<p>Read-only access. A project contributor can update this review.</p>{% endif %}
+ </article>
+ </div>
+ <article class="op-box"><h3>Decision history</h3>
+ {% for event in items %}<div class="op-item"><div><b>{{ event.action }} · {{ event.actor }}</b><p>{{ event.detail }}</p><small>{{ event.snapshot.version }} · {{ event.snapshot.decision|default:event.snapshot.result }} · Due {{ event.snapshot.due }}{% if event.snapshot.review_on %} · Review {{ event.snapshot.review_on }}{% endif %}</small></div><small>{{ event.created_at|date:"j M Y H:i" }} UTC</small></div>{% endfor %}
+ {% include 'operations/pager.html' %}<p>First matched {{ f.created_at }} UTC</p></article>
+</section>
+{% endblock %}
