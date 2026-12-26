@@ -34,6 +34,34 @@
       }
     }
   }
+  // Statistics canvases are populated in a jQuery ready handler, sometimes
+  // after pageshow. Wait for those datasets before applying the palette.
+  function setupStatistics() {
+    render(preferred());
+    if (!window.Chart?.instances || !window.ResizeObserver) return;
+    const parents = new Map();
+    const observer = new ResizeObserver(entries => {
+      for (const {target, contentRect} of entries) {
+        const chart = parents.get(target);
+        const width = Math.floor(contentRect.width);
+        if (!width || !chart?.canvas?.isConnected) continue;
+        // The parent has automatic height. Deriving both dimensions from
+        // width lets charts expand as well as shrink when columns reflow.
+        const height = chart.config.type === 'doughnut' ? width : Math.floor(width / 2);
+        if (width !== chart.width || height !== chart.height) chart.resize(width, height);
+      }
+    });
+    for (const chart of Object.values(window.Chart.instances)) {
+      if (!chart.canvas?.closest('.nw-statistics .nw-main')) continue;
+      // A single observer owns resizing. Competing automatic resizes can
+      // constrain a growing chart to the last rendered canvas height.
+      chart.options.responsive = false;
+      chart.update('none');
+      const parent = chart.canvas.parentElement;
+      parents.set(parent, chart);
+      observer.observe(parent);
+    }
+  }
   function render(theme) {
     const dark = theme === 'dark';
     page.dataset.theme = theme;
@@ -66,6 +94,9 @@
   os.addEventListener('change',()=>render(preferred()));
   window.addEventListener('pageshow',()=>render(preferred()));
   document.addEventListener('DOMContentLoaded',()=>{
+    if (document.body.classList.contains('nw-statistics') && window.jQuery) {
+      window.jQuery(setupStatistics);
+    }
     for (const button of document.querySelectorAll('.ts-theme')) {
       button.addEventListener('click',()=>{
         const value = page.dataset.theme==='dark'?'light':'dark';
