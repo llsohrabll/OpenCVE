@@ -12,7 +12,7 @@
   </article>
   <article class="op-box"><h2>Message previews</h2>
    <p>The delivery worker adds the recipient’s unsubscribe link to email. No message is sent from here.</p>
-   {% for name,body in previews %}<details{% if forloop.first %} open{% endif %}><summary>{{ name }}</summary><pre dir="rtl" lang="fa">{{ body }}</pre></details>{% endfor %}
+   {% include "operations/notice_previews.html" with provider="smtp" %}
   </article>
  {% elif run %}<article class="op-box"><h2>Evidence changed</h2><p>We hid the previous draft. Inspect the current public record before using it.</p><a href="?tab=prompt">Inspect current evidence →</a></article>
  {% else %}<article class="op-box"><h2>{% if query %}No draft for {{ query }}{% else %}Your Persian intelligence library{% endif %}</h2>

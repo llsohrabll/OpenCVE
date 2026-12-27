@@ -9,14 +9,7 @@
  <details open><summary>Public source record</summary>{% for item in source.evidence %}<p><b>{{ item.id }}</b> · {{ item.excerpt }}</p>{% endfor %}<small>{{ source.affected|join:", " }} · {{ source.updated_at }}</small>
  <a href="https://www.cve.org/CVERecord?id={{ source.cve_id }}" target="_blank" rel="noopener noreferrer">Check the official record →</a></details>
  <details{% if draft.analysis_fa %} open{% endif %}><summary>Internal Persian analysis and official sources</summary>{% include 'operations/ai_analysis.html' %}</details>
- <div class="ai-letter" dir="rtl" lang="fa">
- {% if detail.route.recipient.channel.provider == 'smtp' %}
- <h3>{{ draft.subject_fa }}</h3><p>{{ draft.summary_fa }}</p><b>شرایط اثرگذاری</b><p>{{ draft.affected_fa }}</p>
- <b>پیامد</b><p>{{ draft.impact_fa }}</p><b>اقدام پیشنهادی</b>{% for line in draft.actions_fa %}<p>{{ line }}</p>{% endfor %}
- {% for line in draft.uncertainties_fa %}<p>{{ line }}</p>{% endfor %}
- {% else %}<p>{{ draft.chat_fa }}</p>{% endif %}</div>
- <small>{{ source.cve_id }} · CVSS {{ source.cvss.score|default:"—" }} · KEV {{ source.kev.dateAdded|default:"—" }} · The worker adds verified facts and reference links.</small>
- {% for name,body in previews %}<details><summary>{{ name }} preview</summary><pre dir="rtl" lang="fa">{{ body }}</pre></details>{% endfor %}
+ {% include "operations/notice_previews.html" with provider=detail.route.recipient.channel.provider %}
  <form method="post">{% include 'operations/notice_fields.html' %}
  <label>Decision note · required to reject<input name="reason" maxlength="240"></label>
  <div class="op-line"><button name="action" value="approve">Approve and queue</button><button name="action" value="reject">Reject</button></div></form>

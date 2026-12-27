@@ -261,8 +261,8 @@ def add_status(ctx, ep, runs, request):
                 ctx.update(analysis.context(record, checked_draft))
         except (jobs.Canceled, contract.InvalidOutput):
             pass
-    elif run and run.kind == Kind.SAMPLE:
-        ctx["source"] = contract.SAMPLE
+    elif run and run.kind == Kind.SAMPLE and run.draft:
+        ctx.update(analysis.context(contract.SAMPLE, run.draft))
     ctx["can_test"] = (ctx.get("permitted") and not ctx["active"] and not ctx["cooling"]
                        and bool(ep.credential or ep.pending))
     if ctx["tab"] == "prompt":

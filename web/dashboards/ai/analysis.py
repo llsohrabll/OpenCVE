@@ -1,5 +1,6 @@
 """Public CNA evidence and server-owned labels for Persian briefings."""
 import re
+from typing import NamedTuple
 
 from . import contract
 
@@ -74,12 +75,39 @@ def enrich(cve):
     return record
 
 
+class Severity(NamedTuple):
+    label: str
+    marker: str
+    background: str
+    foreground: str
+    tint: str
+    ink: str
+
+
+CRITICAL = Severity("بحرانی", "\U0001f534", "#b91c32", "#ffffff", "#fff1f2", "#94152a")
+HIGH = Severity("زیاد", "\U0001f7e1", "#facc15", "#362900", "#fffbdf", "#705200")
+MEDIUM = Severity("متوسط", "\U0001f535", "#1856b5", "#ffffff", "#eff6ff", "#19488a")
+LOW = Severity("کم", "\U0001f7e2", "#14734b", "#ffffff", "#ebfaf2", "#105c3d")
+UNSCORED = Severity("نامشخص", "\u26aa", "#475569", "#ffffff", "#f1f5f9", "#334155")
+
+
+def severity_theme(record):
+    """Use only the catalog score. KEV is a separate urgency signal."""
+    if record.get("record_status") == "withdrawn":
+        return UNSCORED._replace(label="اصلاحیه")
+    try:
+        score = float((record.get("cvss") or {}).get("score"))
+    except (ValueError, TypeError):
+        return UNSCORED
+    if not 0 <= score <= 10:
+        return UNSCORED
+    if score == 0:
+        return UNSCORED._replace(label="بدون شدت")
+    return CRITICAL if score >= 9 else HIGH if score >= 7 else MEDIUM if score >= 4 else LOW
+
+
 def severity(record):
-    score = (record.get("cvss") or {}).get("score")
-    if score is None:
-        return "نامشخص"
-    n = float(score)
-    return "بحرانی" if n >= 9 else "زیاد" if n >= 7 else "متوسط" if n >= 4 else "کم" if n else "بدون شدت"
+    return severity_theme(record).label
 
 
 def references(record):
@@ -106,10 +134,10 @@ def gaps(record):
 
 
 def context(record, draft):
-    from dashboards.notify.render import previews
+    from dashboards.notify.render import mail_card, previews
 
     return dict(brief=draft, source=record, severity=severity(record), links=references(record),
-                cautions=gaps(record), previews=previews(record, draft))
+                cautions=gaps(record), previews=previews(record, draft), card=mail_card(record, draft))
 
 
 def explicit_claims(fields, record):

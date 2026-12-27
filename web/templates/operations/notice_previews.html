@@ -1,0 +1,12 @@
+{% for name,body in previews %}
+ <details{% if forloop.first and provider == "smtp" or forloop.counter == 2 and provider == "telegram" or forloop.last and provider == "bale" %} open{% endif %}>
+  <summary>{{ name }} preview</summary>
+  {% if forloop.first %}
+   <p dir="rtl" lang="fa"><strong>{{ card.subject }}</strong></p>
+   {% include "operations/notice_email.html" %}
+   <details><summary>Plain text</summary><pre dir="rtl" lang="fa">{{ body }}</pre></details>
+  {% else %}
+   <pre dir="rtl" lang="fa" style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:Tahoma,Arial,'Segoe UI Emoji',sans-serif">{{ body }}</pre>
+  {% endif %}
+ </details>
+{% endfor %}

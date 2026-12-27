@@ -3,17 +3,9 @@
  <div class="op-line"><h2>{% if run.kind == 'sample' %}Synthetic test{% else %}Private draft{% endif %} · {{ source.cve_id }}</h2>
  <small>Prompt v{{ run.prompt_version }} · Verify the claims before use</small></div>
  <div class="ai-layout">
-  <div class="ai-letter" dir="rtl" lang="fa">
-   <small>پیش‌نویس ایمیل · نیازمند بازبینی انسانی</small>
-   <h3>{{ run.draft.subject_fa }}</h3>
-   <p><bdi>{{ source.cve_id }}</bdi> · <bdi>CVSS {{ source.cvss.version }} {{ source.cvss.score|default:"—" }}</bdi> · <bdi>EPSS {% if source.epss %}{{ source.epss.percent }}% {{ source.epss.date|default:"" }}{% else %}—{% endif %}</bdi> · <bdi>KEV {{ source.kev.dateAdded|default:"—" }}</bdi></p>
-   <p>{{ run.draft.summary_fa }}</p>
-   {% if run.draft.analysis_fa %}<b>تحلیل فنی برای استفادهٔ داخلی</b><p>{{ run.draft.analysis_fa }}</p>{% endif %}
-   <b>محصول و نسخه‌های متأثر</b><p>{{ run.draft.affected_fa }}</p>
-   <b>پیامد احتمالی</b><p>{{ run.draft.impact_fa }}</p>
-   <b>اقدامات پیشنهادی</b><ol>{% for step in run.draft.actions_fa %}<li>{{ step }}</li>{% endfor %}</ol>
-   {% if run.draft.uncertainties_fa %}<b>موارد نامشخص</b>{% for gap in run.draft.uncertainties_fa %}<p>{{ gap }}</p>{% endfor %}{% endif %}
-   <small>تیم پایش امنیت</small>
+  <div>
+   {% include "operations/notice_previews.html" with provider="smtp" %}
+   {% if run.draft.analysis_fa %}<div class="ai-letter" dir="rtl" lang="fa"><b>تحلیل فنی برای استفادهٔ داخلی</b><p>{{ run.draft.analysis_fa }}</p></div>{% endif %}
   </div>
   <div>
    {% if run.kind == 'preview' %}<a href="?tab=intelligence&amp;run={{ run.pk }}">Detailed analysis and message previews →</a>{% endif %}
@@ -22,7 +14,6 @@
    {% for item in source.evidence %}<p><b>{{ item.id }} · {{ item.publisher }} · {{ item.date }}</b><br>{{ item.excerpt }}</p>{% endfor %}
    {% if run.draft.review_required %}<p class="op-error">The draft flags uncertainty or limited evidence.</p>{% endif %}
    <details><summary>References by section</summary>{% for ref in run.draft.evidence_ids %}<p>{{ ref.field }} · {{ ref.ids|join:", " }}</p>{% endfor %}</details>
-   <h3>Short version</h3><p dir="rtl" lang="fa">{{ run.draft.chat_fa }}</p>
   </div>
  </div>
 </article>

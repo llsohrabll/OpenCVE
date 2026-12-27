@@ -2,6 +2,12 @@
 
 Open **Settings → Notifications** in the sidebar. An administrator can also use `/admin/notifications/`. Each organization has its own connections, recipients, project rules, reviews and delivery history. Existing OpenCVE project actions, Airflow SMTP and system incident alerts remain independent. Check for overlapping audiences before enabling a second delivery method.
 
+## Severity colors
+
+AI drafts and factual notifications use the catalog CVSS score for each CVE, including individual entries in a digest. Critical (9.0–10.0) is red, High (7.0–8.9) yellow, Medium (4.0–6.9) blue and Low (0.1–3.9) green. Zero scores, missing scores and withdrawn records have distinct neutral labels. CISA KEV is flagged separately.
+
+HTML email uses a colored header. The subject, plain text, Telegram and Bale include a colored symbol and a Persian label so the meaning is still clear on monochrome displays. Preview them in AI Manager or Notifications → Review. Colors have no effect on subscriptions, approval or delivery rules.
+
 ## What to ask the mail team
 
 You can forward this request to IT.
