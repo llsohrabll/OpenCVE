@@ -18,7 +18,7 @@ Open **Administration → AI Manager** at `/admin/ai-manager/`. Use an active st
 
 Use lowercase names and canonical IPs. Approve every DNS answer individually. An IP-only connection needs a certificate valid for that IP. For an internal CA, place its public PEM bundle at `docker/ai-trust/ca.crt` with read access for the container user. Keep private keys outside this directory. Use an approved HTTPS gateway if the model only speaks HTTP. Restrict outbound access at the network layer as well.
 
-4. On an existing installation, rebuild and start the updated services. The installer applies `dashboards.0005_ai_manager` and collects static assets. Keep the same Compose project name and database volumes.
+4. On an existing installation, rebuild and start the updated services. The installer applies `dashboards.0005_ai_manager` and `dashboards.0006_ai_routing` and collects static assets. Keep the same Compose project name and database volumes.
 
 ```sh
 python3 deploy.py validate
@@ -30,12 +30,18 @@ docker compose ps ai-worker webserver
 
 For later allowlist or CA changes, recreate `webserver` and `ai-worker` with the updated configuration. The worker must be able to resolve and reach the destination from its own Docker network. A company-only private IP requires a network route from the deployment.
 
+## Edit the system prompt
+
+Open **Prompt & preview** to read or edit the Persian system message, even before setting up a connection. New organizations start with the [Persian email prompt](web/dashboards/ai/prompt_fa.txt). Upgrades keep your organization's existing versions. To adopt a newer default, paste it into the editor and save it as a new version. Add a reason and select **Save new version**. The next sample sends that exact text as the system message and a separate JSON record as the user message. Keep the required JSON keys and supply one evidence reference for each action. Editing pauses previews until a sample passes and an administrator enables them again. To audit a draft later, open its saved system message in **Activity**.
+
 ## Verify the connection
 
 Under **Connection**, enter the name, domain or IP, port, base path, model ID and token. The default profile uses the [model list](https://developers.openai.com/api/reference/resources/models/methods/list) and [chat completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create). Use `/v1` for standard deployments. The form displays the final chat URL. The worker always uses HTTPS and a Bearer header.
 
+For a router, enter its advertised name in **Model or combo ID**. Leave **Expected response model ID** blank if the names match. If the gateway returns an underlying model instead, confirm the exact ID with the operator and enter it here. A different ID will fail verification. **Provider default** omits the reasoning parameter. Select an explicit effort only when supported by the gateway. Set a timeout of 5 to 180 seconds per request. A gateway may enforce its own shorter deadline.
+
 - **Check connectivity** tests the approved address, TCP, certificate trust and the authenticated model list. A listing alone cannot make the connection ready. If the gateway omits the model-list operation, use **Run sample** directly.
-- **Run sample** sends the active system prompt and a fictional advisory. It requires the exact model ID in the response and validates a Persian JSON draft. Invalid structured output may trigger one additional billable attempt. No raw gateway errors are displayed. One check or sample may run per minute. Three failed checks pause new calls for five minutes before one recovery check.
+- **Run sample** sends the active system prompt and a fictional advisory. It requires the configured response ID and validates a Persian JSON draft. Invalid structured output may trigger one additional billable attempt. No raw gateway errors are displayed. One check or sample may run per minute. Three failed checks pause new calls for five minutes before one recovery check.
 - **Enable for this organization** appears after a successful sample. Enabling permits individual confirmed previews. Pausing stops new previews. Editing a connection or prompt requires another successful sample.
 - **Replace token** stages the replacement. A successful sample promotes it. Discarding a failed replacement retains the previous local credential. **Revoke local access** removes both credentials here. Revoke obsolete tokens with the provider too. Changing the host, port, IP or path requires a new token binding.
 

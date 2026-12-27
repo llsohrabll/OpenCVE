@@ -13,11 +13,12 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
+        heartbeat = None if options["once"] else Path("/tmp/ai-worker").touch
         while True:
             close_old_connections()
-            if not options["once"]:
-                Path("/tmp/ai-worker").touch()
-            worked = process()
+            if heartbeat:
+                heartbeat()
+            worked = process(heartbeat=heartbeat)
             if options["once"]:
                 return
             if not worked:

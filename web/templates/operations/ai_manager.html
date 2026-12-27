@@ -6,7 +6,7 @@
  {% for message in messages %}<div class="ai-running" role="status">{{ message }}</div>{% endfor %}
  {% if error %}<p class="op-error" role="alert">{{ error }}</p>{% endif %}
  <header class="op-line"><span>{{ org.name }} · Private workspace · Delivery off</span>
- <b class="ai-status">{% if cooling %}Cooling down{% elif ready and ep.enabled %}Private previews enabled{% elif ready %}Ready · Previews off{% elif ep %}Verification required{% else %}Not configured{% endif %}</b></header>
+ <b class="ai-status">{% if cooling %}Cooling down{% elif ready and ep.enabled %}Private previews enabled{% elif ready %}Ready · Previews off{% elif ep.model %}Verification required{% else %}Not configured{% endif %}</b></header>
  <nav class="ai-tabs" aria-label="AI settings">
   {% for key,value in tabs.items %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ value }}</a>{% endfor %}
  </nav>
@@ -23,8 +23,10 @@
    <div class="ai-pair"><label>Domain {{ form.domain }}</label><label>IP address {{ form.ip }}</label></div>
    <small>Enter either or both. With both, the domain certificate and approved IP must match.</small>
    <div class="ai-pair"><label>HTTPS port {{ form.port }}</label><label>API base path {{ form.path }}</label></div>
-   <label>Model ID {{ form.model }}</label>
-   {% if ep %}<code>{{ ep.url }}</code>{% endif %}
+   <div class="ai-pair"><label>Model or combo ID {{ form.model }}</label><label>Reasoning effort {{ form.reasoning_effort }}</label></div>
+   <label>Expected response model ID (optional) {{ form.response_model }}</label>
+   <small>Leave blank for the same ID. If a router reports its underlying model, enter that exact ID. Only the expected response is accepted.</small>
+   {% if ep.model %}<code>{{ ep.url }}</code>{% endif %}
    <div class="ai-pair"><label>Timeout in seconds {{ form.seconds }}</label><label>Unique CVEs per UTC day {{ form.daily_limit }}</label></div>
    <h3>Bearer credential</h3>
    <p>{% if ep.pending %}Replacement waiting for a successful sample.{% elif ep.credential %}Stored · Last verified rotation {{ ep.rotated_at|date:"j M Y, H:i T" }}{% else %}No credential stored.{% endif %}</p>
@@ -44,7 +46,7 @@
  <div class="ai-stack">
   <article class="op-box">
    <div class="op-line"><h2>Connection test</h2><small>ai-worker</small></div>
-   {% if not ep %}<p>Save your destination first. The worker checks only addresses approved by the operator.</p>
+   {% if not ep.model %}<p>Save your destination first. The worker checks only addresses approved by the operator.</p>
    {% elif policy_error %}<p class="op-error">{{ policy_error }} Check the Docker configuration before adding a token.</p>
    {% elif cooling %}<p>Paused after repeated failures. One recovery check is due {{ ep.recover_at|date:"H:i:s T" }}.</p>
    {% elif not ep.pending and not ep.credential %}<p>Destination permitted. Add a token to test it.</p>
@@ -101,6 +103,10 @@
    </div>{% endfor %}
   {% else %}<p>Save a connection to start the activity log.</p>{% endif %}
  </article>
+ {% endif %}
+ {% if used_prompt and tab == "activity" %}
+ <details class="op-box"><summary>System prompt used for this run · v{{ used_prompt.version }}</summary>
+ <pre dir="rtl" lang="fa">{{ used_prompt.text }}</pre></details>
  {% endif %}
  {% if run and tab != "projects" %}{% include 'operations/ai_draft.html' %}{% endif %}
 </section>

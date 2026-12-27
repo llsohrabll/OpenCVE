@@ -259,6 +259,56 @@ class ManagerTests(TestCase):
                 transport.request(ep, None, lambda *x: None, lambda: None)
             secret.assert_not_called()
 
+    def test_prompt_before_config_and_exact_snapshot(self):
+        response = self.client.get(self.url, {"tab": "prompt"})
+        self.assertContains(response, "Save new version")
+        self.assertNotContains(response, "readonly")
+        custom = contract.DEFAULT_PROMPT + "\nنسخه ویژه برای آزمون"
+        self.assertEqual(self.post("prompt", "prompt", text=custom, reason="Pilot").status_code, 302)
+        ep = AIEndpoint.objects.get()
+        self.assertFalse(ep.credential or ep.pending or ep.enabled)
+        self.assertEqual(ep.prompt_version, 2)
+        self.assertEqual(ep.prompts.get(version=1).text, contract.DEFAULT_PROMPT)
+        self.save()
+        self.post("sample")
+        with patch.object(transport, "request", return_value=chat()) as http:
+            jobs.process()
+            sent = http.call_args.args[1]["messages"]
+            self.assertEqual(sent[0], {"role": "system", "content": custom})
+            self.assertEqual(json.loads(sent[1]["content"]), contract.SAMPLE)
+        run = ep.runs.get(kind="sample")
+        self.post("prompt", "prompt", text=contract.DEFAULT_PROMPT, reason="Another revision")
+        activity = self.client.get(self.url, {"tab": "activity", "run": run.pk})
+        self.assertContains(activity, "System prompt used for this run")
+        self.assertEqual(activity.context["used_prompt"].text, custom)
+
+    def test_combo_requires_pinned_reply_id(self):
+        self.settings_data.update(seconds=165, reasoning_effort="none", response_model="upstream/service-v2")
+        ep = self.save()
+        self.assertEqual(ep.seconds, 165)
+        with patch.object(transport, "request", return_value=chat()) as http:
+            with self.assertRaisesRegex(transport.Failure, "configured ID"):
+                transport.execute(ep, contract.DEFAULT_PROMPT, contract.SAMPLE, lambda *_: None, lambda: None)
+            body = http.call_args.args[1]
+            self.assertEqual(body["model"], MODEL)
+            self.assertEqual(body["reasoning_effort"], "none")
+            self.assertNotIn("max_tokens", body)
+        self.post("sample")
+        reply = {**chat(), "model": "upstream/service-v2"}
+        with patch.object(transport, "request", return_value=reply):
+            jobs.process()
+        ep.refresh_from_db()
+        self.assertTrue(jobs.ready(ep))
+        ep.response_model = "different"
+        self.assertFalse(jobs.ready(ep))
+
+    def test_bad_routing_settings_and_gateway_status(self):
+        for opt in ({"response_model": "unsupported *"}, {"reasoning_effort": "other"}, {"seconds": 181}):
+            self.post("save", **{**self.settings_data, **opt})
+            self.assertFalse(AIEndpoint.objects.exists())
+        with self.assertRaisesRegex(transport.Failure, "timed out"):
+            transport.status(524, True)
+
     def test_https_sample_with_ephemeral_internal_ca(self):
         # The only connection in this test is a temporary local TLS fixture.
         import tempfile

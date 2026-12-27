@@ -175,7 +175,7 @@ def finish(run, state, note, ms, result):
     current.save()
 
 
-def process():
+def process(heartbeat=None):
     run = claim()
     if not run:
         return False
@@ -184,6 +184,8 @@ def process():
     result = {}
 
     def progress(index, label):
+        if heartbeat:
+            heartbeat()
         steps[:] = (steps + [""] * index)[:index] + [label]
         AIRun.objects.filter(pk=run.pk, state=State.RUNNING).update(steps=steps, updated_at=now())
 

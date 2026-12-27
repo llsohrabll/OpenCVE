@@ -12,6 +12,11 @@ class AIEndpoint(BaseModel):
     port = models.PositiveIntegerField(default=443)
     path = models.CharField(max_length=160, default="/v1")
     model = models.CharField(max_length=150)
+    response_model = models.CharField(max_length=150, blank=True, default="")
+    reasoning_effort = models.CharField(
+        max_length=6, blank=True, default="",
+        choices=[("", "Provider default"), ("none", "None"), ("low", "Low"), ("medium", "Medium"), ("high", "High")],
+    )
     seconds = models.PositiveSmallIntegerField(default=30)
     daily_limit = models.PositiveSmallIntegerField(default=25)
     credential = models.TextField(blank=True)

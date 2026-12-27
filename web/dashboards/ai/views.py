@@ -29,12 +29,13 @@ class EndpointForm(forms.ModelForm):
 
     class Meta:
         model = AIEndpoint
-        fields = ["name", "domain", "ip", "port", "path", "model", "seconds", "daily_limit"]
+        fields = ["name", "domain", "ip", "port", "path", "model", "response_model", "reasoning_effort", "seconds", "daily_limit"]
         widgets = {
             "ip": forms.TextInput(attrs={"placeholder": "IPv4 or IPv6"}),
             "domain": forms.TextInput(attrs={"placeholder": "model.example.org"}),
             "model": forms.TextInput(attrs={"placeholder": "Exact model ID"}),
-            "seconds": forms.NumberInput(attrs={"min": 5, "max": 90}),
+            "response_model": forms.TextInput(attrs={"placeholder": "Same as request"}),
+            "seconds": forms.NumberInput(attrs={"min": 5, "max": 180}),
             "daily_limit": forms.NumberInput(attrs={"min": 1, "max": 500}),
         }
 
@@ -59,11 +60,12 @@ class EndpointForm(forms.ModelForm):
                 transport.safe_ip(data["ip"])
             except transport.Failure as exc:
                 self.add_error("ip", str(exc))
-        for field, low, high in (("seconds", 5, 90), ("daily_limit", 1, 500), ("port", 1, 65535)):
+        for field, low, high in (("seconds", 5, 180), ("daily_limit", 1, 500), ("port", 1, 65535)):
             if field in data and not low <= data[field] <= high:
                 self.add_error(field, f"Choose a value from {low} to {high}.")
-        if not transport.MODEL.fullmatch(data.get("model", "")):
-            self.add_error("model", "Use an exact model ID without spaces.")
+        for field in ("model", "response_model"):
+            if (field == "model" or data.get(field)) and not transport.MODEL.fullmatch(data.get(field, "")):
+                self.add_error(field, "Use an exact model ID without spaces.")
         return data
 
 
@@ -74,6 +76,11 @@ def go(tab, **params):
 def proof(request, ep, project, data):
     return [str(request.user.pk), str(ep.organization_id), str(project.pk), project.selection_policy.revision,
             data["cve_id"], contract.digest(data), transport.signature(ep)]
+
+
+def seed_prompt(ep, author):
+    ep.prompts.create(version=1, author=author, reason="Initial Persian email contract",
+                      text=contract.DEFAULT_PROMPT)
 
 
 def save_connection(request, ep, org):
@@ -95,8 +102,7 @@ def save_connection(request, ep, org):
     ep.revision += int(not new)
     ep.save()
     if new:
-        ep.prompts.create(version=1, author=request.user, reason="Initial Persian email contract",
-                          text=contract.DEFAULT_PROMPT)
+        seed_prompt(ep, request.user)
     jobs.event(ep, request.user, "Connection saved. Replacement staged." if token else "Connection saved.")
     messages.success(request, "Saved. Run the synthetic sample before enabling private previews.")
     return None
@@ -110,6 +116,10 @@ def mutate(request, ctx, ep, action):
             ctx["form"] = form
             return
         return go("connection")
+    if not ep and action == "prompt":
+        # A prompt may be edited before the operator grants network access.
+        ep = AIEndpoint.objects.create(organization=ctx["org"], name="", model="")
+        seed_prompt(ep, user)
     if not ep:
         raise jobs.Canceled("Save a connection first.")
     if action in ("revoke", "discard", "pause", "enable"):
@@ -135,7 +145,7 @@ def mutate(request, ctx, ep, action):
         return go("connection")
     if action in ("prompt", "rollback"):
         reason = data.get("reason", "").strip()
-        text = data.get("text", "").strip()
+        text = data.get("text", "").replace("\r\n", "\n").strip()
         if action == "rollback":
             try:
                 restore = uuid.UUID(data.get("restore", ""))
@@ -148,6 +158,7 @@ def mutate(request, ctx, ep, action):
         ep.prompts.create(version=ep.prompt_version, text=text, author=user, reason=reason)
         jobs.invalidate(ep)
         jobs.event(ep, user, "Prompt restored as a new version." if action == "rollback" else "Prompt updated.")
+        messages.success(request, f"Prompt v{ep.prompt_version} saved. Run a sample to verify it.")
         return go("prompt")
     if action in ("check", "sample"):
         run = jobs.enqueue(ep, user, action)
@@ -200,6 +211,8 @@ def add_status(ctx, ep, runs, request):
                queued=recent.filter(state__in=jobs.ACTIVE).count(),
                reviews=recent.filter(kind=Kind.PREVIEW, state=State.OK).count(),
                last_failure=recent.filter(state__in=(State.HELD, State.FAILED)).first())
+    if run:
+        ctx["used_prompt"] = ep.prompts.filter(version=run.prompt_version).first()
     ctx["steps"] = [(label, run.steps[i] if run and i < len(run.steps) else "")
                     for i, label in enumerate(transport.STAGES)]
     if run and run.draft and run.kind == Kind.PREVIEW:
@@ -221,6 +234,7 @@ def add_status(ctx, ep, runs, request):
         for version in versions:
             version.verdict = tests.get(version.version, "Untested")
         ctx["versions"] = versions
+        ctx["default_prompt"] = next(v.text for v in versions if v.version == ep.prompt_version)
 
 
 @sensitive_post_parameters("token")
@@ -264,4 +278,7 @@ def manager(request, ctx):
         ctx["synced"] = sync_time()
     if ep:
         add_status(ctx, ep, permitted_runs(ep, projects), request)
+    if ctx.get("error") and request.POST.get("action") == "prompt":
+        ctx["default_prompt"] = request.POST.get("text", "")[:12000]
+        ctx["reason"] = request.POST.get("reason", "")[:240]
     return render(request, "operations/ai_manager.html", ctx)

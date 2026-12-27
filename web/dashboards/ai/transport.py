@@ -48,7 +48,8 @@ def destination(ep):
 
 
 def signature(ep):
-    return digest([destination(ep), ep.revision, ep.prompt_version, ep.model, ep.seconds,
+    routing = [ep.response_model, ep.reasoning_effort] if ep.response_model or ep.reasoning_effort else []
+    return digest([destination(ep), ep.revision, ep.prompt_version, ep.model, ep.seconds, *routing,
                    os.environ.get("AI_DESTINATIONS", ""), digest(ca().hex()),
                    digest(os.environ.get("AI_SECRET_KEY", ""))])
 
@@ -110,6 +111,8 @@ def status(code, sample):
         raise Failure("Redirect blocked. Check the exact API path.")
     if code == 404:
         raise Failure("Model or chat route not found." if sample else "Model listing route not found.")
+    if code in (504, 524):
+        raise Failure("Upstream timed out. Check model latency and reasoning settings.")
     if code >= 500:
         raise Failure("AI service unavailable.")
     if code != 200:
@@ -212,11 +215,13 @@ def execute(ep, prompt, record, progress, guard):
         {"role": "system", "content": prompt},
         {"role": "user", "content": dump(record)},
     ]}
+    if ep.reasoning_effort:
+        body["reasoning_effort"] = ep.reasoning_effort
     for attempt in range(2):
         data = request(ep, body, progress, guard)
         progress(3, "Chat API accepted request")
         try:
-            if data.get("model") != ep.model:
+            if data.get("model") != (ep.response_model or ep.model):
                 raise Failure("Response model does not match the configured ID.")
             message = data["choices"][0]["message"]
             if message.get("tool_calls") or message.get("function_call"):

@@ -1,11 +1,11 @@
 <div class="ai-layout">
  <article class="op-box">
-  <h2>Persian system prompt · v{{ ep.prompt_version|default:1 }}</h2>
-  <p>Keep project details and credentials out of the system prompt. The worker sends this text and one separate JSON record.</p>
+  <h2>System prompt · v{{ ep.prompt_version|default:1 }}</h2>
+  <p>This is the system message sent with each CVE. The worker supplies the public CVE record separately. Keep the JSON field names, citation rules and length limits intact.</p>
   <form method="post">{% include "operations/ai_fields.html" %}
-   <textarea name="text" lang="fa" dir="rtl" aria-label="Persian system prompt" rows="19" required minlength="100" maxlength="12000"{% if not ep %} readonly{% endif %}>{{ versions.0.text|default:default_prompt }}</textarea>
-   {% if ep %}<label>Why are you changing the prompt?<input name="reason" required maxlength="240"></label>
-   <button name="action" value="prompt">Save new version</button>{% endif %}
+   <textarea name="text" lang="fa" dir="rtl" aria-label="Persian system prompt" rows="19" required minlength="100" maxlength="12000">{{ default_prompt }}</textarea>
+   <label>Why are you changing the prompt?<input name="reason" value="{{ reason }}" required maxlength="240"></label>
+   <button name="action" value="prompt">Save new version</button>
   </form>
   {% if versions %}<h3>Version history</h3>
    {% for v in versions %}<details><summary>v{{ v.version }} · {{ v.verdict }} · {{ v.author.username|default:"Former administrator" }} · {{ v.created_at|date:"j M Y" }}</summary>
@@ -40,6 +40,7 @@
     <button name="action" value="inspect">Inspect locally</button>
    </form>
    {% if inspect_record %}<h3>Review outgoing data</h3><p>Prompt v{{ ep.prompt_version }} + this exact record → {{ ep.url }} · {{ ep.model }}</p>
+    <details><summary>View the saved system message</summary><pre dir="rtl" lang="fa">{{ default_prompt }}</pre></details>
     <pre>{{ outbound }}</pre>
     {% if ready and ep.enabled %}
     <form method="post">{% include "operations/ai_fields.html" %}
