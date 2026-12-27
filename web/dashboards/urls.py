@@ -61,8 +61,10 @@ urlpatterns += [
 ]
 
 from dashboards import selection_views, workspace
+from dashboards.ai import views as ai_views
 
 urlpatterns += [
+    path("admin/ai-manager/", ai_views.manager, name="ai_manager"),
     path("selection/", selection_views.selection, name="selection"),
     path("selection/<uuid:pk>/", selection_views.selection_rule, name="selection_rule"),
     path("attention/", workspace.attention, name="attention"),

@@ -120,6 +120,7 @@ class Dashboard(BaseModel):
         )
         return {"widgets": widgets}
 
+from dashboards.ai.models import AIEndpoint, AIPrompt, AIRun  # noqa: E402,F401
 from dashboards.operations import Asset, Event, Finding, ImportBatch, Policy, RuleSet  # noqa: E402,F401
 
 

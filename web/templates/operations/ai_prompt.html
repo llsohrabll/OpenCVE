@@ -1,0 +1,58 @@
+<div class="ai-layout">
+ <article class="op-box">
+  <h2>Persian system prompt · v{{ ep.prompt_version|default:1 }}</h2>
+  <p>Keep project details and credentials out of the system prompt. The worker sends this text and one separate JSON record.</p>
+  <form method="post">{% include "operations/ai_fields.html" %}
+   <textarea name="text" lang="fa" dir="rtl" aria-label="Persian system prompt" rows="19" required minlength="100" maxlength="12000"{% if not ep %} readonly{% endif %}>{{ versions.0.text|default:default_prompt }}</textarea>
+   {% if ep %}<label>Why are you changing the prompt?<input name="reason" required maxlength="240"></label>
+   <button name="action" value="prompt">Save new version</button>{% endif %}
+  </form>
+  {% if versions %}<h3>Version history</h3>
+   {% for v in versions %}<details><summary>v{{ v.version }} · {{ v.verdict }} · {{ v.author.username|default:"Former administrator" }} · {{ v.created_at|date:"j M Y" }}</summary>
+    <p>{{ v.reason }}</p><pre dir="rtl" lang="fa">{{ v.text }}</pre>
+    {% if not forloop.first %}<form method="post">{% include "operations/ai_fields.html" %}
+     <input type="hidden" name="restore" value="{{ v.pk }}">
+     <label>Reason for restoring v{{ v.version }}<input required maxlength="240" name="reason"></label>
+     <button name="action" value="rollback">Restore as new version</button>
+    </form>{% endif %}
+   </details>{% endfor %}
+  {% endif %}
+ </article>
+ <div class="ai-stack">
+  <article class="op-box">
+   <h3>Synthetic sample</h3>
+   <p>Fictional Example Gateway advisory. A sample tests the saved prompt, model and Persian output. Up to two chat calls may be billed.</p>
+   <details><summary>Inspect synthetic input</summary><pre>{{ sample }}</pre></details>
+   {% if can_test %}
+    <form method="post">{% include "operations/ai_fields.html" %}<button name="action" value="sample">Run sample</button></form>
+   {% else %}<a href="?tab=connection">Check connection settings →</a>{% endif %}
+  </article>
+  <article class="op-box">
+   <h3>Preview one public CVE</h3>
+   <p>Inspect a match from the last 30 days. This step stays local. A separate confirmation sends the public record to the saved endpoint.</p>
+   {% if ep %}
+   <form method="post">{% include "operations/ai_fields.html" %}
+    <label>Selected project<select name="project" required><option value="">Choose one</option>
+     {% for p in choices %}{% if not p.paused and p.mode == "all" or not p.paused and p.mode == "selected" %}
+     <option value="{{ p.pk }}"{% if chosen.pk == p.pk %} selected{% endif %}>{{ p.name }}</option>{% endif %}{% endfor %}
+    </select></label>
+    <label>CVE ID<input name="cve" required maxlength="20" placeholder="CVE-YYYY-NNNN" value="{{ inspect_record.cve_id }}"></label>
+    <button name="action" value="inspect">Inspect locally</button>
+   </form>
+   {% if inspect_record %}<h3>Review outgoing data</h3><p>Prompt v{{ ep.prompt_version }} + this exact record → {{ ep.url }} · {{ ep.model }}</p>
+    <pre>{{ outbound }}</pre>
+    {% if ready and ep.enabled %}
+    <form method="post">{% include "operations/ai_fields.html" %}
+     <input type="hidden" name="approval" value="{{ approval }}">
+     <input type="hidden" name="project" value="{{ chosen.pk }}">
+     <input type="hidden" name="cve" value="{{ inspect_record.cve_id }}">
+     <p>Up to two billable requests. No email will be sent.</p>
+     <button name="action" value="preview">Send {{ inspect_record.cve_id }} to model</button>
+    </form>
+    {% else %}<p>Pass a sample and enable private previews first.</p>{% endif %}
+   {% endif %}
+   <a href="?tab=projects">View project rules →</a>
+   {% else %}<a href="?tab=connection">Save a connection first →</a>{% endif %}
+  </article>
+ </div>
+</div>

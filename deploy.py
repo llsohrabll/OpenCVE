@@ -44,6 +44,8 @@ def initialize(url, web_port, airflow_port, path=ENV, feed_storage="full"):
         "FIRST_RUN_DATE": datetime.now(timezone.utc).date().isoformat(),
         "POSTGRES_PASSWORD": secrets.token_hex(32),
         "DJANGO_SECRET_KEY": secrets.token_hex(48),
+        "AI_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+        "AI_DESTINATIONS": "",
         "AIRFLOW_ADMIN_PASSWORD": secrets.token_hex(24),
         "AIRFLOW_SECRET_KEY": secrets.token_hex(32),
         "FERNET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
@@ -129,6 +131,20 @@ def sync():
     print("Initial catalog imported and update workflows enabled")
 
 
+def initialize_ai(path=ENV):
+    """Add the dedicated database encryption key on an existing installation."""
+    with path.open("r+", encoding="utf-8") as fh:
+        data = fh.read()
+        if re.search(r"(?m)^\s*(?:export\s+)?AI_SECRET_KEY\s*=", data):
+            print("Existing AI key entry preserved.")
+            return
+        fh.seek(0, os.SEEK_END)
+        fh.write("\nAI_SECRET_KEY=" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode() + "\n")
+        if not re.search(r"(?m)^\s*(?:export\s+)?AI_DESTINATIONS\s*=", data):
+            fh.write("AI_DESTINATIONS=\n")
+    print("AI key created. Back up .env before enrolling a credential.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -138,10 +154,14 @@ def main():
     init.add_argument("--airflow-port", type=int, default=8080)
     init.add_argument("--feed-storage", choices=["full","packed"], default="full",
                       help="Full checkout or compressed provider snapshots with recent KB history")
+    sub.add_parser("ai-key", help="Add an AI encryption key to an existing .env")
     for name in ("validate", "install", "build", "up", "sync", "admin", "check", "status", "stop"):
         sub.add_parser(name)
     args = parser.parse_args()
     action = args.action
+    if action == "ai-key":
+        initialize_ai()
+        return
     if action == "init":
         initialize(args.url or f"http://localhost:{args.web_port}", args.web_port, args.airflow_port,
                    feed_storage=args.feed_storage)

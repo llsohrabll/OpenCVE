@@ -1,0 +1,34 @@
+.aim {max-width:1220px;min-width:0}
+.aim :is(form,.ai-layout,.ai-stack,.op-box,.ai-pair) {min-width:0;max-width:100%}
+.aim :is(input,textarea,select,button) {min-width:0;max-width:100%}
+.aim input[type=password] {background:var(--raised);border:1px solid var(--stroke);color:var(--ink);padding:8px}
+.aim .ai-layout {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
+.aim .ai-stack {display:grid;gap:16px;min-width:0}
+.aim .ai-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.aim .ai-status,.aim .ai-running {color:var(--focus);background:var(--soft);padding:6px 12px;border-radius:4px}
+.aim p {color:var(--muted);margin:8px 0 14px}
+.aim :is(small,dt) {color:var(--muted);font-size:12px;line-height:1.55}
+.aim small {display:block}
+.aim .ai-tabs {display:flex;flex-wrap:wrap;gap:4px 20px;border-bottom:1px solid var(--stroke)}
+.aim .ai-tabs a {display:block;color:var(--muted);padding:10px 0}
+.aim .ai-tabs [aria-current] {color:var(--focus);border-bottom:3px solid var(--focus);font-weight:650}
+.aim .ai-steps {margin:16px 0;padding:0;list-style:none}
+.aim .ai-steps li {display:flex;gap:15px;align-items:baseline;padding:12px 0;border-top:1px solid var(--line)}
+.aim .ai-steps li>span {font:13px monospace;color:var(--focus)}
+.aim .ai-actions {margin-bottom:20px}
+.aim .ai-note {border-left:3px solid var(--focus);padding:10px 14px;background:var(--raised)}
+.aim .ai-stats {display:flex;gap:18px 30px;flex-wrap:wrap;margin:15px 0}
+.aim dd {font-size:16px;font-weight:600;margin:0}
+.aim .ai-letter {padding:20px;margin-top:12px;background:var(--raised);border-inline-start:3px solid var(--focus)}
+.aim .ai-letter p {color:var(--ink)}
+.aim [lang=fa] {font:16px/2 Tahoma,Arial,sans-serif;text-align:right}
+.aim textarea,.aim pre,.aim code {display:block;padding:12px;border:1px solid var(--stroke);border-radius:5px;width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;background:var(--raised);color:var(--ink)}
+.aim textarea {resize:vertical;min-height:320px;max-height:560px}
+.aim details {margin:15px 0}
+.aim summary {color:var(--focus);cursor:pointer}
+.aim fieldset {border:0;min-width:0;padding:0;margin:0 0 12px}
+.aim :disabled {cursor:not-allowed;opacity:.65}
+.aim .op-box a {display:inline-block;margin:8px 0}
+:root body.nw .aim button.ai-light {background:var(--surface)!important;color:var(--focus)!important;border:1px solid var(--stroke)!important}
+@media(max-width:1000px){.aim .ai-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:540px){.aim .ai-pair{grid-template-columns:minmax(0,1fr);gap:0}.aim .ai-tabs{gap:4px 12px;font-size:13px}}

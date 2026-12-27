@@ -10,7 +10,7 @@ x-web: &web
   mem_limit: "${WEB_MEMORY_LIMIT:-2g}"
   tmpfs:
     - /tmp:noexec,nosuid,nodev,size=128m
-  environment:
+  environment: &web-env
     GUNICORN_CMD_ARGS: "--no-control-socket"
     OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?Run python3 deploy.py init}"
     HEALTH_PAGE: "${HEALTH_PAGE:-true}"
@@ -173,6 +173,15 @@ services:
   webserver:
     <<: *web
     build: ./web
+    environment:
+      <<: *web-env
+      AI_SECRET_KEY: "${AI_SECRET_KEY:-}"
+      AI_DESTINATIONS: "${AI_DESTINATIONS:-}"
+    volumes:
+      - repositories:/app/repositories:ro
+      - staticfiles:/app/static
+      - health-history:/app/health
+      - ./docker/ai-trust:/app/ai-trust:ro
     restart: unless-stopped
     depends_on:
       web-init:
@@ -182,6 +191,31 @@ services:
       interval: 20s
       timeout: 10s
       retries: 6
+      start_period: 30s
+
+  ai-worker:
+    <<: *web
+    restart: unless-stopped
+    command: ["python", "manage.py", "ai_worker"]
+    environment:
+      OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?}"
+      OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+      OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
+      OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
+      FEED_STORAGE: "${FEED_STORAGE:-full}"
+      AI_SECRET_KEY: "${AI_SECRET_KEY:-}"
+      AI_DESTINATIONS: "${AI_DESTINATIONS:-}"
+    volumes:
+      - repositories:/app/repositories:ro
+      - ./docker/ai-trust:/app/ai-trust:ro
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; import time; assert time.time()-Path('/tmp/ai-worker').stat().st_mtime < 240"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
       start_period: 30s
 
   inventory-worker:

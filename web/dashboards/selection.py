@@ -219,7 +219,7 @@ def reasons(signals, keys, rule, since):
     return events
 
 
-def select(projects, start, end, *, preview=False, overrides=None):
+def select(projects, start, end, *, preview=False, overrides=None, cve_id=None):
     """One result per organization/CVE, with a reproducible key per material revision.
 
     Pass an already authorized, fresh project queryset. Only previews may simulate
@@ -258,6 +258,9 @@ def select(projects, start, end, *, preview=False, overrides=None):
     days = Q(added__gte=start.date().isoformat(), added__lte=end.date().isoformat())
     published = Q(created_at__gte=start, created_at__lt=end)
     base = Cve.objects.filter(vendors__has_any_keys=list(scopes), created_at__lt=end)
+    if cve_id is not None:
+        base = base.filter(cve_id=cve_id)
+        changes = changes.filter(cve__cve_id=cve_id)
     history = defaultdict(list)
     for cid, when, uid, kinds in changes.filter(cve__vendors__has_any_keys=list(scopes)).values_list(
         "cve_id", "created_at", "id", "types"

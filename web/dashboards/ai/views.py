@@ -1,0 +1,267 @@
+import uuid
+from urllib.parse import urlencode
+
+from django import forms
+from django.contrib import messages
+from django.core import signing
+from django.db import transaction
+from django.db.models import Q
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.timezone import now
+from django.views.decorators.debug import sensitive_post_parameters
+
+from dashboards.selection_views import authorized, decorate, sync_time
+from dashboards.workspace import private
+from organizations.models import Organization
+from . import contract, jobs, transport
+from .models import AIEndpoint, AIRun
+
+TABS = {"connection": "Connection", "projects": "Projects", "prompt": "Prompt & preview", "activity": "Activity"}
+Kind = AIRun.Kind
+State = AIRun.State
+
+
+class EndpointForm(forms.ModelForm):
+    token = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+                            required=False, strip=False, max_length=2048)
+
+    class Meta:
+        model = AIEndpoint
+        fields = ["name", "domain", "ip", "port", "path", "model", "seconds", "daily_limit"]
+        widgets = {
+            "ip": forms.TextInput(attrs={"placeholder": "IPv4 or IPv6"}),
+            "domain": forms.TextInput(attrs={"placeholder": "model.example.org"}),
+            "model": forms.TextInput(attrs={"placeholder": "Exact model ID"}),
+            "seconds": forms.NumberInput(attrs={"min": 5, "max": 90}),
+            "daily_limit": forms.NumberInput(attrs={"min": 1, "max": 500}),
+        }
+
+    def clean_domain(self):
+        domain = self.cleaned_data["domain"].lower()
+        if domain and not transport.DNS.fullmatch(domain):
+            raise forms.ValidationError("Enter a DNS name without a URL, port or path.")
+        return domain
+
+    def clean_path(self):
+        path = self.cleaned_data["path"].rstrip("/").removesuffix("/chat/completions")
+        if not transport.PATH.fullmatch(path) or path.endswith(("/chat/completions", "/models")):
+            raise forms.ValidationError("Use an API base path such as /v1.")
+        return path
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("ip") and not data.get("domain"):
+            self.add_error("domain", "Enter an IP address, a domain, or both.")
+        if data.get("ip"):
+            try:
+                transport.safe_ip(data["ip"])
+            except transport.Failure as exc:
+                self.add_error("ip", str(exc))
+        for field, low, high in (("seconds", 5, 90), ("daily_limit", 1, 500), ("port", 1, 65535)):
+            if field in data and not low <= data[field] <= high:
+                self.add_error(field, f"Choose a value from {low} to {high}.")
+        if not transport.MODEL.fullmatch(data.get("model", "")):
+            self.add_error("model", "Use an exact model ID without spaces.")
+        return data
+
+
+def go(tab, **params):
+    return redirect(reverse("ai_manager") + "?" + urlencode({"tab": tab, **params}))
+
+
+def proof(request, ep, project, data):
+    return [str(request.user.pk), str(ep.organization_id), str(project.pk), project.selection_policy.revision,
+            data["cve_id"], contract.digest(data), transport.signature(ep)]
+
+
+def save_connection(request, ep, org):
+    new = ep is None
+    ep = ep or AIEndpoint(organization=org)
+    previous = transport.destination(ep)
+    form = EndpointForm(request.POST, instance=ep)
+    if not form.is_valid():
+        return form
+    token = form.cleaned_data["token"]
+    if previous != transport.destination(ep):
+        ep.credential = ep.pending = ""
+        ep.rotated_at = None
+    if token:
+        transport.approved(ep)
+        ep.pending = transport.encrypt(ep, token)
+    ep.verified = ""
+    ep.enabled = False
+    ep.revision += int(not new)
+    ep.save()
+    if new:
+        ep.prompts.create(version=1, author=request.user, reason="Initial Persian email contract",
+                          text=contract.DEFAULT_PROMPT)
+    jobs.event(ep, request.user, "Connection saved. Replacement staged." if token else "Connection saved.")
+    messages.success(request, "Saved. Run the synthetic sample before enabling private previews.")
+    return None
+
+
+def mutate(request, ctx, ep, action):
+    user, data = request.user, request.POST
+    if action == "save":
+        form = save_connection(request, ep, ctx["org"])
+        if form:
+            ctx["form"] = form
+            return
+        return go("connection")
+    if not ep:
+        raise jobs.Canceled("Save a connection first.")
+    if action in ("revoke", "discard", "pause", "enable"):
+        if action == "enable":
+            if not jobs.ready(ep):
+                raise jobs.Canceled("Run a successful sample on these settings first.")
+            ep.enabled = True
+            ep.save()
+            note = "Private previews enabled."
+        elif action == "pause":
+            ep.enabled = False
+            ep.save()
+            note = "Private previews paused."
+        else:
+            ep.pending = ""
+            if action == "revoke":
+                ep.credential = ""
+                ep.rotated_at = None
+            jobs.invalidate(ep)
+            note = "Local credentials revoked." if action == "revoke" else "Pending replacement removed."
+        jobs.event(ep, user, note)
+        messages.success(request, note)
+        return go("connection")
+    if action in ("prompt", "rollback"):
+        reason = data.get("reason", "").strip()
+        text = data.get("text", "").strip()
+        if action == "rollback":
+            try:
+                restore = uuid.UUID(data.get("restore", ""))
+            except ValueError:
+                raise Http404
+            text = get_object_or_404(ep.prompts, pk=restore).text
+        if not 100 <= len(text) <= 12000 or not 1 <= len(reason) <= 240 or "\x00" in text + reason:
+            raise jobs.Canceled("Enter a change reason and a prompt of 100 to 12,000 characters.")
+        ep.prompt_version += 1
+        ep.prompts.create(version=ep.prompt_version, text=text, author=user, reason=reason)
+        jobs.invalidate(ep)
+        jobs.event(ep, user, "Prompt restored as a new version." if action == "rollback" else "Prompt updated.")
+        return go("prompt")
+    if action in ("check", "sample"):
+        run = jobs.enqueue(ep, user, action)
+        return go("connection", run=run.pk)
+    if action in ("inspect", "preview"):
+        project, record = jobs.public_record(user, ep, data.get("project"), data.get("cve", "").strip().upper())
+        expected = proof(request, ep, project, record)
+        if action == "inspect":
+            ctx.update(inspect_record=record, outbound=contract.dump(record), chosen=project,
+                       approval=signing.dumps(expected, salt="ai.preview"))
+            return
+        try:
+            if signing.loads(data.get("approval", ""), salt="ai.preview", max_age=600) != expected:
+                raise signing.BadSignature()
+        except signing.BadSignature:
+            raise jobs.Canceled("The evidence or settings changed. Inspect the record again.") from None
+        run = jobs.enqueue(ep, user, Kind.PREVIEW, project, record)
+        return go("activity", run=run.pk)
+    raise Http404
+
+
+def permitted_runs(ep, projects):
+    return ep.runs.filter(~Q(kind=Kind.PREVIEW) | Q(project__in=projects.filter(active=True))).order_by("-created_at")
+
+
+def add_status(ctx, ep, runs, request):
+    try:
+        transport.approved(ep)
+        transport.key()
+        ctx["ready"] = jobs.ready(ep)
+        ctx["permitted"] = True
+    except transport.Failure as error:
+        ctx["policy_error"] = str(error)
+    recent = runs.exclude(kind=Kind.CONFIG)
+    selected = request.GET.get("run")
+    if selected:
+        try:
+            uid = uuid.UUID(selected)
+        except ValueError:
+            raise Http404
+        run = get_object_or_404(recent, pk=uid)
+    else:
+        run = recent.filter(revision=ep.revision).first() if ctx["tab"] == "connection" else recent.first()
+    checked = recent.filter(kind__in=jobs.CHECKS)
+    current = checked.filter(revision=ep.revision)
+    ctx.update(run=run, active=recent.filter(state__in=jobs.ACTIVE).first(),
+               checked=checked.first(), passed=current.filter(state=State.OK).first(),
+               available=jobs.budget(ep), cooling=ep.recover_at and ep.recover_at > now(),
+               history=runs.select_related("project", "actor")[:40],
+               queued=recent.filter(state__in=jobs.ACTIVE).count(),
+               reviews=recent.filter(kind=Kind.PREVIEW, state=State.OK).count(),
+               last_failure=recent.filter(state__in=(State.HELD, State.FAILED)).first())
+    ctx["steps"] = [(label, run.steps[i] if run and i < len(run.steps) else "")
+                    for i, label in enumerate(transport.STAGES)]
+    if run and run.draft and run.kind == Kind.PREVIEW:
+        try:
+            _, record = jobs.public_record(request.user, ep, run.project_id, run.cve_id, run.policy_revision)
+            if contract.digest(record) == run.evidence_hash:
+                ctx["source"] = record
+        except jobs.Canceled:
+            pass
+    elif run and run.kind == Kind.SAMPLE:
+        ctx["source"] = contract.SAMPLE
+    ctx["can_test"] = (ctx.get("permitted") and not ctx["active"] and not ctx["cooling"]
+                       and bool(ep.credential or ep.pending))
+    if ctx["tab"] == "prompt":
+        versions = list(ep.prompts.select_related("author").order_by("-version"))
+        tests = {}
+        for v, state in checked.filter(kind=Kind.SAMPLE).values_list("prompt_version", "state"):
+            tests.setdefault(v, State(state).label)
+        for version in versions:
+            version.verdict = tests.get(version.version, "Untested")
+        ctx["versions"] = versions
+
+
+@sensitive_post_parameters("token")
+@private
+def manager(request, ctx):
+    org = ctx["org"]
+    if not jobs.manager(request.user, org):
+        raise Http404
+    tab = request.GET.get("tab", "connection")
+    if tab not in TABS:
+        raise Http404
+    ctx.update(tabs=TABS, tab=tab, sample=contract.dump(contract.SAMPLE),
+               default_prompt=contract.DEFAULT_PROMPT)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        try:
+            with transaction.atomic():
+                Organization.objects.select_for_update().get(pk=org.pk)
+                ep = AIEndpoint.objects.select_for_update().filter(organization=org).first()
+                if request.POST.get("revision") != str(ep.revision if ep else 0):
+                    return HttpResponse("Configuration changed. Reload before continuing.", status=409)
+                if ep and ep.runs.filter(state__in=jobs.ACTIVE).exists() and action not in ("revoke", "pause"):
+                    raise jobs.Canceled("A call is still in progress.")
+                response = mutate(request, ctx, ep, action)
+                if response:
+                    return response
+        except (jobs.Canceled, transport.Failure) as error:
+            ctx["error"] = str(error)
+    ep = AIEndpoint.objects.filter(organization=org).first()
+    projects = authorized(request, org)
+    if request.GET.get("poll"):
+        if not ep:
+            raise Http404
+        current = permitted_runs(ep, projects).filter(state__in=jobs.ACTIVE).first()
+        return JsonResponse({"active": bool(current), "steps": current.steps if current else []})
+    ctx.update(ep=ep, revision=ep.revision if ep else 0)
+    ctx.setdefault("form", EndpointForm(instance=ep))
+    if tab in ("projects", "prompt"):
+        ctx["choices"] = [decorate(p) for p in projects]
+    if tab == "activity":
+        ctx["synced"] = sync_time()
+    if ep:
+        add_status(ctx, ep, permitted_runs(ep, projects), request)
+    return render(request, "operations/ai_manager.html", ctx)

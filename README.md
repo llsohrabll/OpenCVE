@@ -10,6 +10,7 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Search and charts | Filter by ecosystem, vendor, product, title or CVE ID. Open a time interval, severity, CWE or EPSS band to inspect records. |
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
+| AI Manager | [Configure and verify an organization’s AI endpoint](AI-MANAGER.md) at `/admin/ai-manager/`. Review Persian samples and individual project CVEs. |
 | Smart CVE selection | [Compare project matches and review selection rules](#smart-cve-selection) at `/selection/` |
 | Asset inventory | `/inventory/` with organization-managed imports and project access |
 | Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
@@ -58,7 +59,7 @@ Expand **9 more ecosystems** for additional groups. Active staff superusers can 
 
 ### Upgrade notes for inventory
 
-The standard upgrade adds six tables and a concurrent index for the KEV timeline during web initialization. Preserve PostgreSQL, including imported asset data and decisions, in protected backups. No sample assets or new recipients are configured. To exercise the integration suite in an isolated test stack, run `python manage.py test dashboards.test_operations` with a disposable PostgreSQL service and permission to create a test database.
+The inventory upgrade adds six tables and a concurrent index for the KEV timeline during web initialization. Preserve PostgreSQL, including imported asset data and decisions, in protected backups. No sample assets or new recipients are configured. To exercise the integration suite in an isolated test stack, run `python manage.py test dashboards.test_operations` with a disposable PostgreSQL service and permission to create a test database.
 
 ## Install
 

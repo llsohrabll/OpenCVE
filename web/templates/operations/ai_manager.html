@@ -1,0 +1,107 @@
+{% extends 'base.html' %}
+{% block title %}AI Manager · {{ block.super }}{% endblock %}
+{% block navbar_title %}AI Manager{% endblock %}
+{% block content %}
+<section class="content ops aim">
+ {% for message in messages %}<div class="ai-running" role="status">{{ message }}</div>{% endfor %}
+ {% if error %}<p class="op-error" role="alert">{{ error }}</p>{% endif %}
+ <header class="op-line"><span>{{ org.name }} · Private workspace · Delivery off</span>
+ <b class="ai-status">{% if cooling %}Cooling down{% elif ready and ep.enabled %}Private previews enabled{% elif ready %}Ready · Previews off{% elif ep %}Verification required{% else %}Not configured{% endif %}</b></header>
+ <nav class="ai-tabs" aria-label="AI settings">
+  {% for key,value in tabs.items %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ value }}</a>{% endfor %}
+ </nav>
+ {% if active %}<div class="ai-running" role="status" data-active>{{ active.get_kind_display }} · {{ active.get_state_display }} on ai-worker. This page will refresh when it finishes.</div>{% endif %}
+ {% if tab == "connection" %}
+ <div class="ai-layout">
+ <article class="op-box">
+  <div class="op-line"><h2>Model connection</h2><small>OpenAI-compatible · HTTPS</small></div>
+  <p>Only {{ org.name }} can use this connection. Have the operator approve the host, port, path and IP in Docker before entering a token.</p>
+  <form method="post" autocomplete="off">
+   {% include "operations/ai_fields.html" %}
+   {% if form.errors %}<div class="op-error" role="alert">{{ form.errors }}</div>{% endif %}
+   <label>Connection name {{ form.name }}</label>
+   <div class="ai-pair"><label>Domain {{ form.domain }}</label><label>IP address {{ form.ip }}</label></div>
+   <small>Enter either or both. With both, the domain certificate and approved IP must match.</small>
+   <div class="ai-pair"><label>HTTPS port {{ form.port }}</label><label>API base path {{ form.path }}</label></div>
+   <label>Model ID {{ form.model }}</label>
+   {% if ep %}<code>{{ ep.url }}</code>{% endif %}
+   <div class="ai-pair"><label>Timeout in seconds {{ form.seconds }}</label><label>Unique CVEs per UTC day {{ form.daily_limit }}</label></div>
+   <h3>Bearer credential</h3>
+   <p>{% if ep.pending %}Replacement waiting for a successful sample.{% elif ep.credential %}Stored · Last verified rotation {{ ep.rotated_at|date:"j M Y, H:i T" }}{% else %}No credential stored.{% endif %}</p>
+   <label>{% if ep.credential or ep.pending %}Replace token{% else %}API token{% endif %} {{ form.token }}</label>
+   <small>Paste only the token. Leave blank to keep it. A changed destination clears the old credential. Saving requires a new sample.</small>
+   <div class="op-line ai-actions"><button name="action" value="save">Save connection</button>
+    {% if ep.pending and ep.credential %}<button class="ai-light" name="action" value="discard" formnovalidate>Discard replacement</button>{% endif %}
+   </div>
+  </form>
+  {% if ep.credential or ep.pending %}
+  <details><summary>Revoke stored credentials</summary>
+   <p>Stops previews and removes both credentials here. Revoke the API token at the provider separately.</p>
+   <form method="post">{% include "operations/ai_fields.html" %}<button name="action" value="revoke">Revoke local access</button></form>
+  </details>
+  {% endif %}
+ </article>
+ <div class="ai-stack">
+  <article class="op-box">
+   <div class="op-line"><h2>Connection test</h2><small>ai-worker</small></div>
+   {% if not ep %}<p>Save your destination first. The worker checks only addresses approved by the operator.</p>
+   {% elif policy_error %}<p class="op-error">{{ policy_error }} Check the Docker configuration before adding a token.</p>
+   {% elif cooling %}<p>Paused after repeated failures. One recovery check is due {{ ep.recover_at|date:"H:i:s T" }}.</p>
+   {% elif not ep.pending and not ep.credential %}<p>Destination permitted. Add a token to test it.</p>
+   {% else %}<p>Check the models route or run a synthetic Persian sample. A sample can incur charges for up to two chat requests.</p>{% endif %}
+   {% if checked %}<small>Last check · {{ checked.created_at|date:"j M, H:i:s T" }} · revision {{ checked.revision }}</small>{% endif %}
+   <ol class="ai-steps" aria-live="polite">
+    {% for label,result in steps %}<li><span>0{{ forloop.counter }}</span><div><b>{{ label }}</b><small data-step>{{ result|default:"Untested" }}</small></div></li>{% endfor %}
+   </ol>
+   {% if run %}<p class="ai-note">{{ run.get_kind_display }} · {{ run.get_state_display }} · {{ run.elapsed_ms|default_if_none:"—" }} ms<br>{{ run.note }} <small>Check {{ run.pk|stringformat:"s"|slice:":8" }} · revision {{ run.revision }}</small></p>{% endif %}
+   <form method="post" class="op-inline">{% include "operations/ai_fields.html" %}
+    <fieldset class="op-inline"{% if not can_test %} disabled{% endif %}>
+     <button name="action" value="check">Check connectivity</button>
+     <button class="ai-light" name="action" value="sample">Run sample</button>
+    </fieldset>
+   </form>
+   <small>One check per minute. A listed model still needs a successful sample.</small>
+   <a href="?tab=prompt">Inspect the sample and prompt →</a>
+  </article>
+  <article class="op-box">
+   <h3>Private previews</h3>
+   <p>{% if ep.enabled and ready %}Enabled for {{ org.name }}. Each CVE requires confirmation.{% elif ready %}Sample passed. Enable individual previews for this organization when approved.{% else %}Run a successful sample to unlock this setting.{% endif %} No automatic submissions or email delivery.</p>
+   {% if ready or ep.enabled %}<form method="post" class="op-inline">{% include "operations/ai_fields.html" %}
+   {% if ep.enabled %}<button name="action" value="pause">Pause previews</button>{% else %}<button name="action" value="enable">Enable for {{ org.name }}</button>{% endif %}</form>{% endif %}
+  </article>
+ </div>
+ </div>
+ {% elif tab == "projects" %}
+ <article class="op-box">
+  <div class="op-line"><h2>Project coverage</h2><a href="{% url 'selection' %}">Compare matches →</a></div>
+  <p>Only Selected matches and All matches can be used for a real preview. Choose a rule to change its filters.</p>
+  {% for p in choices %}<div class="op-item"><div><b>{{ p.name }} · {{ p.paused|default:p.mode.label }}</b>
+   <small>{{ p.subscriptions_count }} subscriptions · {{ p.summary }}</small></div>
+   <a href="{% url 'selection_rule' p.pk %}">View rule →</a></div>
+   {% empty %}<p>No accessible projects yet.</p>{% endfor %}
+ </article>
+ {% elif tab == "prompt" %}
+ {% include 'operations/ai_prompt.html' %}
+ {% else %}
+ <article class="op-box">
+  <h2>Activity · {{ org.name }}</h2>
+  {% if ep %}
+   <dl class="ai-stats">
+   <div><dt>Daily budget left</dt><dd>{{ available }} / {{ ep.daily_limit }}</dd></div>
+   <div><dt>Queued or running</dt><dd>{{ queued }}</dd></div>
+   <div><dt>Private drafts</dt><dd>{{ reviews }}</dd></div>
+   <div><dt>Last successful check</dt><dd>{{ passed.finished_at|date:"j M, H:i T"|default:"—" }}</dd></div>
+   <div><dt>Catalog sync</dt><dd>{{ synced|date:"j M, H:i T"|default:"—" }}</dd></div></dl>
+   {% if last_failure %}<p>Latest failure · {{ last_failure.note }} · {{ last_failure.finished_at|date:"j M, H:i T" }}</p>{% endif %}
+   {% for entry in history %}<div class="op-item">
+    <div><b>{{ entry.get_kind_display }} {% if entry.cve_id %}· {{ entry.cve_id }}{% endif %} · {{ entry.get_state_display }}</b>
+     <small>{{ entry.created_at|date:"j M Y, H:i:s T" }} · {{ entry.actor.username|default:"Worker" }} · revision {{ entry.revision }} · prompt v{{ entry.prompt_version }}{% if entry.elapsed_ms != None %} · {{ entry.elapsed_ms }} ms{% endif %}</small>
+     {{ entry.note }}</div>
+    {% if entry.kind != "config" %}<a href="?tab=activity&amp;run={{ entry.pk }}#draft">Inspect {{ entry.pk|stringformat:"s"|slice:":8" }} →</a>{% endif %}
+   </div>{% endfor %}
+  {% else %}<p>Save a connection to start the activity log.</p>{% endif %}
+ </article>
+ {% endif %}
+ {% if run and tab != "projects" %}{% include 'operations/ai_draft.html' %}{% endif %}
+</section>
+{% endblock %}

@@ -27,6 +27,17 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 self.generate(first)
 
+    def test_ai_upgrade_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / "runtime.env"
+            env.write_text("OTHER=test")
+            deploy.initialize_ai(env)
+            first = env.read_bytes()
+            deploy.initialize_ai(env)
+            self.assertEqual(first, env.read_bytes())
+            self.assertIn(b"OTHER=test", first)
+            self.assertIn(b"AI_SECRET_KEY=", first)
+
     def test_invalid_urls_and_ports(self):
         for url in ("http://corp.example", "https://x/path", "https://a@b", "https://x/",
                     "https://*.example", "https://x\nOTHER=1", "localhost:8000", "https://x:70000"):
@@ -43,9 +54,13 @@ class PackageTests(unittest.TestCase):
                 url, port = deploy.validate()
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
-                self.assertEqual(len(services), 11)
+                self.assertEqual(len(services), 12)
+                for name, service in services.items():
+                    self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))
+                self.assertFalse(services["ai-worker"].get("ports"))
+                self.assertNotIn("SMTP_PASSWORD", services["ai-worker"]["environment"])
                 self.assertEqual(services["inventory-worker"]["command"][-2:], ["review_assets","--watch"])
-                for service in ("web-init", "webserver", "inventory-worker", "airflow-init",
+                for service in ("web-init", "webserver", "ai-worker", "inventory-worker", "airflow-init",
                                 "airflow-webserver", "airflow-worker", "airflow-scheduler"):
                     app = services[service]
                     self.assertTrue(app["read_only"])
