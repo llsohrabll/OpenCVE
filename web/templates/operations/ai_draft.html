@@ -8,6 +8,7 @@
    <h3>{{ run.draft.subject_fa }}</h3>
    <p><bdi>{{ source.cve_id }}</bdi> · <bdi>CVSS {{ source.cvss.version }} {{ source.cvss.score|default:"—" }}</bdi> · <bdi>EPSS {% if source.epss %}{{ source.epss.percent }}% {{ source.epss.date|default:"" }}{% else %}—{% endif %}</bdi> · <bdi>KEV {{ source.kev.dateAdded|default:"—" }}</bdi></p>
    <p>{{ run.draft.summary_fa }}</p>
+   {% if run.draft.analysis_fa %}<b>تحلیل فنی برای استفادهٔ داخلی</b><p>{{ run.draft.analysis_fa }}</p>{% endif %}
    <b>محصول و نسخه‌های متأثر</b><p>{{ run.draft.affected_fa }}</p>
    <b>پیامد احتمالی</b><p>{{ run.draft.impact_fa }}</p>
    <b>اقدامات پیشنهادی</b><ol>{% for step in run.draft.actions_fa %}<li>{{ step }}</li>{% endfor %}</ol>
@@ -15,6 +16,7 @@
    <small>تیم پایش امنیت</small>
   </div>
   <div>
+   {% if run.kind == 'preview' %}<a href="?tab=intelligence&amp;run={{ run.pk }}">Detailed analysis and message previews →</a>{% endif %}
    <h3>Source evidence</h3>
    {% if run.kind == "preview" %}<a href="{% url 'cve' source.cve_id %}">{{ source.cve_id }} →</a>{% endif %}
    {% for item in source.evidence %}<p><b>{{ item.id }} · {{ item.publisher }} · {{ item.date }}</b><br>{{ item.excerpt }}</p>{% endfor %}

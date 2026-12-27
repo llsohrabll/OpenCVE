@@ -232,7 +232,7 @@ def weaknesses_to_flat(weaknesses=None):
 
 
 def get_metric_from_vector(vector, metric=None):
-    metrics = vector.split("/")
+    metrics = vector.split("/") if isinstance(vector, str) else [""]
     if metrics[0] in (
         "CVSS:3.1",
         "CVSS:3.0",
@@ -247,18 +247,16 @@ def get_metric_from_vector(vector, metric=None):
 
     # Transform ['AV:N', 'AC:H', 'PR:N', 'UI:N', 'S:U', 'C:L', 'I:L', 'A:L']
     # into {'AV':'N', 'AC':'H', 'PR':'N', 'UI':'N', 'S':'U', 'C':'L', 'I':'L', 'A':'L'}
-    metrics = dict([item.split(":") for item in metrics])
+    metrics = dict(item.split(":") for item in metrics if item.count(":") == 1)
     data = {
         "version": version,
         "metrics": metrics,
     }
 
     if metric:
-        metric_value = metrics[metric]
-        weight = CVSS_VECTORS_MAPPING[version][metric][metric_value]["weight"]
-        text = CVSS_VECTORS_MAPPING[version][metric][metric_value]["label"]
-
-        data.update({"weight": weight, "text": text})
+        # Sparse provider records may have a base score without a complete vector.
+        entry = CVSS_VECTORS_MAPPING.get(version, {}).get(metric, {}).get(metrics.get(metric))
+        data.update({"weight": entry["weight"] if entry else 0, "text": entry["label"] if entry else "Unknown"})
 
     return data
 

@@ -201,7 +201,7 @@ class Cve(BaseModel):
 
     @property
     def references(self):
-        return self.kb_json["opencve"]["references"]
+        return (self.kb_json.get("opencve") or {}).get("references") or {"data": []}
 
     @property
     def advisories(self):

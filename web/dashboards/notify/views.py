@@ -17,7 +17,7 @@ from django.views.decorators.http import require_http_methods
 
 from authorization.permissions import PROJECT_NOTIFICATIONS_VIEW
 from authorization.policies import get_project_permissions
-from dashboards.ai import contract
+from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled, enqueue as generate, public_record
 from dashboards.ai.models import AIRun, AIEndpoint
 from dashboards.workspace import private
@@ -25,7 +25,6 @@ from organizations.models import Membership, Organization
 from projects.models import Automation, Notification
 from users.models import User
 from . import forms, jobs, providers
-from . import render as delivery
 from .models import Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, Suppression, NoticePulse, PROVIDERS, STATES
 
 TABS = {"channels":"Channels", "routing":"Routing", "review":"Review", "history":"History"}
@@ -330,9 +329,9 @@ def reviews(ctx, user, params):
                 source = jobs.review_data(r,run,user)
                 draft = last.content if last else run.draft
                 checked = contract.validate(contract.dump(draft),source)
-                ctx.update(detail=item, draft=checked, source=source, proof=jobs.proof(r,run,draft),
-                           previews=delivery.previews(source,checked),
-                           fields=[(k,draft[k]) for k in contract.FIELDS])
+                ctx.update(analysis.context(source, checked))
+                ctx.update(detail=item, draft=checked, proof=jobs.proof(r,run,draft),
+                           fields=[(k,draft[k]) for k in (*contract.FIELDS, "analysis_fa") if k in draft])
     ctx["queue"] = queue
 
 

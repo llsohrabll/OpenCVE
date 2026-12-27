@@ -190,7 +190,7 @@ def review(route, run, reviewer, action, form):
         raise Canceled("Enter a reason up to 240 characters.")
     if action == "edit":
         content = dict(content)
-        for k in contract.FIELDS:
+        for k in contract.FIELDS + (("analysis_fa",) if "analysis_fa" in content else ()):
             content[k] = form.get(k, "").strip()
         for k in ("actions_fa", "uncertainties_fa"):
             content[k] = [s.strip() for s in form.get(k, "").splitlines() if s.strip()]

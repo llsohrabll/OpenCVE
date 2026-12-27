@@ -11,6 +11,7 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
 | AI Manager | [Configure and verify an organization’s AI endpoint](AI-MANAGER.md) at `/admin/ai-manager/`. Review Persian samples and individual project CVEs. |
+| Persian intelligence | [Enable automatic drafts for selected projects](AI-MANAGER.md#automatic-persian-drafts) at `/admin/ai-manager/?tab=projects`. Inspect evidence, Persian analysis and message previews in `?tab=intelligence`. |
 | Notifications | [Connect SMTP, Telegram and Bale](NOTIFICATIONS.md) in the sidebar. Verify recipients, route project events, review Persian drafts and track deliveries. |
 | Smart CVE selection | [Compare project matches and review selection rules](#smart-cve-selection) at `/selection/` |
 | Asset inventory | `/inventory/` with organization-managed imports and project access |
@@ -30,7 +31,7 @@ Sign in and open **Workspace → Smart CVE selection** at `/selection/`. This is
 
 The selector in [selection.py](web/dashboards/selection.py) uses the local catalog and change history. It recognizes publications, new subscription matches, KEV additions, upward CVSS crossings, changed affected products or CPEs, explicit patch references and rejection or withdrawal markers. Unrelated text changes and routine EPSS refreshes do not qualify. Verify any proposed fix against the vendor advisory. Events without sufficient local evidence are omitted. The preview flags unavailable history. CVEs no longer associated with any current subscription cannot qualify.
 
-For an upgrade, run the usual Docker web initialization to apply `dashboards.0004_selection_policy` and collect static assets. This adds one table without modifying subscriptions. Run `python manage.py test dashboards.test_selection` against a disposable PostgreSQL instance. Future consumers should pass fresh permission-scoped projects from one organization to `select(projects, start, end)` with a half-open interval up to 30 days. It excludes Off and Preview only policies, enforces activation times and returns a stable key per organization, CVE and latest qualifying event. Delivery and persistent send history belong to a future release.
+For an upgrade, run the usual Docker web initialization to apply `dashboards.0004_selection_policy` and collect static assets. This adds one table without modifying subscriptions. Run `python manage.py test dashboards.test_selection` against a disposable PostgreSQL instance. Future consumers should pass fresh permission-scoped projects from one organization to `select(projects, start, end)` with a half-open interval up to 30 days. It excludes Off and Preview only policies, enforces activation times and returns a stable key per organization, CVE and latest qualifying event. The AI and notification workers recheck current project permissions and selection before acting.
 
 ## Public overview
 

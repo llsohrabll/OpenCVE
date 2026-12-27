@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core import signing
 from django.urls import reverse
 
+from dashboards.ai import analysis
 from .models import Channel, Recipient
 
 
@@ -73,7 +74,7 @@ def previews(data, draft):
         target = Recipient(channel=c, canonical="preview@example.org")
         body = build(target, [(data, draft)], preview=True)
         if provider == "smtp":
-            body = body.get_body(preferencelist=("plain",)).get_content()
+            body = str(body["Subject"]) + "\n\n" + body.get_body(preferencelist=("plain",)).get_content()
         previews.append((c.get_provider_display(), body))
     return previews
 
@@ -93,10 +94,13 @@ def build(target, items, *, preview=False):
         if data.get("cvss"):
             title += " · CVSS " + data["cvss"]["score"]
         if draft:
+            title += " · " + analysis.severity(data)
             sections = [(draft["subject_fa"], draft["summary_fa"]), ("شرایط اثرگذاری", draft["affected_fa"]),
-                        ("پیامد", draft["impact_fa"]), ("اقدام پیشنهادی", " ".join(draft["actions_fa"]))]
+                        ("پیامد احتمالی برای کسب‌وکار", draft["impact_fa"]), ("اقدام پیشنهادی", " ".join(draft["actions_fa"]))]
             if draft["uncertainties_fa"]:
                 sections.append(("نیازمند بررسی", " ".join(draft["uncertainties_fa"])))
+            if "analysis_fa" in draft and analysis.gaps(data):
+                sections.append(("ملاحظات بررسی", " ".join(analysis.gaps(data))))
             summary = draft["chat_fa"]
         else:
             # Factual routes never forward unreviewed narrative or free-form source text.
@@ -110,10 +114,13 @@ def build(target, items, *, preview=False):
             chat.append(title + "\n" + summary[:(100 if is_digest else 450)] + "\n" + link)
             continue
         detail = settings.WEB_BASE_URL.rstrip("/") + "/cve/" + cid
-        plain.append("\n\n".join([title, facts(data), *(key+"\n"+value for key, value in sections), link, detail]))
+        refs = analysis.references(data)
+        plain.append("\n\n".join([title, facts(data), *(key+"\n"+value for key, value in sections),
+                                        *(label + " · " + href for label, href in refs), detail]))
         rich.append('<h2 style="color:#006953">' + isolate(title) + '</h2><small>' + isolate(facts(data))
                     + '</small>' + "".join("<h3>" + isolate(k) + "</h3><p>" + isolate(v) + "</p>" for k, v in sections)
-                    + '<a href="' + escape(link) + '">رکورد رسمی</a> · <a href="' + escape(detail) + '">OpenCVE</a><hr>')
+                    + " · ".join('<a href="' + escape(href) + '">' + escape(label) + '</a>' for label, href in refs)
+                    + ' · <a href="' + escape(detail) + '">OpenCVE</a><hr>')
     if c.provider != "smtp":
         body = "\n\n".join(chat)
         if len(body) > 900:

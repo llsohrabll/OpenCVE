@@ -8,7 +8,7 @@ from django.utils.timezone import now
 from authorization.policies import get_active_membership, is_org_admin_or_owner
 from authorization.querysets import accessible_projects
 from dashboards import selection
-from . import contract, transport
+from . import analysis, contract, transport
 from .models import AIEndpoint, AIRun
 
 State = AIRun.State
@@ -33,7 +33,7 @@ def ready(ep):
 
 
 def spent(ep):
-    return ep.runs.filter(kind=Kind.PREVIEW, created_at__gte=now().replace(
+    return ep.runs.exclude(origin="shared").filter(kind=Kind.PREVIEW, created_at__gte=now().replace(
         hour=0, minute=0, second=0, microsecond=0)).values("cve_id").distinct().count()
 
 
@@ -41,7 +41,7 @@ def budget(ep):
     return max(0, ep.daily_limit - spent(ep))
 
 
-def public_record(user, ep, project_id, cve_id, revision=None):
+def public_record(user, ep, project_id, cve_id, revision=None, *, since=None):
     if not contract.IDENTIFIER.fullmatch(cve_id):
         raise Canceled("Enter a valid CVE ID.")
     qs = accessible_projects(user, ep.organization).filter(active=True).select_related("selection_policy")
@@ -50,10 +50,15 @@ def public_record(user, ep, project_id, cve_id, revision=None):
     if not policy or policy.mode not in ("selected", "all") or revision and policy.revision != revision:
         raise Canceled("Select a project with an enabled selection rule.")
     end = now()
-    rows = selection.select([p], end - timedelta(days=30), end, preview=True, cve_id=cve_id).rows
+    start = end - timedelta(days=30)
+    if since is not None:
+        start = max(start, since)
+    if start >= end:
+        raise Canceled("No qualifying event since activation.")
+    rows = selection.select([p], start, end, preview=since is None, cve_id=cve_id).rows
     if not rows:
         raise Canceled("No qualifying event in the last 30 days under the current selection rule.")
-    public = contract.evidence(rows[0].cve)
+    public = analysis.enrich(rows[0].cve)
     if not public["evidence"][0]["excerpt"]:
         raise Canceled("This CVE has no public description to review.")
     return p, public
@@ -65,13 +70,15 @@ def event(ep, actor, note):
 
 
 def invalidate(ep):
+    from .automatic import stop_all
+    stop_all(ep)
     ep.enabled = False
     ep.verified = ""
     ep.revision += 1
     ep.save()
 
 
-def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False):
+def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False, origin="manual"):
     """Call with an endpoint row lock. No secrets or input documents in jobs."""
     if ep.runs.filter(state__in=ACTIVE).exists():
         raise Canceled("A call is already in progress.")
@@ -88,7 +95,7 @@ def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False):
             raise Canceled("Pass a sample and enable private previews first.")
         cid = record["cve_id"]
         today = now().replace(hour=0, minute=0, second=0, microsecond=0)
-        prior = ep.runs.filter(kind=Kind.PREVIEW, cve_id=cid)
+        prior = ep.runs.exclude(origin="shared").filter(kind=Kind.PREVIEW, cve_id=cid)
         if not budget(ep) and not prior.filter(created_at__gte=today).exists():
             raise Canceled("Daily unique CVE limit reached.")
         proof = contract.digest(record)
@@ -98,7 +105,7 @@ def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False):
             raise Canceled("Daily preview attempt limit reached for this CVE.")
         args = dict(cve_id=cid, project=project, evidence_hash=proof,
                     policy_revision=project.selection_policy.revision)
-    return ep.runs.create(kind=kind, actor=actor, revision=ep.revision, prompt_version=ep.prompt_version,
+    return ep.runs.create(kind=kind, actor=actor, origin=origin, revision=ep.revision, prompt_version=ep.prompt_version,
                           signature=transport.signature(ep), **args)
 
 
@@ -135,7 +142,11 @@ def guard(run):
     if run.kind == Kind.PREVIEW:
         if not ep.enabled or not ready(ep):
             raise Canceled("Previews paused.")
-        _, data = public_record(fresh.actor, ep, fresh.project_id, run.cve_id, run.policy_revision)
+        since = None
+        if fresh.origin == "automatic":
+            from .automatic import verify_match
+            since = verify_match(fresh)
+        _, data = public_record(fresh.actor, ep, fresh.project_id, run.cve_id, run.policy_revision, since=since)
         if contract.digest(data) != run.evidence_hash:
             raise Canceled("Public evidence changed. Review it again.")
         return data
@@ -160,8 +171,11 @@ def finish(run, state, note, ms, result):
             ep.verified = run.signature
     elif state in (State.FAILED, State.HELD):
         ep.failures += 1
-        ep.enabled = False
-        ep.verified = ""
+        if run.origin != "automatic" or state == State.FAILED or ep.failures >= 3:
+            from .automatic import stop_all
+            stop_all(ep)
+            ep.enabled = False
+            ep.verified = ""
         if ep.failures >= 3 and run.kind != Kind.RECOVERY:
             ep.recover_at = now() + timedelta(minutes=5)
     ep.save()
@@ -195,6 +209,8 @@ def process(heartbeat=None):
         prompt = ep.prompts.get(version=run.prompt_version).text
         result = transport.execute(ep, prompt, record, progress, lambda: guard(run))
         guard(run)
+        if run.origin == "automatic" and "analysis_fa" not in result:
+            raise contract.InvalidOutput("Missing Persian technical analysis.")
         state = State.OK
         note = "Model listed. Generation untested."
         if record:

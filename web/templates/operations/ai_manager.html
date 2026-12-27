@@ -68,21 +68,16 @@
   </article>
   <article class="op-box">
    <h3>Private previews</h3>
-   <p>{% if ep.enabled and ready %}Enabled for {{ org.name }}. Each CVE requires confirmation.{% elif ready %}Sample passed. Enable individual previews for this organization when approved.{% else %}Run a successful sample to unlock this setting.{% endif %} Use Notifications to review drafts and approve delivery.</p>
+   <p>{% if ep.enabled and ready %}Enabled for {{ org.name }}. Automatic generation requires separate approval in Projects.{% elif ready %}Sample passed. Enable individual previews for this organization when approved.{% else %}Run a successful sample to unlock this setting.{% endif %} Use Notifications to review drafts and approve delivery.</p>
    {% if ready or ep.enabled %}<form method="post" class="op-inline">{% include "operations/ai_fields.html" %}
-   {% if ep.enabled %}<button name="action" value="pause">Pause previews</button>{% else %}<button name="action" value="enable">Enable for {{ org.name }}</button>{% endif %}</form>{% endif %}
+   {% if ep.enabled %}<button name="action" value="pause">Pause previews and automatic drafts</button>{% else %}<button name="action" value="enable">Enable for {{ org.name }}</button>{% endif %}</form>{% endif %}
   </article>
  </div>
  </div>
  {% elif tab == "projects" %}
- <article class="op-box">
-  <div class="op-line"><h2>Project coverage</h2><a href="{% url 'selection' %}">Compare matches →</a></div>
-  <p>Only Selected matches and All matches can be used for a real preview. Choose a rule to change its filters.</p>
-  {% for p in choices %}<div class="op-item"><div><b>{{ p.name }} · {{ p.paused|default:p.mode.label }}</b>
-   <small>{{ p.subscriptions_count }} subscriptions · {{ p.summary }}</small></div>
-   <a href="{% url 'selection_rule' p.pk %}">View rule →</a></div>
-   {% empty %}<p>No accessible projects yet.</p>{% endfor %}
- </article>
+ {% include 'operations/ai_projects.html' %}
+ {% elif tab == "intelligence" %}
+ {% include 'operations/ai_intelligence.html' %}
  {% elif tab == "prompt" %}
  {% include 'operations/ai_prompt.html' %}
  {% else %}
@@ -97,7 +92,7 @@
    <div><dt>Catalog sync</dt><dd>{{ synced|date:"j M, H:i T"|default:"—" }}</dd></div></dl>
    {% if last_failure %}<p>Latest failure · {{ last_failure.note }} · {{ last_failure.finished_at|date:"j M, H:i T" }}</p>{% endif %}
    {% for entry in history %}<div class="op-item">
-    <div><b>{{ entry.get_kind_display }} {% if entry.cve_id %}· {{ entry.cve_id }}{% endif %} · {{ entry.get_state_display }}</b>
+    <div><b>{{ entry.get_kind_display }} {% if entry.kind == "preview" %} · {{ entry.origin|capfirst }} · {{ entry.project.name }}{% endif %}{% if entry.cve_id %}· {{ entry.cve_id }}{% endif %} · {{ entry.get_state_display }}</b>
      <small>{{ entry.created_at|date:"j M Y, H:i:s T" }} · {{ entry.actor.username|default:"Worker" }} · revision {{ entry.revision }} · prompt v{{ entry.prompt_version }}{% if entry.elapsed_ms != None %} · {{ entry.elapsed_ms }} ms{% endif %}</small>
      {{ entry.note }}</div>
     {% if entry.kind != "config" %}<a href="?tab=activity&amp;run={{ entry.pk }}#draft">Inspect {{ entry.pk|stringformat:"s"|slice:":8" }} →</a>{% endif %}
@@ -109,6 +104,6 @@
  <details class="op-box"><summary>System prompt used for this run · v{{ used_prompt.version }}</summary>
  <pre dir="rtl" lang="fa">{{ used_prompt.text }}</pre></details>
  {% endif %}
- {% if run and tab != "projects" %}{% include 'operations/ai_draft.html' %}{% endif %}
+ {% if run and tab != "projects" and tab != "intelligence" %}{% include 'operations/ai_draft.html' %}{% endif %}
 </section>
 {% endblock %}

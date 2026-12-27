@@ -39,9 +39,9 @@ Project managers need notification view and manage permissions plus automation m
 | --- | --- |
 | Immediate factual alerts | New qualifying project events, usually picked up in a few minutes after catalog import. No AI call is required. |
 | Daily factual digest | The next selected local digest time outside quiet hours. One email groups up to 20 items. Bot messages group up to three. Larger digests split automatically. |
-| Approved AI summaries | An organization administrator assigns a project manager. Generate a project preview in [AI Manager](AI-MANAGER.md), then the assigned reviewer compares the public evidence with the Persian draft on **Review**. Approval queues just that version for the chosen recipient. |
+| Approved AI summaries | An organization administrator assigns a project manager. Generate a project preview or enroll a project in [automatic drafting](AI-MANAGER.md#automatic-persian-drafts). The assigned reviewer compares the public evidence with the Persian draft on **Review**. Approval queues just that version for the chosen recipient. |
 
-AI generation remains manual. You can inspect each channel’s wording, reject or edit with a reason, or request a new preview as an authorized site administrator. Edited text needs fresh approval. Automatic factual rules start at activation and use the existing subscription and event selection logic. They do not import historical alerts. An active factual rule tracking withdrawals checks prior recipients even if a withdrawn record loses its product tags. This depends on the retained delivery history and current permissions. Save a route again after changing its selection policy.
+Automatic generation is off by default. Drafting alone never approves a message. The longer internal analysis stays inside OpenCVE. You can inspect each channel’s wording, reject or edit with a reason, or request a new preview as an authorized site administrator. Edited text needs fresh approval. Automatic factual rules start at activation and use the existing subscription and event selection logic. They do not import historical alerts. An active factual rule tracking withdrawals checks prior recipients even if a withdrawn record loses its product tags. This depends on the retained delivery history and current permissions. Save a route again after changing its selection policy.
 
 ## Monitor and recover
 

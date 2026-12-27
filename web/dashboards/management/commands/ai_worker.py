@@ -1,10 +1,11 @@
-"""Private AI call runner. No automatic CVE submissions or message delivery."""
+"""Interactive previews and explicitly authorized Persian drafts. No delivery."""
 import time
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
+from dashboards.ai import automatic
 from dashboards.ai.jobs import process
 
 
@@ -14,11 +15,17 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         heartbeat = None if options["once"] else Path("/tmp/ai-worker").touch
+        next_scan = 0
         while True:
-            close_old_connections()
             if heartbeat:
+                close_old_connections()
                 heartbeat()
+            if time.monotonic() >= next_scan:
+                automatic.maintain(heartbeat)
+                next_scan = time.monotonic() + 45
             worked = process(heartbeat=heartbeat)
+            if not worked and automatic.next_draft():
+                worked = process(heartbeat=heartbeat)
             if options["once"]:
                 return
             if not worked:

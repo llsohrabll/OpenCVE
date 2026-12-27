@@ -120,7 +120,7 @@ class Dashboard(BaseModel):
         )
         return {"widgets": widgets}
 
-from dashboards.ai.models import AIEndpoint, AIPrompt, AIRun  # noqa: E402,F401
+from dashboards.ai.models import AIDraftMatch, AIDraftRule, AIEndpoint, AIPrompt, AIRun  # noqa: E402,F401
 from dashboards.notify.models import (  # noqa: E402,F401
     Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, NoticeAttempt, Suppression, NoticePulse,
 )

@@ -1,0 +1,20 @@
+<div class="ai-letter" dir="rtl" lang="fa">
+ <small>پیش‌نویس تحلیلی · نیازمند بازبینی کارشناس</small>
+ <h3>{{ brief.subject_fa }}</h3>
+ <p>{{ brief.summary_fa }}</p>
+ <dl class="ai-stats">
+  <div><dt>شدت آسیب‌پذیری</dt><dd>{{ severity }}</dd><small dir="ltr">CVSS {{ source.cvss.version }} · {{ source.cvss.score|default:"—" }}</small></div>
+  <div><dt>احتمال بهره‌برداری (EPSS)</dt><dd>{% if source.epss %}<bdi>{{ source.epss.percent }}%</bdi>{% else %}نامشخص{% endif %}</dd><small><bdi>{{ source.epss.date|default:"" }}</bdi></small></div>
+  <div><dt>بهره‌برداری شناخته‌شده (KEV)</dt><dd>{% if source.kev %}در فهرست CISA{% else %}در دادهٔ فعلی ثبت نشده{% endif %}</dd><small><bdi>{{ source.kev.dateAdded|default:"" }}</bdi></small></div>
+ </dl>
+ {% if brief.analysis_fa %}<b>تحلیل فنی و پیش‌نیازها</b><p>{{ brief.analysis_fa }}</p>{% endif %}
+ <b>محصول و نسخه‌های متأثر</b><p>{{ brief.affected_fa }}</p>
+ {% for item in source.evidence %}{% if item.kind == 'affected' %}<small dir="ltr">{{ item.excerpt }}</small>{% endif %}{% endfor %}
+ <b>پیامد احتمالی برای کسب‌وکار</b><p>{{ brief.impact_fa }}</p>
+ <b>اقدامات پیشنهادی و وضعیت وصله</b><ol>{% for step in brief.actions_fa %}<li>{{ step }}</li>{% endfor %}</ol>
+ {% if brief.uncertainties_fa or cautions %}<b>موارد نیازمند بررسی</b><ul>
+ {% for gap in brief.uncertainties_fa %}<li>{{ gap }}</li>{% endfor %}
+ {% for gap in cautions %}<li>{{ gap }}</li>{% endfor %}</ul>{% endif %}
+ <b>منابع رسمی</b><div>{% for label,link in links %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</div>
+ <small>آخرین تغییر رکورد · <bdi>{{ source.updated_at|slice:":10" }}</bdi></small>
+</div>

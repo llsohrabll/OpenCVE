@@ -203,6 +203,7 @@ services:
       OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
       OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
       OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
+      OPENCVE_MITRE_REPO_PATH: /app/repositories/cvelistV5
       FEED_STORAGE: "${FEED_STORAGE:-full}"
       AI_SECRET_KEY: "${AI_SECRET_KEY:-}"
       AI_DESTINATIONS: "${AI_DESTINATIONS:-}"
@@ -228,6 +229,7 @@ services:
       OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
       OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
       OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
+      OPENCVE_MITRE_REPO_PATH: /app/repositories/cvelistV5
       FEED_STORAGE: "${FEED_STORAGE:-full}"
       NOTIFY_SECRET_KEY: "${NOTIFY_SECRET_KEY:-}"
     volumes:

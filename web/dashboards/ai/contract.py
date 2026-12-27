@@ -101,7 +101,7 @@ def validate(raw, record):
         obj = json.loads(raw, object_pairs_hook=unique_object)
     except (ValueError, RecursionError):
         raise InvalidOutput("Expected one JSON object.") from None
-    if not isinstance(obj, dict) or set(obj) != KEYS or type(obj["review_required"]) is not bool:
+    if not isinstance(obj, dict) or set(obj) not in (KEYS, KEYS | {"analysis_fa"}) or type(obj["review_required"]) is not bool:
         raise InvalidOutput("Incorrect Persian email schema.")
     if obj["cve_id"] != record["cve_id"]:
         raise InvalidOutput("CVE identifier mismatch.")
@@ -109,6 +109,8 @@ def validate(raw, record):
     if not isinstance(actions, list) or not 1 <= len(actions) <= 5 or not isinstance(gaps, list) or len(gaps) > 6:
         raise InvalidOutput("Incorrect action or uncertainty list.")
     fields = {k: obj[k] for k in FIELDS}
+    if "analysis_fa" in obj:
+        fields["analysis_fa"] = obj["analysis_fa"]
     fields.update({f"actions_fa[{i}]": a for i, a in enumerate(actions)})
     numbers = numeric_tokens(dump(record))
     for value in [*fields.values(), *gaps]:
@@ -119,6 +121,11 @@ def validate(raw, record):
             raise InvalidOutput("Unexpected markup, address or control character.")
         if numeric_tokens(value) - numbers or set(IDENTIFIER.findall(value)) - {record["cve_id"]}:
             raise InvalidOutput("Unexpected number, version or identifier.")
+    if "analysis_fa" in obj:
+        from .analysis import explicit_claims
+        explicit_claims(dict(fields, uncertainties=" ".join(gaps)), record)
+        if len(obj["analysis_fa"].split()) > 180:
+            raise InvalidOutput("Detailed analysis exceeds 180 words.")
     body = [obj[k] for k in FIELDS[1:4]] + actions + gaps
     if len(obj["subject_fa"]) > 110 or len(obj["chat_fa"]) > 450 or len(" ".join(body).split()) > 180:
         raise InvalidOutput("Email or chat exceeds the length limit.")
@@ -133,6 +140,12 @@ def validate(raw, record):
                 or r["field"] not in fields or r["field"] in seen or not isinstance(r["ids"], list)
                 or not r["ids"] or not all(isinstance(s, str) and s in valid for s in r["ids"])):
             raise InvalidOutput("Unknown evidence or citation field.")
+        if "analysis_fa" in obj:
+            cited = [e for e in record["evidence"] if e["id"] in r["ids"]]
+            words = " ".join(str(e.get(k) or "") for e in cited for k in ("title", "excerpt"))
+            allowed = numeric_tokens(words + " " + record["cve_id"] + " " + dump(record.get("affected")))
+            if numeric_tokens(fields[r["field"]]) - allowed:
+                raise InvalidOutput("A number or version is absent from the cited evidence.")
         seen.add(r["field"])
     if required - seen:
         raise InvalidOutput("Each technical section and action needs a citation.")

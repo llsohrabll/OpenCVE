@@ -12,6 +12,9 @@
 {% block content %}
 <section class="content nw-record">
     {% include 'nightwatch/record.html' %}
+    {% if request.current_organization and user.is_active and user.is_staff and user.is_superuser %}
+      <p class="ops"><a href="{% url 'ai_manager' %}?tab=intelligence&amp;cve={{ cve.cve_id|urlencode }}">Persian intelligence · {{ cve.cve_id }} →</a></p>
+    {% endif %}
     <div class="row">
         <div class="col-md-9">
             <div id="cve-overview">{% include "cves/includes/description.html" %}</div>

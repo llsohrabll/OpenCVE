@@ -1,0 +1,44 @@
+<div class="ai-layout">
+ <div class="ai-stack">
+  <article class="op-box">
+   <div class="op-line"><h2>Automatic Persian drafts</h2><a href="{% url 'selection' %}">Compare matches →</a></div>
+   <p>Enable projects individually. Only new events that pass Smart CVE selection can enter the queue. A reviewer approves delivery separately for each destination.</p>
+   {% if auto_ready %}<div class="ai-note">{{ ep.name }} · {{ ep.model }} · prompt v{{ ep.prompt_version }}<small>{{ available }} of {{ ep.daily_limit }} unique CVEs left today · resets at 00:00 UTC</small></div>
+   {% else %}<p class="ai-note">To start, <a href="?tab=prompt">run a sample</a> with the detailed Persian prompt, then <a href="?tab=connection">enable private previews</a>. Projects stay off until you confirm them here.</p>{% endif %}
+  </article>
+  {% for p in choices %}
+  <article class="op-box">
+   <div class="op-line"><h3>{{ p.name }}</h3><span class="ai-status">{% if p.drafting.enabled %}Automatic drafts on{% else %}Off{% endif %}</span></div>
+   <p>{{ p.paused|default:p.mode.label }} · {{ p.subscriptions_count }} subscriptions</p>
+   <small>{{ p.summary }}</small>
+   {% if p.drafting %}<p>{{ p.drafting.note }}</p>
+    {% if p.drafting.scanned %}<small>Scanned {{ p.drafting.scanned|timesince }} ago · {{ p.waiting }} waiting</small>{% endif %}
+    {% if p.skipped %}<small>Last skipped · {{ p.skipped.cve_id }} · {{ p.skipped.note }}</small>{% endif %}
+   {% endif %}
+   <div class="op-line"><a href="{% url 'selection_rule' p.pk %}">View rule →</a>
+    {% if p.drafting.enabled %}<form method="post" class="op-inline">{% include 'operations/ai_fields.html' %}
+      <input type="hidden" name="project" value="{{ p.pk }}">
+      <button class="ai-light" name="action" value="stop_drafts">Pause drafts</button></form>{% endif %}
+   </div>
+   {% if p.consent %}<details><summary>Review and enable for {{ p.name }}</summary>
+    <p>New matching public CVE records will go to <b>{{ ep.url }}</b> using {{ ep.model }} and prompt v{{ ep.prompt_version }}. Each draft can use up to two requests. You can pause at any time.</p>
+    <form method="post">{% include 'operations/ai_fields.html' %}
+     <input type="hidden" name="project" value="{{ p.pk }}"><input type="hidden" name="consent_token" value="{{ p.consent }}">
+     <label><input type="checkbox" name="consent" value="yes" required> I authorize automatic processing of new public records for {{ p.name }}.</label>
+     <button name="action" value="start_drafts">Start automatic drafts</button>
+    </form>
+   </details>{% endif %}
+  </article>
+  {% empty %}<p>No accessible projects yet.</p>{% endfor %}
+ </div>
+ <aside class="op-box">
+  <h2>What happens next</h2>
+  <ol class="ai-steps">
+   <li><span>1</span><div><b>Check new matches</b><small>The AI worker scans every few minutes. KEV and critical CVEs go first. Repeated matches with identical evidence share one draft.</small></div></li>
+   <li><span>2</span><div><b>Prepare the evidence</b><small>The model receives public CVE fields, product information and available advisory excerpts. Organization names, internal assets and recipient details stay local.</small></div></li>
+   <li><span>3</span><div><a href="?tab=intelligence">Read the analysis →</a><small>Check the source, risk data and message previews. A draft cannot send itself.</small></div></li>
+   <li><span>4</span><div><a href="{% url 'organization_notifications' org_name=org.name %}?tab=review">Open reviewer queue →</a><small>Assign a reviewer in Notifications → Routing to approve a specific recipient.</small></div></li>
+  </ol>
+  <p>Changes to subscriptions, selection rules or destination settings require fresh confirmation. Pausing discards waiting matches. Resuming starts with new events.</p>
+ </aside>
+</div>

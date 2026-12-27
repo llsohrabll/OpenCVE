@@ -5,7 +5,7 @@ from django import forms
 from django.contrib import messages
 from django.core import signing
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,11 +15,11 @@ from django.views.decorators.debug import sensitive_post_parameters
 from dashboards.selection_views import authorized, decorate, sync_time
 from dashboards.workspace import private
 from organizations.models import Organization
-from . import contract, jobs, transport
+from . import analysis, automatic, contract, jobs, transport
 from .models import AIEndpoint, AIRun
 from .streaming import MAX_SECONDS
 
-TABS = {"connection": "Connection", "projects": "Projects", "prompt": "Prompt & preview", "activity": "Activity"}
+TABS = {"connection": "Connection", "projects": "Projects", "prompt": "Prompt & preview", "intelligence": "Persian intelligence", "activity": "Activity"}
 Kind = AIRun.Kind
 State = AIRun.State
 
@@ -91,6 +91,8 @@ def save_connection(request, ep, org):
     form = EndpointForm(request.POST, instance=ep)
     if not form.is_valid():
         return form
+    if not new:
+        automatic.stop_all(ep)
     token = form.cleaned_data["token"]
     if previous != transport.destination(ep):
         ep.credential = ep.pending = ""
@@ -123,6 +125,28 @@ def mutate(request, ctx, ep, action):
         seed_prompt(ep, user)
     if not ep:
         raise jobs.Canceled("Save a connection first.")
+    if action in ("start_drafts", "stop_drafts"):
+        try:
+            pk = uuid.UUID(data.get("project", ""))
+        except ValueError:
+            raise Http404
+        project = get_object_or_404(authorized(request, ctx["org"]), pk=pk)
+        if action == "stop_drafts":
+            rule = get_object_or_404(ep.draft_rules.select_for_update(), project=project, enabled=True)
+            automatic.stop(rule, "Paused by administrator. Starting again only includes new events.")
+            jobs.event(ep, user, "Project drafting paused.")
+        else:
+            if data.get("consent") != "yes":
+                raise jobs.Canceled("Confirm automatic submission of new public records.")
+            try:
+                signature = signing.loads(data.get("consent_token", ""), salt="drafts.start", max_age=900)
+            except signing.BadSignature:
+                raise jobs.Canceled("Confirmation expired. Reload Projects and review the rule again.") from None
+            automatic.enable(ep, project, user, signature)
+            jobs.event(ep, user, "Automatic Persian drafts enabled for a project.")
+        messages.success(request, "Automatic drafts enabled for new events." if action == "start_drafts"
+                         else "Automatic drafts paused. Pending generation stopped.")
+        return go("projects")
     if action in ("revoke", "discard", "pause", "enable"):
         if action == "enable":
             if not jobs.ready(ep):
@@ -131,6 +155,7 @@ def mutate(request, ctx, ep, action):
             ep.save()
             note = "Private previews enabled."
         elif action == "pause":
+            automatic.stop_all(ep)
             ep.enabled = False
             ep.save()
             note = "Private previews paused."
@@ -144,9 +169,12 @@ def mutate(request, ctx, ep, action):
         jobs.event(ep, user, note)
         messages.success(request, note)
         return go("connection")
-    if action in ("prompt", "rollback"):
+    if action in ("prompt", "rollback", "recommended"):
         reason = data.get("reason", "").strip()
         text = data.get("text", "").replace("\r\n", "\n").strip()
+        if action == "recommended":
+            text = contract.DEFAULT_PROMPT
+            reason = "Adopt Persian intelligence template"
         if action == "rollback":
             try:
                 restore = uuid.UUID(data.get("restore", ""))
@@ -195,6 +223,14 @@ def add_status(ctx, ep, runs, request):
         ctx["policy_error"] = str(error)
     recent = runs.exclude(kind=Kind.CONFIG)
     selected = request.GET.get("run")
+    if ctx["tab"] == "intelligence":
+        drafts = recent.filter(kind=Kind.PREVIEW, state=State.OK, revision=ep.revision,
+                               prompt_version=ep.prompt_version, policy_revision=F("project__selection_policy__revision"))
+        query = request.GET.get("cve", "").strip().upper()[:20]
+        if query:
+            drafts = drafts.filter(cve_id__startswith=query)
+        ctx.update(drafts=drafts.select_related("project")[:50], query=query)
+        recent = drafts
     if selected:
         try:
             uid = uuid.UUID(selected)
@@ -219,9 +255,11 @@ def add_status(ctx, ep, runs, request):
     if run and run.draft and run.kind == Kind.PREVIEW:
         try:
             _, record = jobs.public_record(request.user, ep, run.project_id, run.cve_id, run.policy_revision)
-            if contract.digest(record) == run.evidence_hash:
-                ctx["source"] = record
-        except jobs.Canceled:
+            if (contract.digest(record) == run.evidence_hash and run.revision == ep.revision
+                    and run.prompt_version == ep.prompt_version):
+                checked_draft = contract.validate(contract.dump(run.draft), record)
+                ctx.update(analysis.context(record, checked_draft))
+        except (jobs.Canceled, contract.InvalidOutput):
             pass
     elif run and run.kind == Kind.SAMPLE:
         ctx["source"] = contract.SAMPLE
@@ -236,6 +274,8 @@ def add_status(ctx, ep, runs, request):
             version.verdict = tests.get(version.version, "Untested")
         ctx["versions"] = versions
         ctx["default_prompt"] = next(v.text for v in versions if v.version == ep.prompt_version)
+        if ctx["default_prompt"] != contract.DEFAULT_PROMPT:
+            ctx["recommended"] = contract.DEFAULT_PROMPT
 
 
 @sensitive_post_parameters("token")
@@ -257,7 +297,7 @@ def manager(request, ctx):
                 ep = AIEndpoint.objects.select_for_update().filter(organization=org).first()
                 if request.POST.get("revision") != str(ep.revision if ep else 0):
                     return HttpResponse("Configuration changed. Reload before continuing.", status=409)
-                if ep and ep.runs.filter(state__in=jobs.ACTIVE).exists() and action not in ("revoke", "pause"):
+                if ep and ep.runs.filter(state__in=jobs.ACTIVE).exists() and action not in ("revoke", "pause", "stop_drafts"):
                     raise jobs.Canceled("A call is still in progress.")
                 response = mutate(request, ctx, ep, action)
                 if response:
@@ -279,6 +319,22 @@ def manager(request, ctx):
         ctx["synced"] = sync_time()
     if ep:
         add_status(ctx, ep, permitted_runs(ep, projects), request)
+        if tab == "projects":
+            can_start = ctx.get("ready") and ep.enabled and automatic.sample_passed(ep)
+            ctx["auto_ready"] = can_start
+            rules = {r.project_id: r for r in ep.draft_rules.filter(project__in=projects)}
+            for project in ctx["choices"]:
+                rule = rules.get(project.pk)
+                project.drafting = rule
+                if rule:
+                    project.waiting = rule.matches.filter(state="waiting").count()
+                    project.skipped = rule.matches.filter(state="skipped").order_by("-updated_at").first()
+                if can_start and not (rule and rule.enabled):
+                    try:
+                        signature = automatic.confirmation(ep, project, request.user, rule)
+                        project.consent = signing.dumps(signature, salt="drafts.start")
+                    except (jobs.Canceled, transport.Failure):
+                        pass
     if ctx.get("error") and request.POST.get("action") == "prompt":
         ctx["default_prompt"] = request.POST.get("text", "")[:12000]
         ctx["reason"] = request.POST.get("reason", "")[:240]

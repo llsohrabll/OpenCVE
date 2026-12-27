@@ -6,8 +6,9 @@
  <p>{{ detail.route.project.name }} → {{ detail.route.recipient }} · Revision {{ detail.last.version|default:0 }}</p>
  <small>Compare the wording with the evidence. Approval queues this version for the recipient above.</small>
  {% if draft.review_required %}<p class="ai-note">Additional review needed. Check missing facts and any conflicting evidence.</p>{% endif %}
- <details open><summary>Public source record</summary><p>{{ source.evidence.0.excerpt }}</p><small>{{ source.affected|join:", " }} · {{ source.updated_at }}</small>
+ <details open><summary>Public source record</summary>{% for item in source.evidence %}<p><b>{{ item.id }}</b> · {{ item.excerpt }}</p>{% endfor %}<small>{{ source.affected|join:", " }} · {{ source.updated_at }}</small>
  <a href="https://www.cve.org/CVERecord?id={{ source.cve_id }}" target="_blank" rel="noopener noreferrer">Check the official record →</a></details>
+ <details{% if draft.analysis_fa %} open{% endif %}><summary>Internal Persian analysis and official sources</summary>{% include 'operations/ai_analysis.html' %}</details>
  <div class="ai-letter" dir="rtl" lang="fa">
  {% if detail.route.recipient.channel.provider == 'smtp' %}
  <h3>{{ draft.subject_fa }}</h3><p>{{ draft.summary_fa }}</p><b>شرایط اثرگذاری</b><p>{{ draft.affected_fa }}</p>
@@ -31,7 +32,7 @@
  {% else %}<article class="op-box"><h2>Assigned drafts</h2><p>Open a Persian draft to compare it with the source, make changes or approve one specific recipient.</p>
  {% if site_admin %}<a href="{% url 'ai_manager' %}?tab=prompt">Create a preview in AI Manager →</a>{% endif %}</article>{% endif %}
  </div>
- <aside class="op-box"><h2>Recent previews</h2><small>Latest 25 per assigned rule</small>
+ <aside class="op-box"><h2>Recent drafts</h2><small>Latest 25 per assigned rule</small>
  {% for item in queue %}<p><a href="?tab=review&amp;route={{ item.route.pk }}&amp;run={{ item.run.pk }}">{{ item.run.cve_id }} · {{ item.route.recipient.alias }}</a>
  <small>{{ item.route.project.name }} · {{ item.last.get_state_display|default:"Awaiting review" }} · {{ item.run.created_at|timesince }} ago</small></p>
  {% empty %}<p>No AI drafts assigned to you. Choose a reviewer in <a href="?tab=routing">Routing</a> and generate a project preview.</p>{% endfor %}</aside>

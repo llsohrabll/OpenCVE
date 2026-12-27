@@ -2,7 +2,7 @@
 
 Open **Administration → AI Manager** at `/admin/ai-manager/`. Use an active staff superuser who has accepted an owner or admin membership in the selected organization. Each organization has one independent connection, credential, prompt history, activity log and quota.
 
-**Level 2 is for deliberate previews.** Checks and previews run on `ai-worker`. Project selection does not automatically schedule inference. The AI worker cannot send messages or read Airflow report credentials. To deliver a reviewed preview, set up a recipient and an assigned reviewer in the [Notifications Center](NOTIFICATIONS.md). The normal CVE pipeline runs without AI. A model response always needs a human review.
+**Level 4 adds opt-in Persian drafting.** Checks, individual previews and automated drafting run on `ai-worker`. Project selection alone does not authorize inference. The AI worker cannot send messages or read Airflow report credentials. To deliver a reviewed preview, set up a recipient and an assigned reviewer in the [Notifications Center](NOTIFICATIONS.md). The normal CVE pipeline runs without AI. A model response always needs a human review.
 
 ## Prepare a destination
 
@@ -18,7 +18,7 @@ Open **Administration → AI Manager** at `/admin/ai-manager/`. Use an active st
 
 Use lowercase names and canonical IPs. Approve every DNS answer individually. An IP-only connection needs a certificate valid for that IP. For an internal CA, place its public PEM bundle at `docker/ai-trust/ca.crt` with read access for the container user. Keep private keys outside this directory. Use an approved HTTPS gateway if the model only speaks HTTP. Restrict outbound access at the network layer as well.
 
-4. On an existing installation, rebuild and start the updated services. The installer applies `dashboards.0005_ai_manager` and `dashboards.0006_ai_routing` and collects static assets. Keep the same Compose project name and database volumes.
+4. On an existing installation, rebuild and start the updated services. The installer applies `dashboards.0005_ai_manager` through `dashboards.0008_persian_intelligence` and collects static assets. Keep the same Compose project name and database volumes.
 
 ```sh
 python3 deploy.py validate
@@ -51,6 +51,23 @@ The Persian prompt asks for the component, vulnerability class, prerequisites, e
 
 The allowlist and numeric connection checks are independent of form validation. Redirects, mixed unapproved DNS answers, loopback and link-local destinations are rejected. See [OWASP guidance on outbound request validation](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
+## Automatic Persian drafts
+
+Open **Administration → AI Manager**. Each organization starts with automatic processing off. The generation worker has no channel credentials. Notifications still requires a verified recipient, a route and a human decision for each AI message.
+
+1. In **Prompt & preview**, inspect the editable system prompt. On an existing installation, expand **Recommended Persian intelligence prompt** if shown. Save the new version after checking your custom instructions. Your prior versions remain available. A custom prompt must also return `analysis_fa` with its own evidence IDs for automatic drafting. Older prompts still support individual short previews.
+2. Configure and verify the destination under **Connection**. Run a synthetic sample. Check the detailed Persian analysis appears, then enable private previews.
+3. In **Smart CVE selection**, configure a subscribed project as **Selected matches** or **All matches**. Use **Compare matches** to estimate volume. Off, empty, disabled and preview-only projects stay excluded.
+4. Return to **AI Manager → Projects**, expand **Review and enable** for one pilot project, check its destination, rule and daily allowance, then confirm **Start automatic drafts**. The signed confirmation expires in 15 minutes. A sample or a project selection rule never enrolls a project by itself.
+5. The existing worker checks for new matches every few minutes after catalog import. It prioritizes KEV, then Critical, then other eligible events. It uses a saved scan time and rechecks the previous 26 hours for late arrivals. Activation and reactivation begin with new events only. Waiting matches expire after 30 days. The per-organization daily budget resets at midnight UTC. Additional records wait for the next window. One model attempt may retry once if the output fails validation.
+6. In **Persian intelligence**, search by CVE ID and compare the affected products, versions, impact, remediation, uncertainty and evidence IDs. CVSS, EPSS, KEV and official links come from the application. The worker reads locally available CVE Program CNA version ranges, solutions and workaround excerpts. It omits ambiguous ranges and keeps reference URLs out of model input. A reference tagged as a patch does not prove which version fixes the issue. Verify the vendor advisory before acting.
+7. For overlapping subscriptions the worker stores a project-specific association with a validated draft when organization, destination revision, prompt and evidence match. It makes no second model call. No project names or other projects’ routing settings are inserted into the text.
+8. The analysis view and reviewer screen show the Persian technical assessment internally. **Email** contains the concise summary, risk data, actions and official references. **Telegram** and **Bale** use the short Persian alert. Only **Notifications → Review** can approve a specific message and destination. Model text is never an instruction to send. Automatic factual alerts and digests retain their own independent controls.
+
+**Pausing and recovery.** Pause one project in **Projects** or pause the organization from **Connection**. Waiting matches are discarded and in-flight automatic results are canceled locally. A request that already reached the provider cannot be recalled. Changes to the selection policy, subscription scope, prompt or endpoint require fresh approval. Inspect failures and held responses in **Activity**. Correct the issue and run a sample before restarting a paused connection. Recheck a changed record with a fresh preview. The system checks syntax, cited fields, numeric consistency and common unsupported claims. Reviewers remain responsible for technical accuracy.
+
+**Upgrades.** Back up the database and protected `.env`. Use the same Compose project, run the build and startup commands above, then confirm `docker compose ps webserver ai-worker notification-worker`. The two workers need read-only access to the same catalog and CVE Program checkout as the web service. The supplied Compose file sets those paths. No extra service or token is needed beyond the configured AI destination.
+
 ## Preview a project CVE
 
 1. In **Projects**, choose **View rule**. In Smart CVE selection save **Selected matches** or **All matches**. Off and Preview only remain excluded. Compare the last 30 days to find a qualifying CVE.
@@ -61,4 +78,4 @@ The allowlist and numeric connection checks are independent of form validation. 
 
 **Data retention.** PostgreSQL stores the encrypted token, versioned prompts, run metadata and validated drafts. Request bodies, authorization headers and raw provider errors are excluded from activity logs. Protect the database and backups. Review the AI provider's own retention policy before activation.
 
-Run `python manage.py test dashboards.test_ai dashboards.test_selection` using an isolated PostgreSQL test database. Tests include a temporary TLS endpoint and generated credentials. No company model is required.
+Run `python manage.py test dashboards.test_ai dashboards.test_ai_streaming dashboards.test_selection dashboards.test_intelligence dashboards.test_notify` using an isolated PostgreSQL test database. Tests include a temporary TLS endpoint and generated credentials. No company model is required.

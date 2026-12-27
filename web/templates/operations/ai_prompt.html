@@ -7,6 +7,11 @@
    <label>Why are you changing the prompt?<input name="reason" value="{{ reason }}" required maxlength="240"></label>
    <button name="action" value="prompt">Save new version</button>
   </form>
+  {% if recommended %}<details><summary>Recommended Persian intelligence prompt</summary>
+   <p>Inspect the built-in version below. Applying it preserves your existing versions, pauses automatic drafting and requires a fresh sample.</p>
+   <pre dir="rtl" lang="fa">{{ recommended }}</pre>
+   <form method="post">{% include 'operations/ai_fields.html' %}<button name="action" value="recommended">Save as a new version</button></form>
+  </details>{% endif %}
   {% if versions %}<h3>Version history</h3>
    {% for v in versions %}<details><summary>v{{ v.version }} · {{ v.verdict }} · {{ v.author.username|default:"Former administrator" }} · {{ v.created_at|date:"j M Y" }}</summary>
     <p>{{ v.reason }}</p><pre dir="rtl" lang="fa">{{ v.text }}</pre>

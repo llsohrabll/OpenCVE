@@ -1,0 +1,33 @@
+<div class="ai-layout">
+ <div class="ai-stack">
+ {% if source and run %}
+  <article class="op-box">
+   <header class="op-line"><h2><a href="{% url 'cve' source.cve_id %}">{{ source.cve_id }}</a></h2><span class="ai-status">Private draft</span></header>
+   <p>{{ run.project.name }} · {{ run.finished_at|date:"j M Y, H:i T" }} · prompt v{{ run.prompt_version }}</p>
+   {% include "operations/ai_analysis.html" %}
+   <details><summary>Source evidence and citations</summary>
+   {% for item in source.evidence %}<p><b>{{ item.id }} · {{ item.publisher }} · {{ item.date }}</b><br>{{ item.excerpt }}</p>{% endfor %}
+   {% for ref in brief.evidence_ids %}<small>{{ ref.field }} · {{ ref.ids|join:", " }}</small>{% endfor %}</details>
+   <a href="{% url 'organization_notifications' org_name=org.name %}?tab=review&amp;run={{ run.pk }}">Review assigned destinations →</a>
+  </article>
+  <article class="op-box"><h2>Message previews</h2>
+   <p>The delivery worker adds the recipient’s unsubscribe link to email. No message is sent from here.</p>
+   {% for name,body in previews %}<details{% if forloop.first %} open{% endif %}><summary>{{ name }}</summary><pre dir="rtl" lang="fa">{{ body }}</pre></details>{% endfor %}
+  </article>
+ {% elif run %}<article class="op-box"><h2>Evidence changed</h2><p>We hid the previous draft. Inspect the current public record before using it.</p><a href="?tab=prompt">Inspect current evidence →</a></article>
+ {% else %}<article class="op-box"><h2>{% if query %}No draft for {{ query }}{% else %}Your Persian intelligence library{% endif %}</h2>
+  <p>Validated drafts appear here with technical analysis, affected versions, business impact, remediation, source citations and three message previews.</p>
+  <div class="op-line"><a href="?tab=projects">Choose projects →</a><a href="?tab=prompt">Preview one CVE →</a></div>
+ </article>{% endif %}
+ </div>
+ <aside class="op-box"><h2>Recent drafts</h2>
+  <form method="get" class="op-inline"><input type="hidden" name="tab" value="intelligence">
+   <label>CVE ID<input name="cve" maxlength="20" value="{{ query }}" placeholder="CVE-YYYY-…"></label><button>Search</button>
+   {% if query %}<a href="?tab=intelligence">Clear</a>{% endif %}</form>
+  <small>Latest 50 · current AI and project settings</small>
+  {% for entry in drafts %}<div class="op-item"><div>
+   <a href="?tab=intelligence&amp;run={{ entry.pk }}{% if query %}&amp;cve={{ query|urlencode }}{% endif %}"{% if run.pk == entry.pk %} aria-current="true"{% endif %}>{{ entry.cve_id }}</a>
+   <small>{{ entry.project.name }} · {{ entry.origin|capfirst }} · {{ entry.finished_at|timesince }} ago</small>
+  </div></div>{% empty %}<p>No matching drafts.</p>{% endfor %}
+ </aside>
+</div>

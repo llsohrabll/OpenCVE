@@ -81,6 +81,7 @@ class AIRun(BaseModel):
     evidence_hash = models.CharField(max_length=64, blank=True)
     policy_revision = models.PositiveIntegerField(null=True)
     draft = models.JSONField(default=dict)
+    origin = models.CharField(max_length=12, default="manual")
     finished_at = models.DateTimeField(null=True)
 
     class Meta:
@@ -89,3 +90,33 @@ class AIRun(BaseModel):
             models.UniqueConstraint(fields=["endpoint"], condition=models.Q(state__in=["queued", "running"]),
                                     name="ai_one_active_call")
         ]
+
+
+class AIDraftRule(BaseModel):
+    """Explicit, revocable consent for one selection policy and endpoint revision."""
+    endpoint = models.ForeignKey(AIEndpoint, on_delete=models.CASCADE, related_name="draft_rules")
+    project = models.OneToOneField("projects.Project", on_delete=models.CASCADE, related_name="draft_rule")
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    enabled = models.BooleanField(default=False)
+    binding = models.CharField(max_length=64)
+    starts = models.DateTimeField()
+    scanned = models.DateTimeField(null=True)
+    note = models.CharField(max_length=200, blank=True)
+
+
+class AIDraftMatch(BaseModel):
+    """A project association, without model inputs, user data or destination details."""
+    rule = models.ForeignKey(AIDraftRule, on_delete=models.CASCADE, related_name="matches")
+    cve_id = models.CharField(max_length=20)
+    event = models.DateTimeField()
+    rank = models.PositiveSmallIntegerField(default=0)
+    state = models.CharField(max_length=12, default="waiting")
+    note = models.CharField(max_length=180, blank=True)
+    deferred_until = models.DateTimeField(null=True)
+    run = models.OneToOneField(AIRun, on_delete=models.SET_NULL, null=True, related_name="draft_match")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["rule", "cve_id", "event"], name="ai_distinct_match"),
+        ]
+        indexes = [models.Index(fields=["state", "deferred_until"], name="ai_match_backlog")]
