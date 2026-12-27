@@ -1,6 +1,6 @@
 # Notifications Center
 
-Open **Notifications** next to Projects. An administrator can also use `/admin/notifications/`. Each organization has its own connections, recipients, project rules, reviews and delivery history. Existing OpenCVE project actions, Airflow SMTP and system incident alerts remain independent. Check for overlapping audiences before enabling a second delivery method.
+Open **Settings → Notifications** in the sidebar. An administrator can also use `/admin/notifications/`. Each organization has its own connections, recipients, project rules, reviews and delivery history. Existing OpenCVE project actions, Airflow SMTP and system incident alerts remain independent. Check for overlapping audiences before enabling a second delivery method.
 
 ## What to ask the mail team
 

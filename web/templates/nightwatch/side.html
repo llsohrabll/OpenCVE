@@ -21,7 +21,6 @@
     <a class="{% is_active_link 'home'  %}" href="{% url 'home'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Dashboard</a>
     {% if request.current_organization %}
     <a class="{% is_active_link 'list_projects' 'project' 'create_project' 'edit_project' 'project_members' 'notifications' 'reports' 'report' 'subscriptions' 'project_vulnerabilities' 'automations' 'automation_overview' 'automation_configuration' 'automation_executions' 'create_notification' 'edit_notification' 'create_automation' 'automation_execution_detail' %}" href="{% url 'list_projects' org_name=request.current_organization.name %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 11h18"/></svg>Projects</a>
-    <a class="{% is_active_link 'organization_notifications' %}" href="{% url 'organization_notifications' org_name=request.current_organization.name %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20h4"/></svg>Notifications</a>
     <a class="{% is_active_link 'selection' 'selection_rule' %}" href="{% url 'selection' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg>Smart CVE selection</a>
     {% if accessible_projects %}
      <details class="nw-projects"{% if project %} open{% endif %}>
@@ -46,6 +45,9 @@
     <a class="{% is_active_link 'statistics'  %}" href="{% url 'statistics'  %}"><svg aria-hidden="true"><use href="#i-bars"/></svg>Statistics</a>
     <a href="{% url 'public_overview' %}"><svg aria-hidden="true"><use href="#i-external"/></svg>CVE feed</a>
     <h2>Settings</h2>
+    {% if request.current_organization %}
+    <a class="{% is_active_link 'organization_notifications' %}" href="{% url 'organization_notifications' org_name=request.current_organization.name %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20h4"/></svg>Notifications</a>
+    {% endif %}
     <a class="{% is_active_link 'list_organizations' 'create_organization' 'edit_organization' 'edit_organization_members' 'edit_organization_tokens' 'edit_organization_audit_logs' %}" href="{% url 'list_organizations'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18 M5 21V3h10v18 M15 8h4v13 M9 7h2 M9 11h2 M9 15h2"/></svg>Organizations</a>
     <a class="{% is_active_link 'tags' 'create_tag' 'edit_tag' 'delete_tag' %}" href="{% url 'tags'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v8l9 9 9-9-9-9H4a1 1 0 0 0-1 1z M8 8h.1"/></svg>Tags</a>
     <a class="{% is_active_link 'settings_profile' 'settings_password' 'account_email' 'settings_social' 'settings_account' 'mfa_index' %}" href="{% url 'settings_profile'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>Profile</a>
