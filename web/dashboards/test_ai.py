@@ -190,6 +190,22 @@ class ManagerTests(TestCase):
         self.cve.save()
         self.assertContains(self.send(self.inspect().context["approval"]), "limit reached")
 
+    def test_public_title_and_vector_use_selected_rating(self):
+        cve = self.cve
+        cve.title = "RCE in Example Server https://example.org owner@example.org"
+        cve.metrics = {"cvssV3_1": {"data": {"score": "bad", "vector": "CVSS:3.1/AV:L"}},
+                       "cvssV4_0": {"data": {"score": 9.2, "vector": "CVSS:4.0/AV:N/AC:L"}}}
+        record = contract.evidence(cve)
+        source = record["evidence"][0]
+        self.assertIn("RCE in Example Server", source["title"])
+        self.assertNotIn("example.org", source["title"])
+        self.assertIn("Example service.", source["excerpt"])
+        self.assertEqual(source["cvss_attack_vector"], "Network")
+        cve.metrics["cvssV4_0"]["data"]["vector"] = {"private": "skip"}
+        self.assertIsNone(contract.evidence(cve)["evidence"][0]["cvss_attack_vector"])
+        cve.title = "Updated headline"
+        self.assertNotEqual(contract.digest(record), contract.digest(contract.evidence(cve)))
+
     def test_stale_evidence_and_policy(self):
         self.sample()
         token = self.inspect().context["approval"]
@@ -293,6 +309,7 @@ class ManagerTests(TestCase):
             self.assertEqual(body["model"], MODEL)
             self.assertEqual(body["reasoning_effort"], "none")
             self.assertNotIn("max_tokens", body)
+            self.assertIs(body["stream"], True)
         self.post("sample")
         reply = {**chat(), "model": "upstream/service-v2"}
         with patch.object(transport, "request", return_value=reply):
@@ -303,13 +320,19 @@ class ManagerTests(TestCase):
         self.assertFalse(jobs.ready(ep))
 
     def test_bad_routing_settings_and_gateway_status(self):
-        for opt in ({"response_model": "unsupported *"}, {"reasoning_effort": "other"}, {"seconds": 181}):
+        for opt in ({"response_model": "unsupported *"}, {"reasoning_effort": "other"}, {"seconds": 221}):
             self.post("save", **{**self.settings_data, **opt})
             self.assertFalse(AIEndpoint.objects.exists())
         with self.assertRaisesRegex(transport.Failure, "timed out"):
             transport.status(524, True)
 
     def test_https_sample_with_ephemeral_internal_ca(self):
+        self._https_sample(False)
+
+    def test_https_stream_with_ephemeral_internal_ca(self):
+        self._https_sample(True)
+
+    def _https_sample(self, as_stream):
         # The only connection in this test is a temporary local TLS fixture.
         import tempfile
         import threading
@@ -328,9 +351,14 @@ class ManagerTests(TestCase):
             def do_POST(self):
                 received.append((self.path, self.headers.get("Authorization"),
                                  json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-                data = contract.dump(chat()).encode()
+                if as_stream:
+                    from .test_ai_streaming import DONE, frame
+                    text = contract.dump(answer())
+                    data = frame(text[:20], model=MODEL) + frame(text[20:], model=MODEL, finish="stop") + DONE
+                else:
+                    data = contract.dump(chat()).encode()
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8" if as_stream else "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -355,7 +383,7 @@ class ManagerTests(TestCase):
             server_thread = threading.Thread(target=server.handle_request, daemon=True)
             server_thread.start()
             port = server.server_port
-            self.settings_data["port"] = port
+            self.settings_data.update(port=port, seconds=220)
             with patch.dict(os.environ, AI_DESTINATIONS=DEST.replace(":443", f":{port}")), \
                     patch.object(transport, "CA_FILE", crt):
                 ep = self.save()
@@ -365,6 +393,8 @@ class ManagerTests(TestCase):
                 run = ep.runs.get(kind="sample")
                 self.assertEqual(run.state, "ok", run.note)
                 self.assertEqual(len(run.steps), 5)
+                self.assertEqual(run.draft, answer())
+                self.assertTrue(received[0][2]["stream"])
             server_thread.join(8)
         self.assertEqual(received[0][0], "/v1/chat/completions")
         self.assertTrue(received[0][1] == "Bearer " + TOKEN)

@@ -17,6 +17,7 @@ from dashboards.workspace import private
 from organizations.models import Organization
 from . import contract, jobs, transport
 from .models import AIEndpoint, AIRun
+from .streaming import MAX_SECONDS
 
 TABS = {"connection": "Connection", "projects": "Projects", "prompt": "Prompt & preview", "activity": "Activity"}
 Kind = AIRun.Kind
@@ -35,7 +36,7 @@ class EndpointForm(forms.ModelForm):
             "domain": forms.TextInput(attrs={"placeholder": "model.example.org"}),
             "model": forms.TextInput(attrs={"placeholder": "Exact model ID"}),
             "response_model": forms.TextInput(attrs={"placeholder": "Same as request"}),
-            "seconds": forms.NumberInput(attrs={"min": 5, "max": 180}),
+            "seconds": forms.NumberInput(attrs={"min": 5, "max": MAX_SECONDS}),
             "daily_limit": forms.NumberInput(attrs={"min": 1, "max": 500}),
         }
 
@@ -60,7 +61,7 @@ class EndpointForm(forms.ModelForm):
                 transport.safe_ip(data["ip"])
             except transport.Failure as exc:
                 self.add_error("ip", str(exc))
-        for field, low, high in (("seconds", 5, 180), ("daily_limit", 1, 500), ("port", 1, 65535)):
+        for field, low, high in (("seconds", 5, MAX_SECONDS), ("daily_limit", 1, 500), ("port", 1, 65535)):
             if field in data and not low <= data[field] <= high:
                 self.add_error(field, f"Choose a value from {low} to {high}.")
         for field in ("model", "response_model"):

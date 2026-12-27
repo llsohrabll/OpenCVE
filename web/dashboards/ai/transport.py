@@ -14,6 +14,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 
 from .contract import InvalidOutput, digest, dump, validate
+from .streaming import Failure, read_chat
 
 STAGES = ("Destination", "Network", "TLS", "API and token", "Model and Persian output")
 CA_FILE = Path("/app/ai-trust/ca.crt")
@@ -21,10 +22,6 @@ LIMIT = 256 * 1024
 DNS = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}")
 PATH = re.compile(r"(?:/[a-zA-Z0-9_-]+){1,6}")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:_/-]{0,149}")
-
-
-class Failure(Exception):
-    """Only application-authored messages may reach activity history."""
 
 
 def key():
@@ -168,16 +165,21 @@ def request(ep, body, progress, guard):
                 # Never use the default HTTPConnection reconnect path or environment proxies.
                 connection.auto_open = False
                 token = decrypt(ep)
+                streaming = bool(body and body.get("stream"))
+                accept = "text/event-stream, application/json" if streaming else "application/json"
                 headers = {"Host": ep.authority, "Authorization": "Bearer " + token,
-                           "Accept": "application/json", "Connection": "close", "Content-Type": "application/json"}
+                           "Accept": accept, "Connection": "close", "Content-Type": "application/json"}
                 operation = "/chat/completions" if body else "/models"
                 with deadline(ep.seconds):
                     connection.request("POST" if body else "GET", ep.path + operation,
                                        dump(body).encode() if body else None, headers)
                     with connection.getresponse() as response:
                         status(response.status, bool(body))
-                        if response.headers.get_content_type() != "application/json":
-                            raise Failure("Expected an application/json API response.")
+                        mime = response.headers.get_content_type()
+                        if streaming and mime == "text/event-stream":
+                            return read_chat(response, ep.response_model or ep.model, token, progress, guard)
+                        if mime != "application/json":
+                            raise Failure("Unexpected AI response content type.")
                         payload = response.read(LIMIT + 1)
                     if len(payload) > LIMIT:
                         raise Failure("Response exceeded the size limit.")
@@ -211,7 +213,7 @@ def execute(ep, prompt, record, progress, guard):
             raise Failure("Model ID missing from the list. Verify its exact name.")
         progress(3, "Model listed. Run a sample to verify generation.")
         return {}
-    body = {"model": ep.model, "stream": False, "messages": [
+    body = {"model": ep.model, "stream": True, "messages": [
         {"role": "system", "content": prompt},
         {"role": "user", "content": dump(record)},
     ]}
@@ -223,8 +225,11 @@ def execute(ep, prompt, record, progress, guard):
         try:
             if data.get("model") != (ep.response_model or ep.model):
                 raise Failure("Response model does not match the configured ID.")
-            message = data["choices"][0]["message"]
-            if message.get("tool_calls") or message.get("function_call"):
+            choice = data["choices"][0]
+            if choice.get("finish_reason") not in (None, "stop"):
+                raise Failure("Model stopped before producing a complete draft.")
+            message = choice["message"]
+            if message.get("tool_calls") or message.get("function_call") or message.get("refusal"):
                 raise Failure("Unexpected tool call.")
             result = validate(message["content"], record)
         except (KeyError, IndexError, TypeError, AttributeError):

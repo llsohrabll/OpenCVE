@@ -5,6 +5,7 @@ import re
 import unicodedata
 from pathlib import Path
 
+from dashboards.insights import VECTOR, dimensions
 from dashboards.selection import REJECTED, VERSIONS, mapping, rating
 
 DEFAULT_PROMPT = Path(__file__).with_name("prompt_fa.txt").read_text(encoding="utf-8").strip()
@@ -61,7 +62,11 @@ def evidence(cve):
     kev = data("kev").get("dateAdded")
     affected = sorted({public_text(key.replace("$PRODUCT$", " / "), 128)
                        for key in cve.vendors if isinstance(key, str) and "$PRODUCT$" in key})[:24]
+    title = public_text(cve.title, 400)
     excerpt = public_text(cve.description, 2500)
+    # Share only the public attack-vector label from the score selected above.
+    vector = next((data(key).get("vector") for key, v in VERSIONS if v == version), None)
+    av = dimensions(vector)[0] if isinstance(vector, str) else "?"
     return {
         "cve_id": cve.cve_id,
         "record_status": "withdrawn" if REJECTED.match(excerpt) else "published",
@@ -71,7 +76,8 @@ def evidence(cve):
         "epss": {"percent": pct, "date": public_text(epss.get("date"), 10) or None} if pct is not None else None,
         "kev": {"dateAdded": public_text(kev, 10)} if kev else None,
         "evidence": [{"id": "S1", "publisher": "OpenCVE", "date": cve.updated_at.date().isoformat(),
-                      "excerpt": excerpt or public_text(cve.title, 400) or None}],
+                      "title": title or None, "excerpt": excerpt or title or None,
+                      "cvss_attack_vector": dict(VECTOR)[av] if av != "?" else None}],
     }
 
 

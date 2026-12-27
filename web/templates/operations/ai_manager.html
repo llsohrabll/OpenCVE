@@ -28,6 +28,7 @@
    <small>Leave blank for the same ID. If a router reports its underlying model, enter that exact ID. Only the expected response is accepted.</small>
    {% if ep.model %}<code>{{ ep.url }}</code>{% endif %}
    <div class="ai-pair"><label>Timeout in seconds {{ form.seconds }}</label><label>Unique CVEs per UTC day {{ form.daily_limit }}</label></div>
+   <small>Chat requests use streaming. The timeout covers the full response. Drafts appear only after validation.</small>
    <h3>Bearer credential</h3>
    <p>{% if ep.pending %}Replacement waiting for a successful sample.{% elif ep.credential %}Stored · Last verified rotation {{ ep.rotated_at|date:"j M Y, H:i T" }}{% else %}No credential stored.{% endif %}</p>
    <label>{% if ep.credential or ep.pending %}Replace token{% else %}API token{% endif %} {{ form.token }}</label>
