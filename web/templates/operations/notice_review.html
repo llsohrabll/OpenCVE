@@ -1,0 +1,38 @@
+<div class="ai-layout">
+ <div class="ai-stack">
+ {% if detail %}
+ <article class="op-box">
+ <div class="op-line"><h2>{{ source.cve_id }}</h2><a href="?tab=review">All drafts</a></div>
+ <p>{{ detail.route.project.name }} → {{ detail.route.recipient }} · Revision {{ detail.last.version|default:0 }}</p>
+ <small>Compare the wording with the evidence. Approval queues this version for the recipient above.</small>
+ {% if draft.review_required %}<p class="ai-note">Additional review needed. Check missing facts and any conflicting evidence.</p>{% endif %}
+ <details open><summary>Public source record</summary><p>{{ source.evidence.0.excerpt }}</p><small>{{ source.affected|join:", " }} · {{ source.updated_at }}</small>
+ <a href="https://www.cve.org/CVERecord?id={{ source.cve_id }}" target="_blank" rel="noopener noreferrer">Check the official record →</a></details>
+ <div class="ai-letter" dir="rtl" lang="fa">
+ {% if detail.route.recipient.channel.provider == 'smtp' %}
+ <h3>{{ draft.subject_fa }}</h3><p>{{ draft.summary_fa }}</p><b>شرایط اثرگذاری</b><p>{{ draft.affected_fa }}</p>
+ <b>پیامد</b><p>{{ draft.impact_fa }}</p><b>اقدام پیشنهادی</b>{% for line in draft.actions_fa %}<p>{{ line }}</p>{% endfor %}
+ {% for line in draft.uncertainties_fa %}<p>{{ line }}</p>{% endfor %}
+ {% else %}<p>{{ draft.chat_fa }}</p>{% endif %}</div>
+ <small>{{ source.cve_id }} · CVSS {{ source.cvss.score|default:"—" }} · KEV {{ source.kev.dateAdded|default:"—" }} · The worker adds verified facts and reference links.</small>
+ {% for name,body in previews %}<details><summary>{{ name }} preview</summary><pre dir="rtl" lang="fa">{{ body }}</pre></details>{% endfor %}
+ <form method="post">{% include 'operations/notice_fields.html' %}
+ <label>Decision note · required to reject<input name="reason" maxlength="240"></label>
+ <div class="op-line"><button name="action" value="approve">Approve and queue</button><button name="action" value="reject">Reject</button></div></form>
+ <details><summary>Edit Persian draft</summary><form method="post">{% include 'operations/notice_fields.html' %}
+ {% for key,value in fields %}<label>{{ key }}<textarea name="{{ key }}" dir="rtl" lang="fa" required>{{ value }}</textarea></label>{% endfor %}
+ <label>Actions · one per line<textarea name="actions_fa" dir="rtl" lang="fa" required>{% for line in draft.actions_fa %}{{ line }}{% if not forloop.last %}
+{% endif %}{% endfor %}</textarea></label>
+ <label>Uncertainties · one per line<textarea name="uncertainties_fa" dir="rtl" lang="fa">{% for line in draft.uncertainties_fa %}{{ line }}{% if not forloop.last %}
+{% endif %}{% endfor %}</textarea></label>
+ <label>Reason for edit<input name="reason" maxlength="240" required></label><button name="action" value="edit">Save for review</button></form></details>
+ {% if site_admin %}<details><summary>Request another draft</summary><form method="post">{% include 'operations/notice_fields.html' %}<p>Send this public CVE record to the configured AI destination again.</p><button name="action" value="regenerate">Generate new preview</button></form></details>{% endif %}
+ </article>
+ {% else %}<article class="op-box"><h2>Assigned drafts</h2><p>Open a Persian draft to compare it with the source, make changes or approve one specific recipient.</p>
+ {% if site_admin %}<a href="{% url 'ai_manager' %}?tab=prompt">Create a preview in AI Manager →</a>{% endif %}</article>{% endif %}
+ </div>
+ <aside class="op-box"><h2>Recent previews</h2><small>Latest 25 per assigned rule</small>
+ {% for item in queue %}<p><a href="?tab=review&amp;route={{ item.route.pk }}&amp;run={{ item.run.pk }}">{{ item.run.cve_id }} · {{ item.route.recipient.alias }}</a>
+ <small>{{ item.route.project.name }} · {{ item.last.get_state_display|default:"Awaiting review" }} · {{ item.run.created_at|timesince }} ago</small></p>
+ {% empty %}<p>No AI drafts assigned to you. Choose a reviewer in <a href="?tab=routing">Routing</a> and generate a project preview.</p>{% endfor %}</aside>
+</div>

@@ -1,0 +1,477 @@
+"""Durable notification jobs. All provider I/O runs outside database transactions."""
+import secrets
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils.crypto import constant_time_compare, salted_hmac
+from django.utils.timezone import now
+
+from authorization.permissions import PROJECT_AUTOMATIONS_MANAGE, PROJECT_NOTIFICATIONS_MANAGE, PROJECT_NOTIFICATIONS_VIEW
+from authorization.policies import get_active_membership, is_org_admin_or_owner, get_project_permissions
+from cves.models import Cve
+from dashboards import selection
+from dashboards.ai import contract
+from dashboards.ai.jobs import Canceled, public_record
+from projects.models import Notification
+from . import providers, render
+from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, NoticeReview, Suppression, NoticePulse
+
+PENDING = ("queued", "held")
+CHECK_INTERVAL = timedelta(minutes=15)
+REQUIRED = {PROJECT_NOTIFICATIONS_VIEW, PROJECT_NOTIFICATIONS_MANAGE, PROJECT_AUTOMATIONS_MANAGE}
+
+
+def manager(user, org):
+    return bool(user and user.is_active and is_org_admin_or_owner(get_active_membership(user, org)))
+
+
+def manage(user, p):
+    return bool(user and user.is_active and p.active and get_active_membership(user, p.organization)
+                and REQUIRED <= get_project_permissions(user, p.organization, p))
+
+
+def administer(user, c):
+    return manager(user, c.organization) and (c.provider != "smtp" or user.is_staff and user.is_superuser)
+
+
+def fingerprint(t):
+    return salted_hmac("notifications.recipient", contract.dump([str(t.channel.organization_id),
+                       t.channel.provider, (t.canonical or t.address).casefold()]), algorithm="sha256").hexdigest()
+
+
+def suppressed(t, project=None):
+    if Suppression.objects.filter(fingerprint=fingerprint(t)).exists():
+        return True
+    return bool(project and t.channel.provider == "smtp" and Notification.objects.filter(
+        project=project, type="email", is_enabled=False,
+        configuration__extras__email__iexact=t.canonical or t.address).exists())
+
+
+def challenge_hash(t, code):
+    return salted_hmac("notifications.verify", f"{t.pk}.{t.revision}.{code}", algorithm="sha256").hexdigest()
+
+
+def confirm(t, code):
+    if not t.challenge or not t.expires or now() >= t.expires or t.failures >= 5:
+        raise Canceled("Request a new verification code.")
+    good = constant_time_compare(t.challenge, challenge_hash(t, code))
+    if good:
+        t.verified = now()
+        t.enabled = False
+        t.challenge = ""
+    else:
+        t.failures += 1
+        if t.failures >= 5:
+            t.challenge = ""
+    t.save()
+    return good
+
+
+def versions(c, t=None, r=None):
+    return [c.revision, t.revision if t else 0, r.revision if r else 0]
+
+
+def check_job(c, user, target=None):
+    if c.paused or not c.credential:
+        raise Canceled("Resume and configure this connection first.")
+    if not administer(user, c):
+        raise Canceled("Connection administrator required.")
+    kind = "verify" if target else "check"
+    if target and (target.channel_id != c.pk or target.verified or c.health != "healthy"
+                   or not c.checked or now()-c.checked > timedelta(minutes=35) or suppressed(target)):
+        raise Canceled("Check the connection and use an unverified, unsuppressed recipient.")
+    previous = c.dispatches.filter(kind=kind, recipient=target)
+    if previous.filter(Q(state__in=("working", "queued")) |
+                       Q(created_at__gt=now()-timedelta(seconds=60))).exists():
+        raise Canceled("A check is pending or was just run. Wait one minute.")
+    if target:
+        target.challenge, target.expires = "", None
+        target.save()
+    return Dispatch.objects.create(channel=c, actor=user, recipient=target, kind=kind, versions=versions(c, target))
+
+
+def priority(rule, data):
+    critical = float((data.get("cvss") or {}).get("score", 0)) >= 9
+    return (rule == "any" or rule in ("critical", "urgent") and critical
+            or rule in ("kev", "urgent") and bool(data.get("kev")))
+
+
+def schedule(route, start, daily=False):
+    local = start.astimezone(ZoneInfo(route.timezone))
+    if daily:
+        scheduled = datetime.combine(local.date(), route.daily_at, local.tzinfo)
+        local = scheduled if scheduled > local else scheduled + timedelta(days=1)
+    a, b = route.quiet_start, route.quiet_end
+    if a and (a <= local.time() < b if a < b else local.time() >= a or local.time() < b):
+        end = datetime.combine(local.date(), b, local.tzinfo)
+        local = end if end > local else end + timedelta(days=1)
+    return local.astimezone(timezone.utc)
+
+
+def eligible(route, reviewer=None):
+    t, p = route.recipient, route.project
+    c = t.channel
+    if (p.organization_id != c.organization_id or not t.projects.filter(pk=p.pk).exists()
+            or not manage(route.owner, p) or not t.verified or suppressed(t, p)):
+        raise Canceled("Permission, approved destination or subscription changed.")
+    policy = getattr(p, "selection_policy", None)
+    if not policy or policy.revision != route.policy_revision or policy.mode not in ("all", "selected"):
+        raise Canceled("Selection policy changed. Save the route again.")
+    if route.mode == "review" and (not reviewer or reviewer.pk != route.reviewer_id or not manage(reviewer, p)):
+        raise Canceled("Only the assigned project reviewer may approve this draft.")
+    if not route.active or not t.enabled or c.paused:
+        raise Canceled("Route or recipient paused.")
+
+
+def review_data(route, run, reviewer):
+    eligible(route, reviewer)
+    if (run.kind != "preview" or run.state != "ok" or not run.draft or route.mode != "review"
+            or run.endpoint.organization_id != route.project.organization_id or run.project_id != route.project_id
+            or run.policy_revision != route.policy_revision or run.revision != run.endpoint.revision
+            or run.prompt_version != run.endpoint.prompt_version):
+        raise Canceled("Draft settings changed. Generate a new preview.")
+    _, data = public_record(reviewer, run.endpoint, route.project_id, run.cve_id, run.policy_revision)
+    if contract.digest(data) != run.evidence_hash or not priority(route.priority, data):
+        raise Canceled("Source or priority changed. Generate a new preview.")
+    return data
+
+
+def subscription_keys(route):
+    keys = set(selection.project_subscription_vendor_keys(route.project))
+    scope = selection.rules_for(route.project)["scope"]
+    return keys.intersection(scope) if scope else keys
+
+
+def eligible_correction(route, cid):
+    # A withdrawn CVE can lose every CPE. Recheck the previously matched
+    # subscriptions and the exact verified destination before correcting it.
+    current = {contract.digest(k) for k in subscription_keys(route)}
+    if not current or "withdrawn" not in selection.rules_for(route.project)["events"]:
+        return False
+    old = route.dispatch_set.filter(state="accepted", cve_id=cid, kind=route.mode,
+            versions=versions(route.recipient.channel, route.recipient, route))
+    return any(current.intersection(keys) for keys in old.values_list("matched_keys", flat=True))
+
+
+def enqueue(route, data, review=None, *, matched=(), correction=False):
+    t = route.recipient
+    c = t.channel
+    evidence = contract.digest(data)
+    kind = "correction" if correction else route.mode
+    # Catalog timestamps and daily EPSS movement alone cannot cause a second alert.
+    material = {k: v for k, v in data.items() if k not in ("updated_at", "epss")}
+    material["evidence"] = [{k: v for k, v in x.items() if k != "date"} for x in data["evidence"]]
+    key = contract.digest([fingerprint(t), data["cve_id"], material, kind])
+    job, created = Dispatch.objects.get_or_create(unique_key=key, defaults=dict(
+        channel=c, recipient=t, route=route, actor=review.author if review else route.owner, kind=kind,
+        cve_id=data["cve_id"], evidence_hash=evidence, review=review,
+        matched_keys=sorted(contract.digest(k) for k in matched),
+        approved_hash=contract.digest(review.content) if review else "", versions=versions(c, t, route),
+        due=schedule(route, now(), daily=kind == "daily")))
+    if not created and job.state == "queued" and not review and job.route_id == route.pk and job.evidence_hash != evidence:
+        Dispatch.objects.filter(pk=job.pk, state="queued").update(evidence_hash=evidence)
+    return job, created
+
+
+def review(route, run, reviewer, action, form):
+    record = review_data(route, run, reviewer)
+    entries = NoticeReview.objects.filter(run=run, route=route)
+    last = entries.order_by("-version").first()
+    version = last.version if last else 0
+    content = last.content if last else run.draft
+    if form.get("version") != str(version) or form.get("proof") != proof(route, run, content):
+        raise Canceled("Preview changed. Reopen this draft before acting.")
+    reason = form.get("reason", "").strip()
+    if action in ("edit", "reject") and (not reason or len(reason) > 240):
+        raise Canceled("Enter a reason up to 240 characters.")
+    if action == "edit":
+        content = dict(content)
+        for k in contract.FIELDS:
+            content[k] = form.get(k, "").strip()
+        for k in ("actions_fa", "uncertainties_fa"):
+            content[k] = [s.strip() for s in form.get(k, "").splitlines() if s.strip()]
+    content = contract.validate(contract.dump(content), record)
+    if last and last.state == "rejected" and action == "approve":
+        raise Canceled("Edit or regenerate a rejected draft before approval.")
+    past = Dispatch.objects.filter(review__in=entries)
+    if past.filter(state__in=("working", "accepted", "uncertain")).exists():
+        raise Canceled("A previous delivery needs reconciliation or was already accepted.")
+    if action != "approve":
+        past.filter(state__in=(*PENDING, "failed")).update(state="canceled", unique_key=None,
+            note="Review changed.", finished=now())
+    decision = entries.create(run=run, route=route, author=reviewer, version=version+1, reason=reason[:240],
+                              content=content, state={"edit":"edited", "reject":"rejected", "approve":"queued"}[action])
+    if action == "approve":
+        _, created = enqueue(route, record, decision)
+        if not created:
+            raise Canceled("An equivalent delivery is already recorded. Check History.")
+
+
+def proof(route, run, content):
+    t = route.recipient
+    return contract.digest([str(route.pk), str(run.pk), versions(t.channel, t, route),
+                            run.evidence_hash, fingerprint(t), content])
+
+
+def scan(route):
+    """Use a bounded overlap to catch late feeds. Never backfill before activation."""
+    eligible(route)
+    end = now()
+    start = max(route.starts, end-timedelta(days=29),
+                route.scanned-timedelta(hours=26) if route.scanned else route.starts)
+    if start >= end:
+        return
+    rows = selection.select([route.project], start, end).rows
+    keys = subscription_keys(route)
+    for row in rows:
+        if not contract.IDENTIFIER.fullmatch(row.cve.cve_id):
+            continue
+        record = contract.evidence(row.cve)
+        if record["record_status"] == "published" and priority(route.priority, record):
+            enqueue(route, record, matched=keys.intersection(selection.strings(row.cve.vendors)))
+    if "withdrawn" in selection.rules_for(route.project)["events"]:
+        prior = route.dispatch_set.filter(state="accepted", kind=route.mode).values("cve_id")
+        for cve in Cve.objects.filter(cve_id__in=prior, updated_at__gte=start).iterator():
+            if selection.REJECTED.match(cve.description or "") and eligible_correction(route, cve.cve_id):
+                enqueue(route, contract.evidence(cve), correction=True)
+    route.scanned = end
+    route.save(update_fields=["scanned"])
+
+
+def ledger(job, state, detail):
+    job.note = detail
+    job.state = state
+    job.finished = None if state in ("queued", "working", "held") else now()
+    job.save()
+    NoticeAttempt.objects.create(dispatch=job, state=state, detail=detail)
+
+
+def control(qs, mode):
+    if mode == "pause":
+        qs.filter(state="queued", kind__in=("verify", "check")).update(
+            state="canceled", note="Check canceled.", finished=now())
+        qs.filter(state="queued").update(state="held", note="Paused by operator.")
+    elif mode == "resume":
+        qs.filter(state="held").update(state="queued", note="Recheck before delivery.")
+    elif mode == "cancel":
+        qs.filter(state__in=PENDING).update(state="canceled", note="Canceled by operator.", finished=now())
+
+
+def inspect(job):
+    t, r, c = job.recipient, job.route, job.channel
+    if job.versions != versions(c, t, r) or t and t.channel_id != c.pk:
+        raise Canceled("Connection or recipient changed.")
+    if c.paused:
+        raise Canceled("Connection paused.")
+    if job.kind in ("check", "verify"):
+        if not administer(job.actor, c) or not administer(c.operator, c):
+            raise Canceled("Connection operator no longer authorized.")
+        if t and (t.verified or suppressed(t)):
+            raise Canceled("Recipient already verified or suppressed.")
+        return
+    if not r or r.recipient_id != t.pk or not administer(c.operator, c):
+        raise Canceled("Delivery route changed.")
+    if job.kind == "correction":
+        eligible(r)
+        cve = Cve.objects.filter(cve_id=job.cve_id).first()
+        if not cve or not eligible_correction(r, job.cve_id):
+            raise Canceled("Prior audience changed.")
+        data = contract.evidence(cve)
+        if data["record_status"] != "withdrawn" or contract.digest(data) != job.evidence_hash:
+            raise Canceled("Withdrawal changed.")
+        return data, None
+    if r.mode != job.kind:
+        raise Canceled("Delivery mode changed.")
+    if job.review_id:
+        review = job.review
+        if (review.route_id != r.pk or review.state != "queued" or job.actor_id != review.author_id
+                or contract.digest(review.content) != job.approved_hash
+                or NoticeReview.objects.filter(route=r, run=review.run, version__gt=review.version).exists()):
+            raise Canceled("Approval superseded.")
+        record = review_data(r, review.run, job.actor)
+        draft = contract.validate(contract.dump(review.content), record)
+    else:
+        eligible(r)
+        if r.mode == "review":
+            raise Canceled("Approval missing.")
+        end = now()
+        rows = selection.select([r.project], max(r.starts, end-timedelta(days=29)), end, cve_id=job.cve_id).rows
+        if not rows:
+            raise Canceled("No longer selected.")
+        record, draft = contract.evidence(rows[0].cve), None
+    if job.evidence_hash != contract.digest(record) or not priority(r.priority, record):
+        raise Canceled("Evidence or eligibility changed.")
+    return record, draft
+
+@transaction.atomic
+def claim():
+    # A worker lost after submission might already have delivered. Never replay it.
+    Dispatch.objects.filter(state="working", updated_at__lt=now()-timedelta(minutes=4)).update(
+        state="uncertain", note="Worker interrupted. Confirm receipt externally.", finished=now())
+    choices = Dispatch.objects.filter(state="queued", due__lte=now(), channel__available_at__lte=now())
+    first = choices.select_for_update(of=("self",), skip_locked=True).order_by("due").first()
+    if not first:
+        return []
+    c = Channel.objects.select_for_update(skip_locked=True).filter(pk=first.channel_id).first()
+    if not c:
+        return []
+    group = [first]
+    if first.kind == "daily":
+        limit = 19 if c.provider == "smtp" else 2
+        group += list(choices.select_for_update(of=("self",), skip_locked=True).filter(
+            route=first.route, recipient=first.recipient, kind="daily", versions=first.versions
+        ).exclude(pk=first.pk).order_by("due")[:limit])
+    batch = uuid.uuid4()
+    for item in group:
+        item.state = "working"
+        item.batch = batch
+        item.save()
+    c.available_at = now()+timedelta(seconds=3)
+    c.save(update_fields=["available_at"])
+    return [j.pk for j in group]
+
+
+def record_failure(job, error):
+    if error.uncertain:
+        ledger(job, "uncertain", "Receipt unknown. Reconcile with the recipient. No automatic resend.")
+    elif error.retry and job.attempts <= 3 and job.kind not in ("check", "verify"):
+        delay = max(error.retry, (60, 300, 1200)[job.attempts-1]) + secrets.randbelow(15)
+        job.due = now()+timedelta(seconds=delay)
+        ledger(job, "queued", str(error))
+    else:
+        ledger(job, "failed", str(error))
+
+
+def process():
+    ids = claim()
+    if not ids:
+        return False
+    ready = []
+    items = []
+    for job in Dispatch.objects.filter(pk__in=ids).select_related(
+            "channel", "recipient__channel", "route__project__selection_policy", "actor"):
+        c, t, r = job.channel, job.recipient, job.route
+        if c.paused or r and (not t.enabled or not r.active):
+            ledger(job, "held", "Paused. Revalidate or cancel before resuming.")
+            continue
+        if r:
+            due = schedule(r, now())
+            if due > now():
+                job.due = due
+                ledger(job, "queued", "Quiet hours.")
+                continue
+        try:
+            result = inspect(job)
+        except (Canceled, contract.InvalidOutput) as err:
+            ledger(job, "canceled", str(err))
+            continue
+        except Exception:
+            ledger(job, "held", "Local checks unavailable. Check project permissions and evidence.")
+            continue
+        if result:
+            items.append(result)
+        ready.append(job)
+    if not ready:
+        return True
+    first = ready[0]
+    c, t = first.channel, first.recipient
+    started = time.monotonic()
+    error = None
+    receipt = code = ""
+    for job in ready:
+        job.attempts += 1
+    try:
+        if first.kind == "check":
+            receipt = providers.contact(c)
+            if c.identity and c.identity != receipt:
+                raise providers.Problem("Bot identity changed. Replace the token and reverify.", blocked=True)
+        elif first.kind == "verify":
+            code = f"{secrets.randbelow(1000000):06d}"
+            receipt = providers.contact(c, t.address, render.challenge(c, t, code))
+        else:
+            items.sort(key=lambda i: (i[0]["record_status"] == "withdrawn", bool(i[0]["kev"]),
+                       float((i[0]["cvss"] or {}).get("score", 0)), i[0]["updated_at"]), reverse=True)
+            receipt = providers.contact(c, t.canonical, render.build(t, items))
+    except providers.Problem as exc:
+        error = exc
+    except Exception:
+        error = providers.Problem("Unexpected delivery failure. Check before retrying.", uncertain=True)
+    elapsed = round(1000*(time.monotonic()-started))
+    with transaction.atomic():
+        fresh = Channel.objects.select_for_update().get(pk=c.pk)
+        target = Recipient.objects.select_for_update().get(pk=t.pk) if t else None
+        if fresh.revision == c.revision:
+            if first.kind == "check":
+                fresh.next_check = now()+CHECK_INTERVAL
+            fresh.checked, fresh.latency = now(), elapsed
+            if error:
+                fresh.health = "failed"
+                fresh.detail = str(error)
+                if error.blocked:
+                    fresh.paused = True
+                    control(fresh.dispatches, "pause")
+                if error.retry:
+                    fresh.available_at = max(fresh.available_at, now()+timedelta(seconds=error.retry))
+            else:
+                fresh.health = "healthy"
+                fresh.success = now()
+                fresh.detail = "TLS and relay check passed" if c.provider == "smtp" else "Bot API available"
+                if first.kind == "check":
+                    fresh.identity = receipt
+                elif target.revision == t.revision:
+                    target.last_sent = now()
+                    if first.kind == "verify":
+                        target.canonical = target.address if c.provider == "smtp" else receipt
+                        target.expires = now()+timedelta(minutes=10)
+                        target.failures = 0
+                        target.challenge = challenge_hash(target, code)
+                    target.save()
+            fresh.save()
+        for job in ready:
+            if error:
+                record_failure(job, error)
+            else:
+                ledger(job, "ok" if first.kind == "check" else "accepted",
+                       "Connection available." if first.kind == "check" else "Provider accepted the message.")
+
+
+def maintain():
+    NoticePulse.objects.update_or_create(pk=1, defaults={"seen":now()})
+    for pk in Channel.objects.filter(paused=False, next_check__lte=now()).values_list("pk", flat=True)[:50]:
+        with transaction.atomic():
+            c = Channel.objects.select_for_update().get(pk=pk)
+            if c.next_check and c.next_check <= now() and not c.paused:
+                try:
+                    check_job(c, c.operator)
+                except Canceled:
+                    if not administer(c.operator, c):
+                        c.paused = True
+                        c.detail = "Administrator access changed. Reconfigure this connection."
+                        c.save(update_fields=["paused","detail"])
+                        control(c.dispatches, "pause")
+                c.next_check = now()+CHECK_INTERVAL
+                c.save(update_fields=["next_check"])
+    routes = NoticeRoute.objects.filter(active=True, recipient__enabled=True,
+        recipient__channel__paused=False).exclude(mode="review").filter(
+        Q(scanned=None) | Q(scanned__lte=now()-timedelta(minutes=3)))
+    for pk in routes.order_by("scanned","pk").values_list("pk", flat=True)[:30]:
+        try:
+            with transaction.atomic():
+                route = NoticeRoute.objects.select_for_update().get(pk=pk)
+                scan(route)
+        except Canceled:
+            NoticeRoute.objects.filter(pk=pk).update(active=False)
+            control(Dispatch.objects.filter(route_id=pk), "pause")
+        except Exception:
+            # One malformed source must not prevent other destinations from running.
+            NoticeRoute.objects.filter(pk=pk).update(active=False)
+            control(Dispatch.objects.filter(route_id=pk), "pause")
+            route = NoticeRoute.objects.select_related("recipient").filter(pk=pk).first()
+            if route:
+                Dispatch.objects.create(route=route, recipient=route.recipient, channel=route.recipient.channel,
+                    kind="scan", state="failed", finished=now(), note="Selection failed. Check the source and resume the rule.")
+    Dispatch.objects.filter(finished__lt=now()-timedelta(days=30)).exclude(state="uncertain").delete()

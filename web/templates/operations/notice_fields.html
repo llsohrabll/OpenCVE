@@ -1,0 +1,6 @@
+{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+{% if c %}<input type="hidden" name="channel" value="{{ c.pk }}"><input type="hidden" name="revision" value="{{ c.revision }}">{% endif %}
+{% if t %}<input type="hidden" name="target" value="{{ t.pk }}"><input type="hidden" name="target_revision" value="{{ t.revision }}">{% endif %}
+{% if r %}<input type="hidden" name="route" value="{{ r.pk }}"><input type="hidden" name="revision" value="{{ r.revision }}">{% endif %}
+{% if detail %}<input type="hidden" name="route" value="{{ detail.route.pk }}"><input type="hidden" name="run" value="{{ detail.run.pk }}"><input type="hidden" name="version" value="{{ detail.last.version|default:0 }}"><input type="hidden" name="proof" value="{{ proof }}">{% endif %}
+{% if job %}<input type="hidden" name="job" value="{{ job.pk }}">{% endif %}

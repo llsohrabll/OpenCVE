@@ -71,7 +71,7 @@ def invalidate(ep):
     ep.save()
 
 
-def enqueue(ep, actor, kind, project=None, record=None):
+def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False):
     """Call with an endpoint row lock. No secrets or input documents in jobs."""
     if ep.runs.filter(state__in=ACTIVE).exists():
         raise Canceled("A call is already in progress.")
@@ -92,7 +92,7 @@ def enqueue(ep, actor, kind, project=None, record=None):
         if not budget(ep) and not prior.filter(created_at__gte=today).exists():
             raise Canceled("Daily unique CVE limit reached.")
         proof = contract.digest(record)
-        if prior.filter(revision=ep.revision, evidence_hash=proof, state=State.OK).exists():
+        if not regenerate and prior.filter(revision=ep.revision, evidence_hash=proof, state=State.OK).exists():
             raise Canceled("A draft for this evidence already exists. Open Activity.")
         if prior.filter(created_at__gte=today).count() >= 3:
             raise Canceled("Daily preview attempt limit reached for this CVE.")

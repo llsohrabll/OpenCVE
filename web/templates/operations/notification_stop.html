@@ -1,0 +1,2 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>لغو اشتراک</title></head>
+<body><main><h1>لغو اشتراک اعلان‌های امنیتی</h1>{% if done %}<p>ارسال اعلان‌های این سازمان به نشانی شما متوقف شد.</p>{% else %}<p>آیا می‌خواهید دریافت همهٔ اعلان‌های ایمیلی این مرکز را برای این نشانی متوقف کنید؟</p><form method="post">{% csrf_token %}<button>تأیید لغو اشتراک</button></form>{% endif %}</main></body></html>

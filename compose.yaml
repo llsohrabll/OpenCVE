@@ -175,6 +175,7 @@ services:
     build: ./web
     environment:
       <<: *web-env
+      NOTIFY_SECRET_KEY: "${NOTIFY_SECRET_KEY:-}"
       AI_SECRET_KEY: "${AI_SECRET_KEY:-}"
       AI_DESTINATIONS: "${AI_DESTINATIONS:-}"
     volumes:
@@ -213,6 +214,29 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "from pathlib import Path; import time; assert time.time()-Path('/tmp/ai-worker').stat().st_mtime < 240"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  notification-worker:
+    <<: *web
+    restart: unless-stopped
+    command: ["python", "manage.py", "notification_worker"]
+    environment:
+      OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?}"
+      OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+      OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
+      OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
+      FEED_STORAGE: "${FEED_STORAGE:-full}"
+      NOTIFY_SECRET_KEY: "${NOTIFY_SECRET_KEY:-}"
+    volumes:
+      - repositories:/app/repositories:ro
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; import time; assert time.time()-Path('/tmp/notification-worker').stat().st_mtime < 240"]
       interval: 30s
       timeout: 5s
       retries: 3

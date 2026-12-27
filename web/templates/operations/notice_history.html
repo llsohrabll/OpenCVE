@@ -1,0 +1,26 @@
+<div class="ai-stack">
+<article class="op-box"><div class="op-line"><h2>Delivery history</h2><a href="?tab=history">Clear filters</a></div>
+ <form method="get"><input type="hidden" name="tab" value="history">
+ <div class="op-line">
+ <label>Project<select name="project"><option value="">All projects</option>{% for p in visible %}<option value="{{ p.pk }}"{% if chosen == p %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+ <label>State<select name="state"><option value="">All states</option>{% for key,label in states.items %}<option value="{{ key }}"{% if request.GET.state == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+ <label>CVE<input name="cve" maxlength="20" value="{{ request.GET.cve }}"></label>
+ <label>Recipient alias<input name="alias" maxlength="64" value="{{ request.GET.alias }}"></label>
+ <label>Created · UTC<input name="day" type="date" value="{{ request.GET.day }}"></label>
+ <button>Filter</button></div></form>
+ <small>Latest 100 records. Accepted means the provider acknowledged the message. Confirm delivery with the recipient if needed.</small>
+</article>
+{% for job in deliveries %}
+<article class="op-box"><div class="op-line"><h3>{{ job.cve_id|default:job.kind }} · {{ job.channel.name }}</h3><b class="ai-status">{{ job.get_state_display }}</b></div>
+<p>{{ job.created_at|date:"Y-m-d H:i T" }} · {{ job.kind }}{% if job.route %} · {{ job.route.project.name }}{% endif %}{% if job.recipient %} · {{ job.recipient.alias }} {{ job.recipient.masked }}{% endif %}</p>
+<small>{{ job.note }} {% if job.state == "queued" %}Due {{ job.due|date:"Y-m-d H:i T" }}{% endif %}</small>
+<details><summary>Activity · {{ job.attempts }} attempt{{ job.attempts|pluralize }}</summary>
+{% for event in job.history.all %}<p>{{ event.created_at|date:"Y-m-d H:i T" }} · {{ event.get_state_display }} · {{ event.detail }}</p>{% empty %}<p>No completed attempts.</p>{% endfor %}
+{% if job.review %}<small>Approved by {{ job.review.author.get_username }} · Revision {{ job.review.version }}</small>{% endif %}</details>
+{% if job.route and job.route.project in manageable %}<form method="post">{% include 'operations/notice_fields.html' %}
+{% if job.kind == 'scan' %}<a href="?tab=routing">Review paused rules</a>{% elif job.state == 'failed' %}<button name="action" value="retry">Retry this destination</button>
+{% elif job.state == 'held' or job.state == 'queued' %}<button name="action" value="cancel">Cancel delivery</button>
+{% elif job.state == 'uncertain' and admin %}<label>Confirm with the recipient<select name="outcome" required><option value="">Choose outcome</option><option value="received">Received</option><option value="not_received">Confirmed missing</option></select></label><button name="action" value="resolve">Record outcome</button>{% endif %}</form>{% endif %}
+</article>
+{% empty %}<p>No deliveries match these filters. Connection checks and verification attempts also appear here for administrators.</p>{% endfor %}
+</div>

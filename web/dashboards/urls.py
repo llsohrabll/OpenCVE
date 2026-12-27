@@ -62,8 +62,12 @@ urlpatterns += [
 
 from dashboards import selection_views, workspace
 from dashboards.ai import views as ai_views
+from dashboards.notify import views as notify_views
 
 urlpatterns += [
+    path("admin/notifications/", notify_views.center, name="notification_admin"),
+    path("org/<org_name>/notifications/", notify_views.notifications, name="organization_notifications"),
+    path("notifications/stop/<str:token>/", notify_views.stop, name="notification_stop"),
     path("admin/ai-manager/", ai_views.manager, name="ai_manager"),
     path("selection/", selection_views.selection, name="selection"),
     path("selection/<uuid:pk>/", selection_views.selection_rule, name="selection_rule"),

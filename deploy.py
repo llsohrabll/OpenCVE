@@ -44,6 +44,7 @@ def initialize(url, web_port, airflow_port, path=ENV, feed_storage="full"):
         "FIRST_RUN_DATE": datetime.now(timezone.utc).date().isoformat(),
         "POSTGRES_PASSWORD": secrets.token_hex(32),
         "DJANGO_SECRET_KEY": secrets.token_hex(48),
+        "NOTIFY_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "AI_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "AI_DESTINATIONS": "",
         "AIRFLOW_ADMIN_PASSWORD": secrets.token_hex(24),
@@ -145,6 +146,18 @@ def initialize_ai(path=ENV):
     print("AI key created. Back up .env before enrolling a credential.")
 
 
+def initialize_notifications(path=ENV):
+    """Preserve the credential encryption key on upgrades."""
+    with path.open("r+", encoding="utf-8") as fh:
+        data = fh.read()
+        if re.search(r"(?m)^\s*(?:export\s+)?NOTIFY_SECRET_KEY\s*=", data):
+            print("Existing notification key entry preserved.")
+            return
+        fh.seek(0, os.SEEK_END)
+        fh.write("\nNOTIFY_SECRET_KEY=" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode() + "\n")
+    print("Notification key created. Back up .env before enrolling a credential.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -154,11 +167,15 @@ def main():
     init.add_argument("--airflow-port", type=int, default=8080)
     init.add_argument("--feed-storage", choices=["full","packed"], default="full",
                       help="Full checkout or compressed provider snapshots with recent KB history")
+    sub.add_parser("notifications-key", help="Add a notification encryption key to an existing .env")
     sub.add_parser("ai-key", help="Add an AI encryption key to an existing .env")
     for name in ("validate", "install", "build", "up", "sync", "admin", "check", "status", "stop"):
         sub.add_parser(name)
     args = parser.parse_args()
     action = args.action
+    if action == "notifications-key":
+        initialize_notifications()
+        return
     if action == "ai-key":
         initialize_ai()
         return

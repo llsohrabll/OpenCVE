@@ -1,0 +1,29 @@
+{% if legacy %}<p class="ai-note">Existing project automations run independently. Check them for overlapping recipients before enabling a new rule.</p>{% endif %}
+<div class="ai-layout">
+ <div class="ai-stack">
+  <article class="op-box"><h2>Project routing</h2>
+  <p>Only CVEs that pass <a href="{% url 'selection' %}">Smart CVE selection</a> qualify. Immediate alerts and daily digests use catalog facts. AI summaries require an assigned reviewer for each destination.</p>
+  <small>Critical means CVSS 9.0 or higher. KEV means listed by CISA. Quiet hours delay all three modes. Factual rules include withdrawal corrections for prior recipients when the project tracks withdrawals.</small>
+  {% if site_admin %}<a href="{% url 'ai_manager' %}?tab=projects">View project policies in AI Manager →</a>{% endif %}</article>
+  {% for r in routes %}
+  <article class="op-box">
+   <div class="op-line"><h3>{{ r.project.name }}</h3><b class="ai-status">{% if r.active %}Active{% else %}Paused{% endif %}</b></div>
+   <p>{{ r.recipient }} · {{ r.get_mode_display }}</p>
+   <small>{{ r.get_priority_display }} · {{ r.timezone }}{% if r.mode == 'daily' %} · {{ r.daily_at|time:"H:i" }}{% endif %}{% if r.quiet_start %} · Quiet {{ r.quiet_start|time:"H:i" }}–{{ r.quiet_end|time:"H:i" }}{% endif %}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% endif %}</small>
+   {% if r.project in manageable %}
+   <form method="post">{% include 'operations/notice_fields.html' %}
+   {% if not r.active %}{% include 'operations/notice_backlog.html' %}{% endif %}
+   <div class="op-line">{% if r.active %}<button name="action" value="pause_rule">Pause rule</button>{% else %}<button name="action" value="resume_rule">Resume rule</button>{% endif %}
+   <a href="?tab=routing&amp;edit={{ r.pk }}">Edit rule</a></div></form>{% endif %}
+  </article>
+  {% empty %}<p>No rules for these projects yet.</p>{% endfor %}
+ </div>
+ <article class="op-box"><h2>{% if editing_rule %}Edit{% else %}New{% endif %} rule</h2>
+ {% if manageable and usable %}
+ <p>Use a separate rule for each recipient and delivery mode. Only organization administrators can assign AI reviewers.</p>
+ {% if editing_rule %}<p class="ai-note">Saving cancels pending messages. Create a separate rule to change the project, recipient or mode.</p>{% endif %}
+ <form method="post">{% include 'operations/notice_fields.html' with r=editing_rule %}{{ route_form.as_p }}
+ <button name="action" value="save_rule">Save and enable</button></form>
+ {% else %}<p>To create a rule, you need project automation and notification permissions and at least one approved, enabled <a href="?tab=channels">recipient</a>.</p>{% endif %}
+ </article>
+</div>

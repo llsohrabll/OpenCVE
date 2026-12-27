@@ -1,0 +1,8 @@
+<details{% if editing.provider == "smtp" %} open{% endif %}>
+ <summary>What to request from your mail administrator</summary>
+ <ol class="ai-steps">
+  <li><span>1</span><div><b>SMTP relay</b><small>Ask for the certificate hostname, relay IP for private networks, port and encryption. Common options are 587 with STARTTLS or 465 with implicit TLS. The certificate must match the host.</small></div></li>
+  <li><span>2</span><div><b>Permission to send</b><small>Request a dedicated SMTP AUTH username and app password through your company’s secret manager, or ask IT to allow the server’s outbound IP on a restricted relay. OAuth-only accounts need a compatible relay.</small></div></li>
+  <li><span>3</span><div><b>Sender identity</b><small>Confirm the approved From address, sender name, Reply-To, test mailbox, distribution list permissions and rate limits. For an internal CA, request the public PEM certificate. Keep private keys out of this form.</small></div></li>
+ </ol>
+</details>

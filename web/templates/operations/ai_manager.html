@@ -5,7 +5,7 @@
 <section class="content ops aim">
  {% for message in messages %}<div class="ai-running" role="status">{{ message }}</div>{% endfor %}
  {% if error %}<p class="op-error" role="alert">{{ error }}</p>{% endif %}
- <header class="op-line"><span>{{ org.name }} · Private workspace · Delivery off</span>
+ <header class="op-line"><span>{{ org.name }} · Private previews · <a href="{% url 'organization_notifications' org_name=org.name %}?tab=review">Notifications</a></span>
  <b class="ai-status">{% if cooling %}Cooling down{% elif ready and ep.enabled %}Private previews enabled{% elif ready %}Ready · Previews off{% elif ep.model %}Verification required{% else %}Not configured{% endif %}</b></header>
  <nav class="ai-tabs" aria-label="AI settings">
   {% for key,value in tabs.items %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ value }}</a>{% endfor %}
@@ -68,7 +68,7 @@
   </article>
   <article class="op-box">
    <h3>Private previews</h3>
-   <p>{% if ep.enabled and ready %}Enabled for {{ org.name }}. Each CVE requires confirmation.{% elif ready %}Sample passed. Enable individual previews for this organization when approved.{% else %}Run a successful sample to unlock this setting.{% endif %} No automatic submissions or email delivery.</p>
+   <p>{% if ep.enabled and ready %}Enabled for {{ org.name }}. Each CVE requires confirmation.{% elif ready %}Sample passed. Enable individual previews for this organization when approved.{% else %}Run a successful sample to unlock this setting.{% endif %} Use Notifications to review drafts and approve delivery.</p>
    {% if ready or ep.enabled %}<form method="post" class="op-inline">{% include "operations/ai_fields.html" %}
    {% if ep.enabled %}<button name="action" value="pause">Pause previews</button>{% else %}<button name="action" value="enable">Enable for {{ org.name }}</button>{% endif %}</form>{% endif %}
   </article>

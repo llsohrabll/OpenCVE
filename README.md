@@ -11,6 +11,7 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
 | AI Manager | [Configure and verify an organization’s AI endpoint](AI-MANAGER.md) at `/admin/ai-manager/`. Review Persian samples and individual project CVEs. |
+| Notifications | [Connect SMTP, Telegram and Bale](NOTIFICATIONS.md) in the sidebar. Verify recipients, route project events, review Persian drafts and track deliveries. |
 | Smart CVE selection | [Compare project matches and review selection rules](#smart-cve-selection) at `/selection/` |
 | Asset inventory | `/inventory/` with organization-managed imports and project access |
 | Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
@@ -80,7 +81,7 @@ python3 deploy.py install
 python3 deploy.py admin
 ```
 
-`init` writes unique secrets and the first sync date to the ignored `.env`. It refuses to overwrite an existing file. Store a protected backup. Edit SMTP values before installation if you plan to use notifications. For another host, generate a fresh environment unless restoring a backup.
+`init` writes unique secrets and the first sync date to the ignored `.env`. It refuses to overwrite an existing file. Store a protected backup. SMTP values in `.env` serve legacy Airflow actions and incident alerts. Configure Notifications Center connections in the admin interface after installation. For another host, generate a fresh environment unless restoring a backup.
 
 `install` builds both custom images, starts the Compose services, initializes Airflow, migrates Django, collects static files and checks the web, proxy, database, cache and workflow imports. It then clones the full data feeds, imports the catalog and enables the four scheduled workflows. Leave time for the first import. The feeds are large. Repeating `sync` after a failed download or import is supported. A completed import is marked in PostgreSQL.
 
@@ -151,7 +152,13 @@ Restrict the proxy to the intended corporate network or VPN. Anyone who can reac
 
 Airflow has its own user `airflow` and a generated `AIRFLOW_ADMIN_PASSWORD` in `.env`. It is separate from application login. To reset an application password locally as an authorized operator, run `docker compose exec webserver python manage.py changepassword USERNAME`.
 
-## Email notifications
+## Notifications Center
+
+Open **Notifications → Channels** or **Administration → Notifications**. The [setup guide](NOTIFICATIONS.md) includes the mail administrator checklist, an upgrade procedure, bot setup, verification steps and failure handling. Fresh installs start with no connections or rules. System health reports each provider and the notification worker separately.
+
+## Legacy email notifications
+
+The following Airflow settings apply to the existing project actions. Configure the new Notifications Center in the web interface.
 
 Ask the mail administrator for an approved sender, relay hostname, port, authentication and TLS mode. Both Django account messages and Airflow vulnerability alerts use the following variables in `.env`. For authenticated STARTTLS, fill the two empty credential fields locally. For an IP-authorized relay, leave both empty.
 

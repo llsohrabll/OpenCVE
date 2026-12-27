@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}Notifications · {{ block.super }}{% endblock %}
+{% block navbar_title %}Notifications{% endblock %}
+{% block content %}
+<section class="content ops aim">
+ {% for message in messages %}<div class="ai-running" role="status">{{ message }}</div>{% endfor %}
+ {% if error %}<p class="op-error" role="alert">{{ error }}</p>{% endif %}
+ <header class="op-line"><span>{{ org.name }}{% if chosen %} · {{ chosen.name }} · <a href="?tab={{ tab }}">All projects</a>{% endif %}</span>
+ {% if admin and tab == "channels" %}<span class="ai-status">Worker {% if notification_worker %}online{% else %}awaiting heartbeat{% endif %} · {{ notification_queued }} queued · {{ notification_issues }} need attention</span>{% endif %}</header>
+ <nav class="ai-tabs" aria-label="Notifications">
+ {% for key,value in tabs.items %}<a href="?tab={{ key }}{% if chosen and key != 'channels' %}&amp;project={{ chosen.pk }}{% endif %}"{% if tab == key %} aria-current="page"{% endif %}>{{ value }}</a>{% endfor %}
+ </nav>
+ {% if tab == "channels" %}
+  {% if admin %}{% include 'operations/notice_channels.html' %}
+  {% else %}<article class="op-box"><h2>Project notifications</h2><p>Your organization administrator manages connections and verifies recipients. See <a href="?tab=routing">routing</a> for project rules or <a href="?tab=history">history</a> for delivery outcomes.</p></article>{% endif %}
+ {% elif tab == "routing" %}{% include 'operations/notice_routing.html' %}
+ {% elif tab == "review" %}{% include 'operations/notice_review.html' %}
+ {% else %}{% include 'operations/notice_history.html' %}{% endif %}
+</section>
+{% endblock %}

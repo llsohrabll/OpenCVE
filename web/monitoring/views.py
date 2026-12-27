@@ -198,4 +198,9 @@ def health(request):
             context.update(display_data(db, now, tab, span, request.GET.get("metric", "cpu")))
     except (sqlite3.Error, OSError, json.JSONDecodeError):
         context["unavailable"] = True
+    from dashboards.notify.views import health_rows
+    from dashboards.notify.jobs import manager
+    org = getattr(request, "current_organization", None)
+    if org and manager(request.user, org):
+        context.update(health_rows(org))
     return render(request, "admin/health.html", context)

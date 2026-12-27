@@ -2,7 +2,7 @@
 
 Open **Administration → AI Manager** at `/admin/ai-manager/`. Use an active staff superuser who has accepted an owner or admin membership in the selected organization. Each organization has one independent connection, credential, prompt history, activity log and quota.
 
-**Level 2 is for deliberate previews.** Checks and previews run on `ai-worker`. Project selection does not automatically schedule inference. There is no email, bot delivery or access to the existing Airflow report credentials. The normal CVE pipeline runs without AI. A model response always needs a human review.
+**Level 2 is for deliberate previews.** Checks and previews run on `ai-worker`. Project selection does not automatically schedule inference. The AI worker cannot send messages or read Airflow report credentials. To deliver a reviewed preview, set up a recipient and an assigned reviewer in the [Notifications Center](NOTIFICATIONS.md). The normal CVE pipeline runs without AI. A model response always needs a human review.
 
 ## Prepare a destination
 

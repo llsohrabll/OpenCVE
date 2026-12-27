@@ -27,6 +27,17 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 self.generate(first)
 
+    def test_notification_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / "runtime.env"
+            env.write_bytes(b"EXISTING=ok")
+            deploy.initialize_notifications(env)
+            first = env.read_bytes()
+            deploy.initialize_notifications(env)
+            self.assertEqual(first, env.read_bytes())
+            self.assertIn(b"EXISTING=ok", first)
+            self.assertEqual(len(base64.urlsafe_b64decode(first.split(b"NOTIFY_SECRET_KEY=")[1].strip())), 32)
+
     def test_ai_upgrade_key(self):
         with tempfile.TemporaryDirectory() as folder:
             env = Path(folder) / "runtime.env"
@@ -54,13 +65,16 @@ class PackageTests(unittest.TestCase):
                 url, port = deploy.validate()
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
-                self.assertEqual(len(services), 12)
+                self.assertEqual(len(services), 13)
                 for name, service in services.items():
                     self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))
+                    self.assertEqual("NOTIFY_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "notification-worker"))
+                self.assertNotIn("SMTP_PASSWORD", services["notification-worker"]["environment"])
+                self.assertFalse(services["notification-worker"].get("ports"))
                 self.assertFalse(services["ai-worker"].get("ports"))
                 self.assertNotIn("SMTP_PASSWORD", services["ai-worker"]["environment"])
                 self.assertEqual(services["inventory-worker"]["command"][-2:], ["review_assets","--watch"])
-                for service in ("web-init", "webserver", "ai-worker", "inventory-worker", "airflow-init",
+                for service in ("web-init", "webserver", "ai-worker", "notification-worker", "inventory-worker", "airflow-init",
                                 "airflow-webserver", "airflow-worker", "airflow-scheduler"):
                     app = services[service]
                     self.assertTrue(app["read_only"])

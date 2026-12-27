@@ -4,6 +4,7 @@
 {% block title %}Notifications - {{ block.super }}{% endblock %}
 
 {% block content_project %}
+<p><a href="{% url 'organization_notifications' org_name=request.current_organization.name %}?tab=routing&amp;project={{ project.pk }}">Manage Email, Telegram and Bale routing →</a></p>
 
 <div class="row">
     <div class="col-md-3 col-sm-4">

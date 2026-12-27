@@ -1,0 +1,152 @@
+import re
+import ssl
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django import forms
+from django.core.validators import validate_email
+
+from dashboards.ai import transport
+from . import providers
+from .models import MODES, PRIORITIES
+
+
+class ChannelForm(forms.Form):
+    name = forms.CharField(max_length=64, label="Connection name")
+    token = forms.CharField(max_length=256, required=False, label="Bot Token", strip=False,
+                            widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    host = forms.CharField(max_length=253, label="SMTP hostname or IP")
+    ip = forms.GenericIPAddressField(required=False, label="Relay IP (required for private networks)")
+    port = forms.TypedChoiceField(choices=[(n, n) for n in (587, 465, 25, 2525)], coerce=int, initial=587)
+    security = forms.ChoiceField(choices=[("starttls", "STARTTLS required"), ("implicit", "Implicit TLS")], label="Encryption")
+    auth = forms.ChoiceField(choices=[("password", "Username and password"), ("relay", "IP-authorized relay")],
+                             label="Authentication")
+    username = forms.CharField(required=False, max_length=254, widget=forms.TextInput(attrs={"autocomplete": "off"}))
+    password = forms.CharField(required=False, max_length=1024, strip=False, label="Password or app password",
+                               widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    sender = forms.EmailField(label="From address")
+    display = forms.CharField(label="Sender name", max_length=80, required=False)
+    reply_to = forms.EmailField(label="Reply-To (optional)", required=False)
+    ca = forms.CharField(label="Private CA certificate (optional PEM, public certificate only)", max_length=16384,
+                         required=False, widget=forms.Textarea(attrs={"rows": 3}))
+
+    def __init__(self, channel, *args, **kwargs):
+        self.channel = channel
+        super().__init__(*args, initial={"name": channel.name, **channel.config}, **kwargs)
+        for field in list(self.fields):
+            if field != "name" and (channel.provider == "smtp") == (field == "token"):
+                del self.fields[field]
+
+    def clean_ca(self):
+        value = self.cleaned_data["ca"]
+        if value and not re.fullmatch(r"(?:-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----\s*)+", value):
+            raise forms.ValidationError("Enter public PEM certificates only.")
+        return value
+
+    def clean(self):
+        data = super().clean()
+        if self.errors:
+            return data
+        original = self.channel.config
+        self.config = {}
+        if self.channel.provider != "smtp":
+            self.secret = data["token"]
+            if self.secret and not providers.TOKEN.fullmatch(self.secret):
+                self.add_error("token", "Paste only the Bot Token, without a URL or spaces.")
+        else:
+            cfg = self.config = {k: v for k, v in data.items() if k not in ("name", "password")}
+            cfg["host"] = cfg["host"].lower()
+            try:
+                if transport.DNS.fullmatch(cfg["host"]):
+                    if cfg["ip"]:
+                        cfg["ip"] = transport.safe_ip(cfg["ip"])
+                else:
+                    addr = transport.safe_ip(cfg["host"])
+                    if cfg["ip"] and addr != cfg["ip"]:
+                        self.add_error("ip", "The two addresses must match.")
+                    cfg["ip"] = cfg["host"] = addr
+            except transport.Failure:
+                self.add_error("host", "Use a permitted relay name or IP without a URL, path or port.")
+            if cfg["ca"]:
+                try:
+                    providers.tls_context(cfg["ca"])
+                except (ValueError, ssl.SSLError):
+                    self.add_error("ca", "Enter public PEM certificates only.")
+            if any(not v.isascii() for v in (cfg["sender"], cfg["reply_to"], cfg["username"], data["password"])):
+                raise forms.ValidationError("Use ASCII SMTP credentials and addresses. Sender names can be Persian.")
+            if any(re.search(r"[\r\n\x00]", v) for v in (cfg["display"], cfg["username"], data["password"])):
+                raise forms.ValidationError("Remove control characters from the fields.")
+            self.secret = data["password"]
+            if cfg["auth"] == "relay":
+                if self.secret or cfg["username"]:
+                    raise forms.ValidationError("For an IP-authorized relay, clear the username and password.")
+                return data
+            if not cfg["username"]:
+                self.add_error("username", "Enter the SMTP username.")
+        if not self.secret and (not self.channel.credential or self.config != original):
+            self.add_error("password" if self.channel.provider == "smtp" else "token",
+                           "Enter a credential for this configuration.")
+        return data
+
+
+class RecipientForm(forms.Form):
+    alias = forms.CharField(max_length=64, label="Recipient alias")
+    address = forms.CharField(max_length=254)
+    projects = forms.ModelMultipleChoiceField(queryset=None, widget=forms.CheckboxSelectMultiple,
+                                              label="Projects allowed to use this recipient")
+
+    def __init__(self, channel, projects, *args, **kwargs):
+        self.channel = channel
+        super().__init__(*args, **kwargs)
+        self.fields["projects"].queryset = projects
+        self.fields["projects"].label_from_instance = lambda p: p.name
+        self.fields["address"].label = ("One email address" if channel.provider == "smtp"
+                                        else "Chat ID or @channel username")
+
+    def clean_address(self):
+        value = self.cleaned_data["address"]
+        if self.channel.provider == "smtp":
+            validate_email(value)
+            if not value.isascii():
+                raise forms.ValidationError("Use an ASCII mailbox address.")
+        elif not providers.CHAT.fullmatch(value):
+            raise forms.ValidationError("Use the numeric chat ID (including a leading minus) or @channel.")
+        return value
+
+
+class RouteForm(forms.Form):
+    project = forms.ModelChoiceField(queryset=None)
+    recipient = forms.ModelChoiceField(queryset=None)
+    mode = forms.ChoiceField(choices=MODES, label="Delivery mode")
+    priority = forms.ChoiceField(choices=PRIORITIES)
+    reviewer = forms.ModelChoiceField(queryset=None, required=False, label="Assigned reviewer for AI summaries")
+    timezone = forms.CharField(max_length=64, initial="Asia/Tehran", label="Time zone")
+    daily_at = forms.TimeField(initial="08:30", widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+                               label="Daily digest time")
+    quiet_start = forms.TimeField(required=False, widget=forms.TimeInput(attrs={"type": "time"}))
+    quiet_end = forms.TimeField(required=False, widget=forms.TimeInput(attrs={"type": "time"}))
+    authorize = forms.BooleanField(label="Authorize this delivery rule for the selected recipient")
+
+    def __init__(self, projects, recipients, reviewers, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["project"].queryset = projects
+        self.fields["project"].label_from_instance = lambda p: p.name
+        self.fields["recipient"].queryset = recipients
+        self.fields["reviewer"].queryset = reviewers
+        self.fields["reviewer"].label_from_instance = lambda u: u.get_username()
+
+    def clean_timezone(self):
+        value = self.cleaned_data["timezone"]
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError, UnicodeError):
+            raise forms.ValidationError("Choose an IANA zone such as Asia/Tehran or UTC.")
+        return value
+
+    def clean(self):
+        data = super().clean()
+        a, b = data.get("quiet_start"), data.get("quiet_end")
+        if bool(a) != bool(b) or a and a == b:
+            raise forms.ValidationError("Choose two distinct quiet hours or leave both blank.")
+        if data.get("mode") == "review" and not data.get("reviewer"):
+            self.add_error("reviewer", "Choose an authorized reviewer.")
+        return data

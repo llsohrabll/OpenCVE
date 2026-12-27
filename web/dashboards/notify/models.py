@@ -1,0 +1,141 @@
+from django.conf import settings
+from django.db import models
+from django.utils.timezone import now
+
+from opencve.models import BaseModel
+
+USER = settings.AUTH_USER_MODEL
+PROVIDERS = {"smtp": "Email · SMTP", "telegram": "Telegram", "bale": "Bale · بله"}
+MODES = {"review": "Approved AI summaries", "instant": "Immediate factual alerts",
+         "daily": "Daily factual digest"}
+PRIORITIES = {"any": "All eligible CVEs", "urgent": "Critical or KEV", "critical": "Critical", "kev": "CISA KEV"}
+STATES = {"queued": "Queued", "working": "Sending", "accepted": "Accepted", "failed": "Failed",
+          "uncertain": "Uncertain", "held": "Held", "canceled": "Canceled", "ok": "Passed",
+          "rejected": "Rejected", "edited": "Edited"}
+
+
+class Channel(BaseModel):
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    name = models.CharField(max_length=64)
+    provider = models.CharField(max_length=12, choices=PROVIDERS)
+    config = models.JSONField(default=dict)
+    credential = models.TextField(blank=True)
+    identity = models.CharField(max_length=128, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    paused = models.BooleanField(default=False)
+    health = models.CharField(max_length=18, default="untested")
+    detail = models.CharField(max_length=180, blank=True)
+    checked = models.DateTimeField(null=True)
+    success = models.DateTimeField(null=True)
+    next_check = models.DateTimeField(null=True)
+    latency = models.PositiveIntegerField(null=True)
+    available_at = models.DateTimeField(default=now)
+    operator = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["organization", "name"], name="notice_profile_name")]
+
+    def __str__(self):
+        return self.name
+
+
+class Recipient(BaseModel):
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="recipients")
+    alias = models.CharField(max_length=64)
+    address = models.CharField(max_length=254)
+    canonical = models.CharField(max_length=254, blank=True)
+    projects = models.ManyToManyField("projects.Project", related_name="+")
+    revision = models.PositiveIntegerField(default=1)
+    verified = models.DateTimeField(null=True)
+    enabled = models.BooleanField(default=False)
+    challenge = models.CharField(max_length=64, blank=True)
+    expires = models.DateTimeField(null=True)
+    failures = models.PositiveSmallIntegerField(default=0)
+    last_sent = models.DateTimeField(null=True)
+
+    @property
+    def masked(self):
+        value = self.canonical or self.address
+        if self.channel.provider == "smtp":
+            return value[:1] + "•••@" + value.rsplit("@", 1)[-1]
+        return "•••" + value[-4:] if len(value) > 4 else "•••"
+
+    def __str__(self):
+        return f"{self.alias} · {self.channel.name} · {self.masked}"
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["channel", "alias"], name="notice_recipient_alias")]
+
+
+class NoticeRoute(BaseModel):
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE)
+    recipient = models.ForeignKey(Recipient, on_delete=models.CASCADE, related_name="routes")
+    owner = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
+    reviewer = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
+    mode = models.CharField(max_length=12, choices=MODES, default="review")
+    priority = models.CharField(max_length=10, choices=PRIORITIES, default="any")
+    timezone = models.CharField(max_length=64, default="Asia/Tehran")
+    daily_at = models.TimeField(default="08:30")
+    quiet_start = models.TimeField(null=True, blank=True)
+    quiet_end = models.TimeField(null=True, blank=True)
+    active = models.BooleanField(default=False)
+    revision = models.PositiveIntegerField(default=1)
+    policy_revision = models.PositiveIntegerField()
+    starts = models.DateTimeField(default=now)
+    scanned = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["project", "recipient", "mode"], name="notice_route_unique")]
+
+
+class NoticeReview(BaseModel):
+    run = models.ForeignKey("dashboards.AIRun", on_delete=models.CASCADE)
+    route = models.ForeignKey(NoticeRoute, on_delete=models.CASCADE)
+    author = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
+    version = models.PositiveIntegerField()
+    reason = models.CharField(max_length=240)
+    content = models.JSONField(default=dict)
+    state = models.CharField(max_length=12, choices=STATES)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["run", "route", "version"], name="notice_review_version")]
+
+
+class Dispatch(BaseModel):
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="dispatches")
+    recipient = models.ForeignKey(Recipient, on_delete=models.CASCADE, null=True)
+    route = models.ForeignKey(NoticeRoute, on_delete=models.CASCADE, null=True)
+    actor = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
+    review = models.ForeignKey(NoticeReview, on_delete=models.CASCADE, null=True)
+    kind = models.CharField(max_length=16)
+    state = models.CharField(max_length=14, choices=STATES, default="queued")
+    due = models.DateTimeField(default=now, db_index=True)
+    cve_id = models.CharField(max_length=20, blank=True, db_index=True)
+    unique_key = models.CharField(max_length=64, unique=True, null=True)
+    evidence_hash = models.CharField(max_length=64, blank=True)
+    approved_hash = models.CharField(max_length=64, blank=True)
+    matched_keys = models.JSONField(default=list)
+    versions = models.JSONField(default=list)
+    note = models.CharField(max_length=200, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    batch = models.UUIDField(null=True)
+    finished = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "due"], name="dispatch_pending")]
+
+
+class NoticeAttempt(BaseModel):
+    dispatch = models.ForeignKey(Dispatch, on_delete=models.CASCADE, related_name="history")
+    state = models.CharField(max_length=14, choices=STATES)
+    detail = models.CharField(max_length=200)
+
+
+class Suppression(BaseModel):
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    fingerprint = models.CharField(max_length=64, unique=True)
+
+
+class NoticePulse(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    seen = models.DateTimeField(default=now)
