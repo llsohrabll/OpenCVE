@@ -1,16 +1,16 @@
 {% with t=card.theme d=card.data %}
-<table lang="fa" dir="rtl" role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;margin:0 0 16px;border:1px solid #dce3eb;border-collapse:separate;border-spacing:0;border-radius:10px;overflow:hidden;font:15px/1.95 Tahoma,Arial,sans-serif;text-align:right;background:#ffffff;color:#17263a">
- <tr><td bgcolor="{{ t.background }}" style="padding:13px 18px;background:{{ t.background }};color:{{ t.foreground }};font-size:16px;font-weight:bold">
+<table lang="fa" dir="rtl" role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;margin:0 0 16px;border:1px solid #dce3eb;border-collapse:separate;border-spacing:0;border-radius:10px;overflow:hidden;font-family:Vazir,Tahoma,Arial,sans-serif;font-size:15px;line-height:1.95;text-align:right;background:#ffffff;color:#17263a">
+ <tr><td bgcolor="{{ t.background }}" style="font-family:Vazir,Tahoma,Arial,sans-serif;padding:13px 18px;background:{{ t.background }};color:{{ t.foreground }};font-size:16px;font-weight:bold">
   <span style="color:{{ t.foreground }}">{{ card.label }}</span>
-  <span dir="ltr" style="display:inline-block;color:{{ t.foreground }};font:700 14px/1.8 Arial,sans-serif;margin:0 12px">{{ d.cve_id }}</span>
+  <span dir="ltr" style="display:inline-block;color:{{ t.foreground }};font-family:Vazir,Tahoma,Arial,sans-serif;font-weight:700;font-size:14px;line-height:1.8;margin:0 12px">{{ d.cve_id }}</span>
  </td></tr>
- <tr><td bgcolor="{{ t.tint }}" style="padding:10px 18px;background:{{ t.tint }};color:{{ t.ink }};font:600 13px/2 Tahoma,Arial,sans-serif">
+ <tr><td bgcolor="{{ t.tint }}" style="padding:10px 18px;background:{{ t.tint }};color:{{ t.ink }};font-family:Vazir,Tahoma,Arial,sans-serif;font-weight:700;font-size:13px;line-height:2">
   <span dir="ltr" style="display:inline-block;color:{{ t.ink }}">CVSS {% if d.cvss.score != None %}{{ d.cvss.version }} · {{ d.cvss.score }}{% else %}نامشخص{% endif %}</span>
   &nbsp; | &nbsp; <span dir="ltr" style="display:inline-block;color:{{ t.ink }}">EPSS {% if d.epss.percent != None %}{{ d.epss.percent }}%{% else %}نامشخص{% endif %}</span>
   {% if d.epss.date %} <span dir="ltr">({{ d.epss.date }})</span>{% endif %}
   <br><span style="color:{{ t.ink }}">{% if d.kev %}{% if d.record_status != "withdrawn" %}اولویت فوری · {% endif %}در فهرست CISA KEV{% if d.kev.dateAdded %} از <bdi dir="ltr">{{ d.kev.dateAdded }}</bdi>{% endif %}{% else %}در داده‌های فعلی KEV ثبت نشده است{% endif %}</span>
  </td></tr>
- <tr><td style="padding:18px 20px;overflow-wrap:anywhere;word-break:normal;color:#17263a">
+ <tr><td style="font-family:Vazir,Tahoma,Arial,sans-serif;padding:18px 20px;overflow-wrap:anywhere;word-break:normal;color:#17263a">
   <div style="font-size:18px;font-weight:700;color:{{ t.ink }};line-height:1.75">{{ card.html_heading }}</div>
   <div style="margin-top:8px;color:#24374a">{{ card.html_summary }}</div>
   {% for heading,text in card.html_sections %}
@@ -18,7 +18,7 @@
    <div style="color:#24374a">{{ text }}</div>
   {% endfor %}
  </td></tr>
- <tr><td style="border-top:1px solid #e2e8f0;padding:12px 20px;font-size:13px;color:#475569">
+ <tr><td style="font-family:Vazir,Tahoma,Arial,sans-serif;border-top:1px solid #e2e8f0;padding:12px 20px;font-size:13px;color:#475569">
   <div>آخرین به‌روزرسانی · <bdi dir="ltr">{{ d.updated_at|slice:":10" }}</bdi></div>
   <div dir="ltr" style="text-align:right">
    {% for label,href in card.references %}<a href="{{ href }}" style="color:{{ t.ink }};text-decoration:underline">{{ label }}</a> &nbsp;·&nbsp; {% endfor %}

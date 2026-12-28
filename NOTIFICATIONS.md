@@ -2,6 +2,16 @@
 
 Open **Settings → Notifications** in the sidebar. An administrator can also use `/admin/notifications/`. Each organization has its own connections, recipients, project rules, reviews and delivery history. Existing OpenCVE project actions, Airflow SMTP and system incident alerts remain independent. Check for overlapping audiences before enabling a second delivery method.
 
+## Email typography
+
+HTML emails and the notification preview use **Vazir 16.1.0** in regular and bold. The bundled Persian and Latin faces preserve Latin CVE IDs, versions and scores. The same font is used for project and scheduled mail, verification codes, invitations and system health messages.
+
+The web service publishes the supplied WOFF2 and WOFF files under `/static/mailfonts/v16.1.0/`. Email links use the installation's `PUBLIC_URL`. Keep that HTTPS origin reachable from recipient networks and allow the public font responses through any reverse proxy. The links are shared across recipients and contain no recipient or message identifiers.
+
+Mail applications that disable web fonts can use a locally installed Vazir, then Tahoma, Arial or the system sans-serif font. Plain text, inbox subject lines and chat messages use the recipient application's own typography. No font attachment, external font provider or SMTP setting is needed. The supplied font license and Roboto's Apache 2.0 license are packaged with the font files.
+
+For an existing deployment, rebuild the web and Airflow images, collect static files and restart the web, notification, health, Airflow and Nginx services. Verify that both weight files load from the public URL and review a sample under **AI Manager → Message previews** before testing a mailbox.
+
 ## Level 5 · Intelligent automation
 
 In **Notifications → Automation**, choose a project and preview seven days of Smart CVE selection. You can simulate without configuring a channel. It makes no provider or AI requests. The simulation shows the latest qualifying event per CVE, the projected action, the first 30 examples and the next daily and weekly windows in local time and UTC. It uses today's subscriptions and recorded recipient history. Counts are CVEs before deduplication or batching.

@@ -7,6 +7,8 @@ import ssl
 from email.message import EmailMessage
 from urllib.parse import urlsplit
 
+from mail_styles import text_html
+
 
 def email(message):
     mail = EmailMessage()
@@ -14,6 +16,7 @@ def email(message):
     mail["To"] = os.environ["HEALTH_EMAIL"]
     mail["From"] = os.environ["SMTP_FROM"]
     mail.set_content(message)
+    mail.add_alternative(text_html(message, os.environ["PUBLIC_URL"]), subtype="html", charset="utf-8")
     context = ssl.create_default_context()
     implicit = os.getenv("SMTP_IMPLICIT_TLS", "").lower() == "true"
     cls = smtplib.SMTP_SSL if implicit else smtplib.SMTP

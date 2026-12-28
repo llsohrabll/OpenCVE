@@ -1,12 +1,13 @@
 import re
 
 from django.conf import settings
-from django.core.mail import EmailMessage
+from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
+from mail_styles import add_html
 from cves.utils import cvss_score_to_severity, get_highest_cvss
 
 # Map automation result output_type to Font Awesome icon class
@@ -254,7 +255,7 @@ def send_notification_confirmation_email(notification, request):
     text_content = render_to_string(
         "projects/emails/notification_confirmation.txt", context
     )
-    msg = EmailMessage(
+    msg = EmailMultiAlternatives(
         subject=subject,
         body=text_content,
         from_email=(
@@ -264,4 +265,4 @@ def send_notification_confirmation_email(notification, request):
         ),
         to=[email_to],
     )
-    msg.send()
+    add_html(msg, settings.WEB_BASE_URL).send()

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:v="urn:schemas-microsoft-com:vml">
   <head>
+    {% include "mail_fonts.html" %}
     <title>[{{ organization }}/{{ project }}] New OpenCVE notification</title>
     <meta content="text/html; charset=UTF-8" http-equiv="Content-Type" />
     <meta content="width=device-width, initial-scale=1" name="viewport" />
@@ -66,7 +67,7 @@
       }
     </style>
   </head>
-  <body style="background-color:#f3f3f5;">
+  <body style="font-family:Vazir,Tahoma,Arial,sans-serif;background-color:#f3f3f5;">
     <div style="display:none;font-size:1px;color:#ffffff;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;"> New OpenCVE notification </div>
     <div style="background-color:#f3f3f5;">
       <div style="margin:0px auto;max-width:600px;">
@@ -139,7 +140,7 @@
                               <tbody>
                                 <tr>
                                   <td align="left" style="font-size:0px;padding:0px 25px;word-break:break-word;">
-                                    <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#000000;">
+                                    <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#000000;">
                                       <p style="margin-bottom: 10px;font-style:italic;"> This email has been sent from the <strong>
                                           <a href="{{ notification_url }}" style="color: #5842DF; text-decoration: none; font-weight: 400;">{{ notification }}</a>
                                         </strong> notification of the <strong>
@@ -172,7 +173,7 @@
                                   <tbody>
                                     <tr>
                                       <td align="center" style="font-size:0px;padding:10px 25px;word-break:break-word;">
-                                        <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:24px;font-weight:500;line-height:30px;text-align:center;color:#ffffff;">
+                                        <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:24px;font-weight:500;line-height:30px;text-align:center;color:#ffffff;">
                                           <h1 style="margin: 0; font-size: 20px; line-height: normal; font-weight: 400;">{% if severity != 'none' %}{{ severity|capitalize }}{% else %}Unknown Severity{% endif %} {% if vulnerabilities|length > 1 %}Vulnerabilities{% else %}Vulnerability{% endif %} ({{ vulnerabilities|length }})</h1>
                                         </div>
                                       </td>
@@ -200,7 +201,7 @@
                                     <!-- Start CVE detail -->
                                     <tr>
                                       <td align="left" style="font-size:0px;padding:0px 25px;padding-left:15px;word-break:break-word;">
-                                        <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:24px;font-weight:500;line-height:30px;text-align:left;color:#000000;">
+                                        <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:24px;font-weight:500;line-height:30px;text-align:left;color:#000000;">
                                           <h3 style="margin: 0; line-height: normal; font-size: 17px; font-weight: 300;">
                                             <a href="{{ web_url }}/cve/{{ vulnerability.cve_id }}" style="color: #5842DF; text-decoration: none; font-weight:400;">{{ vulnerability.cve_id }}</a> - <span style="font-weight:400;color:{{ severity_colors[severity] }}">{% if vulnerability.score %}{{ vulnerability.score }}{% else %}No CVSS v3.1{% endif %}</span>
                                           </h3>
@@ -209,13 +210,13 @@
                                     </tr>
                                     <tr>
                                       <td align="left" style="font-size:0px;padding:10px 25px;padding-left:15px;word-break:break-word;">
-                                        <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:left;color:#000000;">
+                                        <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:left;color:#000000;">
                                           <p style="overflow: hidden;display: -webkit-box;-webkit-line-clamp: 3;-webkit-box-orient: vertical;max-width:100%;margin: 0;">{{ vulnerability.description | truncate(220) }}</p>
-                                          <div style="text-align:left;font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#5f5f5f;line-height:110%;margin: 10px 0">
+                                          <div style="text-align:left;font-family:Vazir,Tahoma,Arial,sans-serif;font-size:13px;color:#5f5f5f;line-height:110%;margin: 10px 0">
                                             <strong>Changes:</strong>
                                             {{ vulnerability.changes|join(', ') }}
                                           </div>
-                                          <div style="text-align:left;font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#5f5f5f;line-height:110%;margin: 10px 0">
+                                          <div style="text-align:left;font-family:Vazir,Tahoma,Arial,sans-serif;font-size:13px;color:#5f5f5f;line-height:110%;margin: 10px 0">
                                             <strong>Subscriptions:</strong>
                                             {{ vulnerability.subscriptions|join(', ') }}
                                           </div>
@@ -258,15 +259,15 @@
                       <tr>
                         <td align="center" style="font-size:0px;padding:10px 25px;word-break:break-word;">
                           {% if created_by_email %}
-                          <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;padding-bottom:10px;">
+                          <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;padding-bottom:10px;">
                             <em>This notification was created by {{ created_by_email }}</em>
                           </div>
                           {% endif %}
                           {% if unsubscribe_url %}
-                          <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;"> <a href="{{ unsubscribe_url }}" style="color:#ccc6c6;font-weight:bold;">Unsubscribe</a> from this notification </div>
+                          <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;"> <a href="{{ unsubscribe_url }}" style="color:#ccc6c6;font-weight:bold;">Unsubscribe</a> from this notification </div>
                           {% endif %}
-                          <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;"> <a href="{{ notification_url }}" style="color:#ccc6c6;font-weight:bold;">Manage</a> notification settings </div>
-                          <div style="font-family:Roboto, Helvetica, Arial, sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;padding-top:15px;"> &copy; {{ year }} OpenCVE, All rights reserved </div>
+                          <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;"> <a href="{{ notification_url }}" style="color:#ccc6c6;font-weight:bold;">Manage</a> notification settings </div>
+                          <div style="font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;font-weight:400;line-height:20px;text-align:center;color:#93999f;padding-top:15px;"> &copy; {{ year }} OpenCVE, All rights reserved </div>
                         </td>
                       </tr>
                     </tbody>

@@ -2,7 +2,8 @@
  <details{% if forloop.first and provider == "smtp" or forloop.counter == 2 and provider == "telegram" or forloop.last and provider == "bale" %} open{% endif %}>
   <summary>{{ name }} preview</summary>
   {% if forloop.first %}
-   <p dir="rtl" lang="fa"><strong>{{ card.subject }}</strong></p>
+   {% include "operations/mail_fonts.html" with web_url="" only %}
+   <p dir="rtl" lang="fa" style="font-family:Vazir,Tahoma,Arial,sans-serif"><strong>{{ card.subject }}</strong></p>
    {% include "operations/notice_email.html" %}
    <details><summary>Plain text</summary><pre dir="rtl" lang="fa">{{ body }}</pre></details>
   {% else %}

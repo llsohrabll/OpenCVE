@@ -41,6 +41,20 @@ server {
     location ~ ^/(metrics|__debug__|hijack)(/|$) {
         return 404;
     }
+    # Only the public, versioned email fonts need cross-origin access in mail readers.
+    location ~ ^/static/mailfonts/v16\.1\.0/Vazir(-Bold)?\.woff2?$ {
+        root /var/www/opencve;
+        types {
+            font/woff woff;
+            font/woff2 woff2;
+        }
+        add_header Access-Control-Allow-Origin "*" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        access_log off;
+    }
     location /static/ {
         root /var/www/opencve;
         autoindex off;

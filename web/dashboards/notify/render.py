@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
 from dashboards.ai import analysis
+from mail_styles import FAMILY, head
 from .models import Channel, Recipient
 
 
@@ -28,8 +29,10 @@ def message(c, address, subject, plain, html, *, alert=False):
     msg["Subject"] = subject
     msg.set_content(plain, charset="utf-8")
     frame = ("padding:0" if alert else "background:white;border-top:4px solid #08795e;padding:22px")
-    msg.add_alternative('<html lang="fa" dir="rtl"><body dir="rtl" style="font:15px/2 Tahoma,Arial;'
-                        'color:#173b40;background:#f1f5f9;padding:12px"><div style="max-width:660px;'
+    msg.add_alternative('<!doctype html><html lang="fa" dir="rtl">' + head(settings.WEB_BASE_URL) +
+                        f'<body dir="rtl" style="font-family:{FAMILY};font-size:15px;line-height:2;'
+                        'color:#173b40;background:#f1f5f9;padding:12px">'
+                        f'<div style="font-family:{FAMILY};max-width:660px;'
                         'margin:auto;' + frame + '">' + html + '</div></body></html>', subtype="html", charset="utf-8")
     return msg
 

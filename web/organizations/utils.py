@@ -1,7 +1,9 @@
 from django.conf import settings
-from django.core.mail import EmailMessage
+from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.urls import reverse
+
+from mail_styles import add_html
 
 ORGANIZATION_NAME_UNIQUE_CONSTRAINT = "ix_unique_organization_name"
 
@@ -32,7 +34,7 @@ def send_organization_invitation_email(membership, request):
     text_content = render_to_string(
         "organizations/emails/invitation_existing_user.txt", context
     )
-    msg = EmailMessage(
+    msg = EmailMultiAlternatives(
         subject=subject,
         body=text_content,
         from_email=(
@@ -42,7 +44,7 @@ def send_organization_invitation_email(membership, request):
         ),
         to=[membership.user.email],
     )
-    msg.send()
+    add_html(msg, settings.WEB_BASE_URL).send()
 
 
 def send_organization_signup_invitation_email(membership, request):
@@ -63,7 +65,7 @@ def send_organization_signup_invitation_email(membership, request):
     text_content = render_to_string(
         "organizations/emails/invitation_new_user.txt", context
     )
-    msg = EmailMessage(
+    msg = EmailMultiAlternatives(
         subject=subject,
         body=text_content,
         from_email=(
@@ -73,4 +75,4 @@ def send_organization_signup_invitation_email(membership, request):
         ),
         to=[membership.email],
     )
-    msg.send()
+    add_html(msg, settings.WEB_BASE_URL).send()
