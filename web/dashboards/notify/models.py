@@ -7,7 +7,7 @@ from opencve.models import BaseModel
 USER = settings.AUTH_USER_MODEL
 PROVIDERS = {"smtp": "Email · SMTP", "telegram": "Telegram", "bale": "Bale · بله"}
 MODES = {"review": "Approved AI summaries", "instant": "Immediate factual alerts",
-         "daily": "Daily factual digest"}
+         "daily": "Daily factual digest", "smart": "Intelligent automation"}
 PRIORITIES = {"any": "All eligible CVEs", "urgent": "Critical or KEV", "critical": "Critical", "kev": "CISA KEV"}
 STATES = {"queued": "Queued", "working": "Sending", "accepted": "Accepted", "failed": "Failed",
           "uncertain": "Uncertain", "held": "Held", "canceled": "Canceled", "ok": "Passed",
@@ -83,9 +83,31 @@ class NoticeRoute(BaseModel):
     policy_revision = models.PositiveIntegerField()
     starts = models.DateTimeField(default=now)
     scanned = models.DateTimeField(null=True)
+    automation = models.JSONField(default=dict, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["project", "recipient", "mode"], name="notice_route_unique")]
+
+
+class AutomationMatch(BaseModel):
+    """A local policy decision. Never store model inputs or addresses here."""
+    route = models.ForeignKey(NoticeRoute, on_delete=models.CASCADE, related_name="decisions")
+    revision = models.PositiveIntegerField()
+    cve_id = models.CharField(max_length=20)
+    event = models.DateTimeField()
+    action = models.CharField(max_length=16)
+    reason = models.CharField(max_length=120)
+    evidence = models.CharField(max_length=64)
+    state = models.CharField(max_length=16, default="waiting")
+
+    def get_action_label(self):
+        from .smart import ACTIONS
+        return ACTIONS.get(self.action, "Patch notice")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["route", "revision", "cve_id", "event"],
+                                                name="smart_route_event")]
+        indexes = [models.Index(fields=["route", "state", "event"], name="smart_waiting")]
 
 
 class NoticeReview(BaseModel):
@@ -113,6 +135,7 @@ class Dispatch(BaseModel):
     cve_id = models.CharField(max_length=20, blank=True, db_index=True)
     unique_key = models.CharField(max_length=64, unique=True, null=True)
     evidence_hash = models.CharField(max_length=64, blank=True)
+    decision = models.ForeignKey(AutomationMatch, on_delete=models.SET_NULL, null=True, related_name="deliveries")
     approved_hash = models.CharField(max_length=64, blank=True)
     matched_keys = models.JSONField(default=list)
     versions = models.JSONField(default=list)

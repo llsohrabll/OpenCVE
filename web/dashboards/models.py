@@ -122,7 +122,7 @@ class Dashboard(BaseModel):
 
 from dashboards.ai.models import AIDraftMatch, AIDraftRule, AIEndpoint, AIPrompt, AIRun  # noqa: E402,F401
 from dashboards.notify.models import (  # noqa: E402,F401
-    Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, NoticeAttempt, Suppression, NoticePulse,
+    AutomationMatch, Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, NoticeAttempt, Suppression, NoticePulse,
 )
 from dashboards.operations import Asset, Event, Finding, ImportBatch, Policy, RuleSet  # noqa: E402,F401
 

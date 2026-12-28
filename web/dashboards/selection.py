@@ -319,7 +319,7 @@ def select(projects, start, end, *, preview=False, overrides=None, cve_id=None):
             when = max(events.values())
             output.counts[pid] += 1
             row.matches.append(dict(project=project, keys=sorted(map(label, keys)),
-                                    events=[name for k, name in EVENTS.items() if k in events]))
+                                    event_times=events, events=[name for k, name in EVENTS.items() if k in events]))
             row.latest = max(row.latest or when, when)
         if row.matches:
             row.matches.sort(key=lambda m: m["project"].name.casefold())

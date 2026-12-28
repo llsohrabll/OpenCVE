@@ -17,8 +17,8 @@ from dashboards import selection
 from dashboards.ai import contract
 from dashboards.ai.jobs import Canceled, public_record
 from projects.models import Notification
-from . import providers, render
-from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, NoticeReview, Suppression, NoticePulse
+from . import providers, render, smart
+from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, NoticeReview, Suppression, NoticePulse, AutomationMatch
 
 PENDING = ("queued", "held")
 CHECK_INTERVAL = timedelta(minutes=15)
@@ -100,11 +100,15 @@ def priority(rule, data):
             or rule in ("kev", "urgent") and bool(data.get("kev")))
 
 
-def schedule(route, start, daily=False):
+def schedule(route, start, daily=False, *, weekly=False, urgent=False):
     local = start.astimezone(ZoneInfo(route.timezone))
-    if daily:
+    if daily or weekly:
         scheduled = datetime.combine(local.date(), route.daily_at, local.tzinfo)
-        local = scheduled if scheduled > local else scheduled + timedelta(days=1)
+        if weekly:
+            scheduled += timedelta(days=(route.automation["weekday"]-local.weekday()) % 7)
+        local = scheduled if scheduled > local else scheduled + timedelta(days=7 if weekly else 1)
+    if urgent and route.automation.get("bypass"):
+        return local.astimezone(timezone.utc)
     a, b = route.quiet_start, route.quiet_end
     if a and (a <= local.time() < b if a < b else local.time() >= a or local.time() < b):
         end = datetime.combine(local.date(), b, local.tzinfo)
@@ -121,15 +125,16 @@ def eligible(route, reviewer=None):
     policy = getattr(p, "selection_policy", None)
     if not policy or policy.revision != route.policy_revision or policy.mode not in ("all", "selected"):
         raise Canceled("Selection policy changed. Save the route again.")
-    if route.mode == "review" and (not reviewer or reviewer.pk != route.reviewer_id or not manage(reviewer, p)):
+    if (route.mode == "review" or route.mode == "smart" and route.reviewer_id) and (
+            not reviewer or reviewer.pk != route.reviewer_id or not manage(reviewer, p)):
         raise Canceled("Only the assigned project reviewer may approve this draft.")
     if not route.active or not t.enabled or c.paused:
         raise Canceled("Route or recipient paused.")
 
 
-def review_data(route, run, reviewer):
+def review_data(route, run, reviewer, *, approved=False):
     eligible(route, reviewer)
-    if (run.kind != "preview" or run.state != "ok" or not run.draft or route.mode != "review"
+    if (run.kind != "preview" or run.state != "ok" or not run.draft or route.mode not in ("review", "smart")
             or run.endpoint.organization_id != route.project.organization_id or run.project_id != route.project_id
             or run.policy_revision != route.policy_revision or run.revision != run.endpoint.revision
             or run.prompt_version != run.endpoint.prompt_version):
@@ -137,6 +142,11 @@ def review_data(route, run, reviewer):
     _, data = public_record(reviewer, run.endpoint, route.project_id, run.cve_id, run.policy_revision)
     if contract.digest(data) != run.evidence_hash or not priority(route.priority, data):
         raise Canceled("Source or priority changed. Generate a new preview.")
+    if route.mode == "smart":
+        if not route.reviewer_id:
+            raise Canceled("No assigned reviewer.")
+        if not approved:
+            smart.ticket_for(route, data)
     return data
 
 
@@ -152,26 +162,30 @@ def eligible_correction(route, cid):
     current = {contract.digest(k) for k in subscription_keys(route)}
     if not current or "withdrawn" not in selection.rules_for(route.project)["events"]:
         return False
-    old = route.dispatch_set.filter(state="accepted", cve_id=cid, kind=route.mode,
+    old = route.dispatch_set.filter(state="accepted", cve_id=cid,
             versions=versions(route.recipient.channel, route.recipient, route))
     return any(current.intersection(keys) for keys in old.values_list("matched_keys", flat=True))
 
 
-def enqueue(route, data, review=None, *, matched=(), correction=False):
+def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None):
     t = route.recipient
     c = t.channel
-    evidence = contract.digest(data)
+    evidence = decision.evidence if decision else contract.digest(data)
     kind = "correction" if correction else route.mode
-    # Catalog timestamps and daily EPSS movement alone cannot cause a second alert.
-    material = {k: v for k, v in data.items() if k not in ("updated_at", "epss")}
-    material["evidence"] = [{k: v for k, v in x.items() if k != "date"} for x in data["evidence"]]
-    key = contract.digest([fingerprint(t), data["cve_id"], material, kind])
+    if decision:
+        kind = decision.action.removeprefix("ai_")
+    material = smart.material(data)
+    if kind == "patch":
+        material["reference_event"] = decision.event.isoformat()
+    purpose = "review" if review else kind
+    key = contract.digest([fingerprint(t), data["cve_id"], material, purpose])
     job, created = Dispatch.objects.get_or_create(unique_key=key, defaults=dict(
         channel=c, recipient=t, route=route, actor=review.author if review else route.owner, kind=kind,
         cve_id=data["cve_id"], evidence_hash=evidence, review=review,
         matched_keys=sorted(contract.digest(k) for k in matched),
         approved_hash=contract.digest(review.content) if review else "", versions=versions(c, t, route),
-        due=schedule(route, now(), daily=kind == "daily")))
+        decision=decision, due=schedule(route, now(), daily=kind == "daily", weekly=kind == "weekly",
+            urgent=bool(decision and kind == "instant" and smart.urgent(decision)))))
     if not created and job.state == "queued" and not review and job.route_id == route.pk and job.evidence_hash != evidence:
         Dispatch.objects.filter(pk=job.pk, state="queued").update(evidence_hash=evidence)
     return job, created
@@ -206,6 +220,11 @@ def review(route, run, reviewer, action, form):
     decision = entries.create(run=run, route=route, author=reviewer, version=version+1, reason=reason[:240],
                               content=content, state={"edit":"edited", "reject":"rejected", "approve":"queued"}[action])
     if action == "approve":
+        if route.mode == "smart":
+            ticket = smart.ticket_for(route, record)
+            _, matched = smart.current(ticket, route)
+            smart.queue(ticket, record, matched, decision)
+            return
         _, created = enqueue(route, record, decision)
         if not created:
             raise Canceled("An equivalent delivery is already recorded. Check History.")
@@ -219,13 +238,17 @@ def proof(route, run, content):
 
 def scan(route):
     """Use a bounded overlap to catch late feeds. Never backfill before activation."""
-    eligible(route)
+    eligible(route, route.reviewer)
     end = now()
     start = max(route.starts, end-timedelta(days=29),
                 route.scanned-timedelta(hours=26) if route.scanned else route.starts)
     if start >= end:
         return
-    rows = selection.select([route.project], start, end).rows
+    if route.mode == "smart":
+        smart.scan(route, start, end)
+        rows = []
+    else:
+        rows = selection.select([route.project], start, end).rows
     keys = subscription_keys(route)
     for row in rows:
         if not contract.IDENTIFIER.fullmatch(row.cve.cve_id):
@@ -234,7 +257,7 @@ def scan(route):
         if record["record_status"] == "published" and priority(route.priority, record):
             enqueue(route, record, matched=keys.intersection(selection.strings(row.cve.vendors)))
     if "withdrawn" in selection.rules_for(route.project)["events"]:
-        prior = route.dispatch_set.filter(state="accepted", kind=route.mode).values("cve_id")
+        prior = route.dispatch_set.filter(state="accepted").exclude(kind="correction").values("cve_id")
         for cve in Cve.objects.filter(cve_id__in=prior, updated_at__gte=start).iterator():
             if selection.REJECTED.match(cve.description or "") and eligible_correction(route, cve.cve_id):
                 enqueue(route, contract.evidence(cve), correction=True)
@@ -276,7 +299,7 @@ def inspect(job):
     if not r or r.recipient_id != t.pk or not administer(c.operator, c):
         raise Canceled("Delivery route changed.")
     if job.kind == "correction":
-        eligible(r)
+        eligible(r, r.reviewer)
         cve = Cve.objects.filter(cve_id=job.cve_id).first()
         if not cve or not eligible_correction(r, job.cve_id):
             raise Canceled("Prior audience changed.")
@@ -284,7 +307,23 @@ def inspect(job):
         if data["record_status"] != "withdrawn" or contract.digest(data) != job.evidence_hash:
             raise Canceled("Withdrawal changed.")
         return data, None
-    if r.mode != job.kind:
+    if r.mode == "smart":
+        eligible(r, r.reviewer)
+        d = job.decision
+        if (not d or job.kind != d.action.removeprefix("ai_") or d.cve_id != job.cve_id
+                or job.evidence_hash != d.evidence or d.state not in ("queued","approved","fallback")):
+            raise Canceled("Automation decision changed.")
+        record, _ = smart.current(d, r)
+        if d.action.startswith("ai_"):
+            if not job.review_id and (d.state != "fallback" or not smart.fallback_allowed(d)):
+                raise Canceled("AI review is required. Factual fallback no longer applies.")
+            if job.review_id and d.state != "approved":
+                raise Canceled("Approval missing.")
+        elif job.review_id:
+            raise Canceled("Unexpected review on a factual notice.")
+        if not job.review_id:
+            return dict(record, notice="fallback" if d.state == "fallback" else d.action), None
+    elif r.mode != job.kind:
         raise Canceled("Delivery mode changed.")
     if job.review_id:
         review = job.review
@@ -292,7 +331,7 @@ def inspect(job):
                 or contract.digest(review.content) != job.approved_hash
                 or NoticeReview.objects.filter(route=r, run=review.run, version__gt=review.version).exists()):
             raise Canceled("Approval superseded.")
-        record = review_data(r, review.run, job.actor)
+        record = review_data(r, review.run, job.actor, approved=True)
         draft = contract.validate(contract.dump(review.content), record)
     else:
         eligible(r)
@@ -320,10 +359,10 @@ def claim():
     if not c:
         return []
     group = [first]
-    if first.kind == "daily":
+    if first.kind in ("daily", "weekly"):
         limit = 19 if c.provider == "smtp" else 2
         group += list(choices.select_for_update(of=("self",), skip_locked=True).filter(
-            route=first.route, recipient=first.recipient, kind="daily", versions=first.versions
+            route=first.route, recipient=first.recipient, kind=first.kind, versions=first.versions
         ).exclude(pk=first.pk).order_by("due")[:limit])
     batch = uuid.uuid4()
     for item in group:
@@ -359,7 +398,8 @@ def process():
             ledger(job, "held", "Paused. Revalidate or cancel before resuming.")
             continue
         if r:
-            due = schedule(r, now())
+            bypass = job.decision_id and job.kind == "instant" and smart.urgent(job.decision)
+            due = schedule(r, now(), urgent=bypass)
             if due > now():
                 job.due = due
                 ledger(job, "queued", "Quiet hours.")
@@ -367,6 +407,8 @@ def process():
         try:
             result = inspect(job)
         except (Canceled, contract.InvalidOutput) as err:
+            if job.decision_id and job.decision.state == "fallback" and not smart.fallback_allowed(job.decision):
+                AutomationMatch.objects.filter(pk=job.decision_id, state="fallback").update(state="waiting")
             ledger(job, "canceled", str(err))
             continue
         except Exception:
@@ -395,7 +437,7 @@ def process():
         else:
             items.sort(key=lambda i: (i[0]["record_status"] == "withdrawn", bool(i[0]["kev"]),
                        float((i[0]["cvss"] or {}).get("score", 0)), i[0]["updated_at"]), reverse=True)
-            receipt = providers.contact(c, t.canonical, render.build(t, items))
+            receipt = providers.contact(c, t.canonical, render.build(t, items, cadence=first.kind))
     except providers.Problem as exc:
         error = exc
     except Exception:
@@ -475,3 +517,4 @@ def maintain():
                 Dispatch.objects.create(route=route, recipient=route.recipient, channel=route.recipient.channel,
                     kind="scan", state="failed", finished=now(), note="Selection failed. Check the source and resume the rule.")
     Dispatch.objects.filter(finished__lt=now()-timedelta(days=30)).exclude(state="uncertain").delete()
+    AutomationMatch.objects.filter(event__lt=now()-timedelta(days=30), deliveries__isnull=True).delete()

@@ -142,7 +142,7 @@ def mutate(request, ctx, ep, action):
                 signature = signing.loads(data.get("consent_token", ""), salt="drafts.start", max_age=900)
             except signing.BadSignature:
                 raise jobs.Canceled("Confirmation expired. Reload Projects and review the rule again.") from None
-            automatic.enable(ep, project, user, signature)
+            automatic.enable(ep, project, user, signature, automation_only=data.get("automation_only") == "yes")
             jobs.event(ep, user, "Automatic Persian drafts enabled for a project.")
         messages.success(request, "Automatic drafts enabled for new events." if action == "start_drafts"
                          else "Automatic drafts paused. Pending generation stopped.")

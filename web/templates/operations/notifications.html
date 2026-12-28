@@ -14,6 +14,7 @@
   {% if admin %}{% include 'operations/notice_channels.html' %}
   {% else %}<article class="op-box"><h2>Project notifications</h2><p>Your organization administrator manages connections and verifies recipients. See <a href="?tab=routing">routing</a> for project rules or <a href="?tab=history">history</a> for delivery outcomes.</p></article>{% endif %}
  {% elif tab == "routing" %}{% include 'operations/notice_routing.html' %}
+ {% elif tab == "automation" %}{% include 'operations/notice_automation.html' %}
  {% elif tab == "review" %}{% include 'operations/notice_review.html' %}
  {% else %}{% include 'operations/notice_history.html' %}{% endif %}
 </section>

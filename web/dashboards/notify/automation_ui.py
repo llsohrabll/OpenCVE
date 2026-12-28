@@ -1,0 +1,120 @@
+"""Preview first. Authorize one immutable policy, recipient and project per confirmation."""
+from collections import Counter
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+from django.contrib import messages
+from django.core import signing
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.utils.timezone import now
+
+from dashboards import selection
+from dashboards.ai import contract
+from dashboards.ai.jobs import Canceled
+from dashboards.ai.models import AIDraftRule
+from . import forms, jobs, smart
+from .models import AutomationMatch, NoticeRoute
+
+
+def form_for(ctx, *args, **kwargs):
+    return forms.AutomationForm(ctx["manageable"], ctx["usable"], ctx["reviewers"], *args, **kwargs)
+
+
+def page(ctx, params):
+    from .views import uid
+    routes = ctx["routes"].filter(mode="smart")
+    ctx["smart_rules"] = routes
+    ctx["decisions"] = AutomationMatch.objects.filter(route__in=routes).select_related(
+        "route__project", "route__recipient__channel").prefetch_related("deliveries").order_by("-created_at")[:40]
+    if not ctx["admin"]:
+        return
+    initial = {"project":ctx.get("chosen")}
+    if params.get("edit"):
+        r = get_object_or_404(routes.filter(project__in=ctx["manageable"]), pk=uid(params["edit"]))
+        initial.update({name:getattr(r, name) for name in
+            ("project", "recipient", "reviewer", "timezone", "daily_at", "quiet_start", "quiet_end")})
+        initial.update(r.automation)
+        ctx["editing_auto"] = r
+    ctx.setdefault("auto_form", form_for(ctx, initial=initial))
+
+
+def proof(route, old):
+    p, t = route.project, route.recipient
+    policy = getattr(p, "selection_policy", None)
+    return contract.digest([str(route.owner_id), str(p.organization_id), str(p.pk), str(t.pk),
+        jobs.fingerprint(t), jobs.versions(t.channel,t,old), str(old.pk) if old else "",
+        old.active if old else False, getattr(policy,"revision",None),
+        sorted(jobs.subscription_keys(route)), str(route.reviewer_id), route.automation,
+        route.timezone, str(route.daily_at), str(route.quiet_start), str(route.quiet_end)])
+
+
+def submit(request, ctx, save):
+    from .views import home, inactive, status
+    user = request.user
+    if not ctx["admin"]:
+        raise Http404
+    ctx["tab"] = "automation"
+    form = ctx["auto_form"] = form_for(ctx, request.POST)
+    if not form.is_valid():
+        return
+    v = form.cleaned_data
+    p, t = v["project"], v["recipient"]
+    cfg = {key:v[key] for key in (*smart.CONDITIONS, *smart.OPTIONS)}
+    needs = cfg["updates"] or any(cfg[k].startswith("ai_") for k in smart.CONDITIONS)
+    reviewer = v["reviewer"] if needs else None
+    if reviewer and not jobs.manage(reviewer, p):
+        raise Canceled("Choose a reviewer authorized for this project.")
+    if t and (not t.projects.filter(pk=p.pk).exists() or jobs.suppressed(t,p)):
+        raise Canceled("This recipient is not authorized for that project.")
+    policy = getattr(p, "selection_policy", None)
+    routes = NoticeRoute.objects.select_for_update() if save else NoticeRoute.objects.all()
+    old = routes.filter(project=p, recipient=t, mode="smart").first() if t else None
+    route = NoticeRoute(project=p, recipient=t, owner=user, reviewer=reviewer, mode="smart",
+        priority="any", timezone=v["timezone"], daily_at=v["daily_at"], quiet_start=v["quiet_start"],
+        quiet_end=v["quiet_end"], automation=cfg, policy_revision=getattr(policy, "revision", 0))
+    blocking = []
+    if not policy or policy.mode not in ("all","selected") or not policy.enabled_since or not jobs.subscription_keys(route):
+        blocking.append("Enable Smart CVE selection with at least one current subscription.")
+    if not t:
+        blocking.append("Choose a verified, enabled recipient to activate this rule.")
+    elif status(t.channel) != "Available" or not jobs.administer(t.channel.operator, t.channel):
+        blocking.append("Refresh the channel check before enabling delivery.")
+    if needs and not reviewer:
+        blocking.append("Assign an authorized reviewer for AI summaries.")
+    if save:
+        if blocking:
+            raise Canceled(" ".join(blocking))
+        try:
+            token = signing.loads(request.POST.get("preview_token", ""), salt="automation.preview", max_age=900)
+        except signing.BadSignature:
+            raise Canceled("Preview the rule again before enabling it.") from None
+        if token != proof(route, old) or request.POST.get("authorize") != "yes":
+            raise Canceled("The rule, recipient or permissions changed. Preview and confirm again.")
+        if old:
+            inactive(old.dispatch_set)
+            jobs.control(old.dispatch_set, "cancel")
+            old.decisions.filter(state="waiting").update(state="superseded")
+            route.pk, route.created_at, route.revision = old.pk, old.created_at, old.revision+1
+        route.starts, route.active = now(), True
+        route.save(force_update=bool(old))
+        messages.success(request, "Automation enabled for new events only.")
+        return home(ctx["org"], "automation")
+    end = now()
+    counts, examples = Counter(), []
+    for row, data, matched, action, reason in smart.rows(route, end-timedelta(days=7), end, preview=True):
+        label = smart.ACTIONS.get(action, "Patch notice")
+        counts[label] += 1
+        if len(examples) < 30:
+            examples.append(dict(cid=data["cve_id"], score=row.score, reason=reason, label=label))
+    zone = ZoneInfo(route.timezone)
+    ticks = []
+    for label, weekly in [("Daily",False), ("Weekly",True)]:
+        due = jobs.schedule(route, end, daily=not weekly, weekly=weekly)
+        ticks.append((label, due.astimezone(zone).strftime("%a %d %b, %H:%M %Z"), due))
+    ctx.update(simulated=True, auto_target=t, auto_project=p, auto_counts=counts.most_common(),
+        auto_examples=examples, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
+        existing=old, auto_reviewer=reviewer, selection_summary=selection.describe(selection.rules_for(p)),
+        token=None if blocking else signing.dumps(proof(route, old), salt="automation.preview"),
+        needs_ai=needs, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,
+            endpoint__organization=ctx["org"], endpoint__enabled=True).exists())

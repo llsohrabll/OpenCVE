@@ -1,0 +1,205 @@
+"""Evaluate smart notification policies locally. No provider or model calls here."""
+from datetime import timedelta
+
+from django.db.models import F, Max
+from django.utils.timezone import now
+
+from dashboards import selection
+from dashboards.ai import analysis, contract
+from dashboards.ai.jobs import Canceled
+from dashboards.ai.models import AIRun, AIDraftRule
+from .models import AutomationMatch, Dispatch, NoticeReview
+
+ACTIONS = {"off": "Dashboard only", "instant": "Immediate facts", "daily": "Daily facts",
+           "weekly": "Weekly facts", "ai_instant": "AI · after approval", "ai_daily": "AI · daily report",
+           "ai_weekly": "AI · weekly report"}
+CONDITIONS = {
+    "kev": ("New CISA KEV entry", "instant"),
+    "critical": ("Critical · 9.0–10", "instant"),
+    "high": ("High · 7.0–8.9", "ai_daily"),
+    "medium": ("Medium · 4.0–6.9", "weekly"),
+    "low": ("Low · below 4.0", "off"),
+    "unknown": ("Unscored or zero", "off"),
+}
+OPTIONS = ("patch", "updates", "fallback", "bypass", "weekday")
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def urgent(ticket):
+    return ticket.reason in ("New CISA KEV entry", CONDITIONS["critical"][0])
+
+
+def material(data):
+    # A routine timestamp or EPSS refresh is not a new advisory.
+    facts = {k: v for k, v in data.items() if k not in ("updated_at", "epss")}
+    facts["evidence"] = [{k: v for k, v in x.items() if k != "date"} for x in data["evidence"]]
+    return facts
+
+
+def audience(route, cid, keys):
+    """Previous acceptance alone never grants rights to a different project or address."""
+    from .jobs import versions
+    if not route.recipient_id:
+        return False
+    t = route.recipient
+    current = {contract.digest(k) for k in keys}
+    old = Dispatch.objects.filter(route__project=route.project, recipient=t, channel=t.channel,
+        cve_id=cid, state="accepted", finished__gte=now()-timedelta(days=30)).exclude(kind="correction")
+    return any(v[:2] == versions(t.channel, t)[:2] and current.intersection(prior)
+               for v, prior in old.values_list("versions", "matched_keys"))
+
+
+def decide(route, row, data, keys):
+    """Preview and live discovery must make the same decision for the same event."""
+    cfg = route.automation
+    if data["record_status"] == "withdrawn":
+        return "off", "Withdrawal · separate correction check"
+    times = row.matches[0]["event_times"]
+    events = {name for name, when in times.items() if when == row.latest}
+    severity = analysis.severity_theme(data)
+    if "kev" in times and data.get("kev") and (not route.scanned or times["kev"] >= route.scanned or "kev" in events):
+        return cfg["kev"], "New CISA KEV entry"
+    if events & {"fix", "affected", "score"}:
+        prior = audience(route, data["cve_id"], keys)
+        if "fix" in events and cfg["patch"] and prior:
+            return "patch", "New remediation reference · prior recipient"
+        if events == {"fix"} and not prior:
+            return "off", "Patch reference · no prior delivery"
+        if cfg["updates"] and prior and not (severity == analysis.CRITICAL and "score" in events):
+            return "ai_daily", "Significant change · updated analysis"
+    band = {analysis.CRITICAL:"critical", analysis.HIGH:"high", analysis.MEDIUM:"medium",
+            analysis.LOW:"low"}.get(severity, "unknown")
+    return cfg[band], CONDITIONS[band][0]
+
+
+def rows(route, start, end, *, preview=False):
+    from .jobs import subscription_keys
+    report = selection.select([route.project], start, end, preview=preview)
+    keys = subscription_keys(route)
+    for row in report.rows:
+        if not contract.IDENTIFIER.fullmatch(row.cve.cve_id):
+            continue
+        data = contract.evidence(row.cve)
+        matched = keys.intersection(selection.strings(row.cve.vendors))
+        action, reason = decide(route, row, data, matched)
+        yield row, data, matched, action, reason
+
+
+def waiting(project, cid):
+    return AutomationMatch.objects.filter(route__project=project, route__active=True, route__mode="smart",
+        revision=F("route__revision"), cve_id=cid, state="waiting", action__startswith="ai_",
+        event__gte=F("route__starts")).filter(event__gte=now()-timedelta(days=29))
+
+
+def needs_draft(project, cid, when, since):
+    """For projects explicitly restricted to automation, match current, authorized tickets."""
+    from .jobs import eligible
+    for ticket in waiting(project, cid).filter(event=when, event__gte=since).select_related(
+            "route__project__selection_policy", "route__recipient__channel", "route__owner", "route__reviewer"):
+        r = ticket.route
+        try:
+            eligible(r, r.reviewer)
+            current(ticket, r)
+        except Canceled:
+            continue
+        return True
+    return False
+
+
+def ticket_for(route, data):
+    ticket = waiting(route.project, data["cve_id"]).filter(route=route).order_by("-event").first()
+    if not ticket or ticket.evidence != contract.digest(data):
+        raise Canceled("No pending automation decision for this evidence. Check Automation.")
+    return ticket
+
+
+def fallback_allowed(ticket):
+    """Only a genuine outage qualifies. An unreviewed, rejected or held result cannot time out."""
+    r = ticket.route
+    if not r.automation.get("fallback") or ticket.created_at > now()-timedelta(minutes=30):
+        return False
+    runs = AIRun.objects.filter(project=r.project, endpoint__organization=r.project.organization,
+        cve_id=ticket.cve_id, kind="preview", evidence_hash=ticket.evidence)
+    if runs.filter(state__in=("queued", "running", "ok", "held")).exists():
+        return False
+    if NoticeReview.objects.filter(route=r, run__in=runs).exists():
+        return False
+    if runs.filter(state="failed", created_at__gte=ticket.event).exists():
+        return True
+    # Missing or explicitly paused enrollment is not permission to bypass review.
+    rule = AIDraftRule.objects.filter(project=r.project, endpoint__organization=r.project.organization,
+                                      enabled=True, starts__lte=ticket.event).select_related("endpoint").first()
+    return bool(rule and rule.endpoint.recover_at and rule.endpoint.recover_at > now())
+
+
+def queue(ticket, data, matched, review=None):
+    from .jobs import enqueue
+    route = ticket.route
+    ai = ticket.action.startswith("ai_")
+    if ai and not review and not fallback_allowed(ticket):
+        return
+    job, created = enqueue(route, data, review, matched=matched, decision=ticket)
+    if review and not created:
+        raise Canceled("An equivalent delivery already exists. Check History.")
+    ticket.state = ("approved" if review else "fallback" if ai else "queued") if created else "duplicate"
+    ticket.save(update_fields=["state", "updated_at"])
+    return job
+
+
+def scan(route, start, end):
+    from .jobs import ledger
+    history = route.decisions.filter(revision=route.revision)
+    last = dict(history.values("cve_id").annotate(latest=Max("event")).values_list("cve_id", "latest"))
+    for row, data, matched, action, reason in rows(route, start, end):
+        cid = data["cve_id"]
+        if cid in last and last[cid] >= row.latest:
+            continue
+        ai = action.startswith("ai_")
+        if ai:
+            data = analysis.enrich(row.cve)
+        ticket = route.decisions.create(revision=route.revision, cve_id=cid, event=row.latest,
+            evidence=contract.digest(data if ai else material(data)), action=action, reason=reason,
+            state="dashboard" if action=="off" else "waiting")
+        if cid in last:
+            history.filter(cve_id=cid, event__lt=row.latest, state="waiting").update(state="superseded")
+            pending = route.dispatch_set.filter(cve_id=cid, state__in=("queued","held"),
+                                                decision__event__lt=row.latest)
+            for job in pending:
+                # A superseded, unsent row cannot block its replacement.
+                job.unique_key = None
+                ledger(job, "canceled", "A later automation decision superseded this item.")
+        if action != "off" and not action.startswith("ai_"):
+            queue(ticket, data, matched)
+    # Revisit pending summaries independently of the overlapping event scan.
+    if route.automation["fallback"]:
+        pending = route.decisions.filter(revision=route.revision, state="waiting",
+            event__gte=end-timedelta(days=29), created_at__lte=end-timedelta(minutes=30))
+        for ticket in pending.order_by("updated_at")[:100]:
+            if fallback_allowed(ticket):
+                try:
+                    record, matched = current(ticket, route)
+                except Canceled:
+                    ticket.state = "superseded"
+                else:
+                    queue(ticket, record, matched)
+            ticket.save(update_fields=["state","updated_at"])
+
+
+def current(ticket, route):
+    from .jobs import subscription_keys
+    end = now()
+    if (ticket.route_id != route.pk or ticket.revision != route.revision or ticket.event < route.starts
+            or ticket.event < end-timedelta(days=29)):
+        raise Canceled("Automation settings changed or the event expired.")
+    result = selection.select([route.project], max(route.starts, end-timedelta(days=29)), end, cve_id=ticket.cve_id)
+    if not result.rows or result.rows[0].latest != ticket.event:
+        raise Canceled("No longer the latest qualifying project event.")
+    row = result.rows[0]
+    keys = subscription_keys(route).intersection(selection.strings(row.cve.vendors))
+    ai = ticket.action.startswith("ai_")
+    data = analysis.enrich(row.cve) if ai else contract.evidence(row.cve)
+    if not keys or contract.digest(data if ai else material(data)) != ticket.evidence:
+        raise Canceled("Automation evidence changed.")
+    if (ticket.action == "patch" or ticket.reason.startswith("Significant change")) and not audience(route, ticket.cve_id, keys):
+        raise Canceled("Prior audience changed.")
+    return data, keys

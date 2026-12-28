@@ -98,6 +98,7 @@ class AIDraftRule(BaseModel):
     project = models.OneToOneField("projects.Project", on_delete=models.CASCADE, related_name="draft_rule")
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     enabled = models.BooleanField(default=False)
+    automation_only = models.BooleanField(default=False)
     binding = models.CharField(max_length=64)
     starts = models.DateTimeField()
     scanned = models.DateTimeField(null=True)

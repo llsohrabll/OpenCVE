@@ -56,7 +56,7 @@ def stop_all(ep):
         stop(rule, "Paused. Review the current settings to start again.")
 
 
-def enable(ep, project, owner, expected):
+def enable(ep, project, owner, expected, *, automation_only=False):
     if not ep.enabled or not jobs.ready(ep) or not sample_passed(ep):
         raise jobs.Canceled("Pass a sample with detailed analysis and enable previews first.")
     rule = ep.draft_rules.select_for_update().filter(project=project).first()
@@ -65,7 +65,8 @@ def enable(ep, project, owner, expected):
     if rule and rule.enabled:
         raise jobs.Canceled("This project is already enabled.")
     return AIDraftRule.objects.update_or_create(endpoint=ep, project=project, defaults=dict(
-        enabled=True, owner=owner, starts=now(), scanned=None, binding=expected[0], note="Waiting for new events."))[0]
+        enabled=True, owner=owner, starts=now(), scanned=None, binding=expected[0],
+        automation_only=automation_only, note="Waiting for new events."))[0]
 
 
 def verify_match(run):
@@ -76,7 +77,15 @@ def verify_match(run):
             or match.cve_id != run.cve_id):
         raise jobs.Canceled("Automatic project consent changed.")
     validate(match.rule)
+    check_decision(match, match.rule)
     return match.rule.starts
+
+
+def check_decision(match, rule):
+    if rule.automation_only:
+        from dashboards.notify.smart import needs_draft
+        if not needs_draft(rule.project, match.cve_id, match.event, rule.starts):
+            raise jobs.Canceled("No active automation request for this event.")
 
 
 @transaction.atomic
@@ -95,15 +104,29 @@ def discover(pk):
                 rule.scanned - timedelta(hours=26) if rule.scanned else rule.starts)
     if start >= end:
         return
-    report = selection.select([rule.project], start, end)
     items = []
-    for row in report.rows:
-        if contract.IDENTIFIER.fullmatch(row.cve.cve_id):
-            rank = 2 if row.kev else int(float(row.score or 0) >= 9)
-            items.append(AIDraftMatch(rule=rule, cve_id=row.cve.cve_id, event=row.latest, rank=rank))
+    if rule.automation_only:
+        # Use the durable decisions, including ones discovered late. Recheck
+        # selection and consent before queueing and immediately before model I/O.
+        from django.db.models import Exists, OuterRef
+        from dashboards.notify.models import AutomationMatch
+        linked = rule.matches.filter(cve_id=OuterRef("cve_id"), event=OuterRef("event"))
+        pending = AutomationMatch.objects.filter(route__project=rule.project, route__active=True,
+            route__recipient__enabled=True, route__recipient__channel__paused=False, route__mode="smart",
+            revision=F("route__revision"), action__startswith="ai_", state="waiting",
+            event__gte=max(rule.starts, end-timedelta(days=29))).filter(~Exists(linked))
+        for cid, when in pending.order_by("event", "cve_id").values_list("cve_id", "event").distinct()[:250]:
+            items.append(AIDraftMatch(rule=rule, cve_id=cid, event=when))
+        rule.note = f"Automation · {len(items)} new draft requests."
+    else:
+        report = selection.select([rule.project], start, end)
+        for row in report.rows:
+            if contract.IDENTIFIER.fullmatch(row.cve.cve_id):
+                rank = 2 if row.kev else int(float(row.score or 0) >= 9)
+                items.append(AIDraftMatch(rule=rule, cve_id=row.cve.cve_id, event=row.latest, rank=rank))
+        rule.note = f"Latest scan window · Matched {len(items)} · Incomplete history {report.incomplete}"
     AIDraftMatch.objects.bulk_create(items, batch_size=250, ignore_conflicts=True)
     rule.scanned = end
-    rule.note = f"Latest scan window · Matched {len(items)} · Incomplete history {report.incomplete}"
     rule.save()
 
 
@@ -154,6 +177,7 @@ def next_draft():
         mark(match, "skipped", "Superseded by another match.")
         return True
     try:
+        check_decision(match, rule)
         project, record = jobs.public_record(rule.owner, ep, rule.project_id, match.cve_id, since=rule.starts)
         proof = contract.digest(record)
         prior = ep.runs.filter(kind="preview", cve_id=match.cve_id, revision=ep.revision,

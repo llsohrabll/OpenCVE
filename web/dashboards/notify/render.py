@@ -56,6 +56,8 @@ def facts(data):
 def headline(data):
     if data["record_status"] == "withdrawn":
         return "اصلاحیه · رکورد پس گرفته شده است"
+    if data.get("notice") == "patch":
+        return "مرجع جدید برای رفع آسیب‌پذیری"
     if data["kev"]:
         return "اولویت فوری · CISA KEV"
     if analysis.severity_theme(data) is analysis.CRITICAL:
@@ -112,6 +114,10 @@ def mail_card(data, draft):
         summary = re.sub(r"[^\w .،/+-]", " ", products) or "جزئیات را در رکورد رسمی بررسی کنید."
         heading = headline(data)
         sections = []
+    if data.get("notice") == "patch":
+        summary = "مرجع جدیدی برای رفع این آسیب‌پذیری ثبت شده است. نسخهٔ اصلاحی را با اطلاعیهٔ سازنده تطبیق دهید. " + summary
+    if data.get("notice") == "fallback":
+        summary = "خلاصهٔ هوش مصنوعی در دسترس نیست. این پیام فقط حاوی اطلاعات ثبت‌شده است. " + summary
     subject = theme.marker + " " + theme.label + " | " + (heading if draft else cid)
     if data.get("kev") and not withdrawn:
         subject += " · CISA KEV"
@@ -123,7 +129,7 @@ def mail_card(data, draft):
                 detail=settings.WEB_BASE_URL.rstrip("/") + "/cve/" + cid)
 
 
-def build(target, items, *, preview=False):
+def build(target, items, *, preview=False, cadence=None):
     """Items are (public record, approved draft or None) pairs."""
     c = target.channel
     is_digest = len(items) > 1
@@ -145,7 +151,8 @@ def build(target, items, *, preview=False):
         if len(body) > 900:
             raise ValueError("Chat too large")
         return body
-    subject = "گزارش روزانهٔ آسیب‌پذیری‌ها" if is_digest else card["subject"]
+    digest_title = "گزارش هفتگی آسیب‌پذیری‌ها" if cadence == "weekly" else "گزارش روزانهٔ آسیب‌پذیری‌ها"
+    subject = digest_title if is_digest else card["subject"]
     optout = "" if preview else unsubscribe_link(target)
     footer = '<p style="color:#475569">تیم پایش امنیت</p>'
     if optout:

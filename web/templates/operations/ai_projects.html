@@ -11,7 +11,7 @@
    <div class="op-line"><h3>{{ p.name }}</h3><span class="ai-status">{% if p.drafting.enabled %}Automatic drafts on{% else %}Off{% endif %}</span></div>
    <p>{{ p.paused|default:p.mode.label }} · {{ p.subscriptions_count }} subscriptions</p>
    <small>{{ p.summary }}</small>
-   {% if p.drafting %}<p>{{ p.drafting.note }}</p>
+   {% if p.drafting %}<p>{% if p.drafting.automation_only %}Automation requests only · {% endif %}{{ p.drafting.note }}</p>
     {% if p.drafting.scanned %}<small>Scanned {{ p.drafting.scanned|timesince }} ago · {{ p.waiting }} waiting</small>{% endif %}
     {% if p.skipped %}<small>Last skipped · {{ p.skipped.cve_id }} · {{ p.skipped.note }}</small>{% endif %}
    {% endif %}
@@ -24,6 +24,8 @@
     <p>New matching public CVE records will go to <b>{{ ep.url }}</b> using {{ ep.model }} and prompt v{{ ep.prompt_version }}. Each draft can use up to two requests. You can pause at any time.</p>
     <form method="post">{% include 'operations/ai_fields.html' %}
      <input type="hidden" name="project" value="{{ p.pk }}"><input type="hidden" name="consent_token" value="{{ p.consent }}">
+     <label><input type="checkbox" name="automation_only" value="yes"> Only generate drafts requested by active Notifications → Automation rules.</label>
+     <small>Leave this clear to draft every matching CVE. Dashboard-only items stay out of automatic drafting when this option is on.</small>
      <label><input type="checkbox" name="consent" value="yes" required> I authorize automatic processing of new public records for {{ p.name }}.</label>
      <button name="action" value="start_drafts">Start automatic drafts</button>
     </form>

@@ -6,7 +6,7 @@ from django import forms
 from django.core.validators import validate_email
 
 from dashboards.ai import transport
-from . import providers
+from . import providers, smart
 from .models import MODES, PRIORITIES
 
 
@@ -116,7 +116,7 @@ class RecipientForm(forms.Form):
 class RouteForm(forms.Form):
     project = forms.ModelChoiceField(queryset=None)
     recipient = forms.ModelChoiceField(queryset=None)
-    mode = forms.ChoiceField(choices=MODES, label="Delivery mode")
+    mode = forms.ChoiceField(choices={k:v for k,v in MODES.items() if k != "smart"}, label="Delivery mode")
     priority = forms.ChoiceField(choices=PRIORITIES)
     reviewer = forms.ModelChoiceField(queryset=None, required=False, label="Assigned reviewer for AI summaries")
     timezone = forms.CharField(max_length=64, initial="Asia/Tehran", label="Time zone")
@@ -150,3 +150,27 @@ class RouteForm(forms.Form):
         if data.get("mode") == "review" and not data.get("reviewer"):
             self.add_error("reviewer", "Choose an authorized reviewer.")
         return data
+
+
+class AutomationForm(RouteForm):
+    mode = priority = authorize = None
+    weekday = forms.TypedChoiceField(choices=list(enumerate(smart.DAYS)), coerce=int, initial=0, label="Weekly report day")
+    patch = forms.BooleanField(required=False, initial=True,
+        label="Send new patch references immediately to prior recipients")
+    updates = forms.BooleanField(required=False, initial=True,
+        label="Request updated daily analysis for previously notified material changes")
+    fallback = forms.BooleanField(required=False,
+        label="Allow facts only after a confirmed AI failure and a 30-minute wait")
+    bypass = forms.BooleanField(required=False,
+        label="Allow immediate Critical and new KEV alerts during quiet hours")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["recipient"].required = False
+        self.fields["daily_at"].label = "Report time"
+        self.fields["quiet_start"].label = "Quiet hours start"
+        self.fields["quiet_end"].label = "Quiet hours end"
+        for key, (label, initial) in smart.CONDITIONS.items():
+            self.fields[key] = forms.ChoiceField(label=label, choices=smart.ACTIONS, initial=initial)
+        self.order_fields(["project", "recipient", *smart.CONDITIONS, "patch", "updates", "reviewer",
+                           "fallback", "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])

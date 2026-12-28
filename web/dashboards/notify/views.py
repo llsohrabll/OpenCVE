@@ -24,10 +24,10 @@ from dashboards.workspace import private
 from organizations.models import Membership, Organization
 from projects.models import Automation, Notification
 from users.models import User
-from . import forms, jobs, providers
+from . import automation_ui, forms, jobs, providers
 from .models import Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, Suppression, NoticePulse, PROVIDERS, STATES
 
-TABS = {"channels":"Channels", "routing":"Routing", "review":"Review", "history":"History"}
+TABS = {"channels":"Channels", "routing":"Routing", "automation":"Automation", "review":"Review", "history":"History"}
 
 
 def uid(value):
@@ -221,6 +221,8 @@ def mutate(request, ctx):
     if action in ("save_channel","check","pause_channel","resume_channel","revoke","save_recipient",
                   "verify","confirm","enable","pause"):
         return configure(request,ctx,action)
+    if action in ("preview_auto", "save_auto"):
+        return automation_ui.submit(request, ctx, action == "save_auto")
     if action == "save_rule":
         form = rule_form(ctx,data)
         if not form.is_valid():
@@ -283,6 +285,8 @@ def mutate(request, ctx):
     if not jobs.manage(user, r.project):
         raise Http404
     if action in ("pause_rule","resume_rule"):
+        if r.mode == "smart" and not ctx["admin"]:
+            raise Http404
         revision(data,r)
         inactive(r.dispatch_set)
         r.active = action=="resume_rule"
@@ -292,7 +296,7 @@ def mutate(request, ctx):
         else:
             jobs.control(r.dispatch_set,"pause")
         r.save()
-        return home(org,"routing")
+        return home(org,"automation" if r.mode == "smart" else "routing")
     if action not in ("approve","reject","edit","regenerate"):
         raise Http404
     run = get_object_or_404(AIRun.objects.filter(endpoint__organization=org,project=r.project),pk=uid(data.get("run")))
@@ -311,12 +315,16 @@ def mutate(request, ctx):
 
 def reviews(ctx, user, params):
     queue = []
-    assigned = ctx["routes"].filter(mode="review", active=True, reviewer=user)
+    assigned = ctx["routes"].filter(mode__in=("review","smart"), active=True, reviewer=user)
     if params.get("route"):
         assigned = assigned.filter(pk=uid(params["route"]))
     for r in assigned:
         runs = AIRun.objects.filter(endpoint__organization=ctx["org"], project=r.project, kind="preview",
                                     state="ok").order_by("-created_at")
+        if r.mode == "smart":
+            from django.db.models import Exists, OuterRef
+            runs = runs.filter(Exists(r.decisions.filter(state="waiting", revision=r.revision,
+                cve_id=OuterRef("cve_id"), evidence=OuterRef("evidence_hash"), event__gte=r.starts)))
         if params.get("run"):
             runs = runs.filter(pk=uid(params["run"]))
         for run in runs[:25]:
@@ -359,14 +367,15 @@ def notifications(request, ctx, org_name):
         "recipient__channel","project","reviewer")
     history = Dispatch.objects.filter(channel__organization=org).filter(
         Q(route__project__in=visible) | Q(route__isnull=True,channel__in=connections if ctx["admin"] else connections.none())
-    ).select_related("channel","route__project","recipient","review")
+    ).select_related("channel","route__project","recipient","review","decision")
     ctx.update(tab=tab,tabs=TABS,providers=PROVIDERS,states=STATES,channels=connections,usable=allowed,
                visible=visible,manageable=managed,reviewers=reviewers,routes=routes,history=history,
                site_admin=ctx["admin"] and user.is_staff and user.is_superuser)
     if request.method=="POST":
         try:
             with transaction.atomic():
-                Organization.objects.select_for_update().get(pk=org.pk)
+                if request.POST.get("action") != "preview_auto":
+                    Organization.objects.select_for_update().get(pk=org.pk)
                 response = mutate(request,ctx)
                 if response:
                     return response
@@ -412,7 +421,10 @@ def notifications(request, ctx, org_name):
                     providers.key()
                 except providers.Problem as err:
                     ctx["error"]=str(err)
+        elif ctx["tab"]=="automation":
+            automation_ui.page(ctx, params)
         elif ctx["tab"]=="routing":
+            routes = ctx["routes"] = ctx["routes"].exclude(mode="smart")
             initial={"project":ctx.get("chosen")}
             if params.get("edit"):
                 r=get_object_or_404(routes.filter(project__in=managed),pk=uid(params["edit"]))

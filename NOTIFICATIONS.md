@@ -2,6 +2,29 @@
 
 Open **Settings → Notifications** in the sidebar. An administrator can also use `/admin/notifications/`. Each organization has its own connections, recipients, project rules, reviews and delivery history. Existing OpenCVE project actions, Airflow SMTP and system incident alerts remain independent. Check for overlapping audiences before enabling a second delivery method.
 
+## Level 5 · Intelligent automation
+
+In **Notifications → Automation**, choose a project and preview seven days of Smart CVE selection. You can simulate without configuring a channel. It makes no provider or AI requests. The simulation shows the latest qualifying event per CVE, the projected action, the first 30 examples and the next daily and weekly windows in local time and UTC. It uses today's subscriptions and recorded recipient history. Counts are CVEs before deduplication or batching.
+
+| Suggested rule | Action |
+| --- | --- |
+| New CISA KEV entry or Critical (9.0+) | Immediate factual notice, independent of AI |
+| High (7.0–8.9) | Persian summary for human approval and the next daily report |
+| Medium (4.0–6.9) | Weekly factual digest |
+| Low, zero or unknown | Dashboard only |
+| New remediation reference | Factual notice to a previous recipient only. A reference does not prove a patch is available. |
+| Significant change after a previous delivery | Request an updated summary for approval. A new Critical crossing or KEV alert takes priority. |
+
+1. Customize each severity and new KEV separately. Choose dashboard only, immediate facts, daily or weekly facts, or a reviewed summary delivered immediately, daily or weekly. The default report time is 08:30 in Asia/Tehran, with Monday for weekly reports. Quiet hours delay delivery unless you explicitly exempt immediate Critical and new KEV alerts.
+2. Select a verified, enabled recipient authorized for that project. Only organization admins with project management permissions can enable a rule. Choose a reviewer with project access for AI actions. Review the simulation, authorize the destination and confirm within 15 minutes. A change to the previewed settings requires a new preview. Only future events qualify. One automation rule is stored per project and recipient. Replacing it cancels pending deliveries and requires another confirmation.
+3. For automatic AI processing, separately enroll the project under **AI Manager → Projects**. Check **Only generate drafts requested by active Notifications → Automation rules** to exclude factual and dashboard-only items from new automatic AI calls. Existing Level 4 enrollments retain their scope. Pause and re-enroll to narrow them. Enable drafting before new events arrive. Reviewers can also request a private preview through an authorized AI administrator.
+4. Open **Review** to check each summary for the exact recipient. Approving after a report cutoff places the item in the next window. Until approval, AI text stays private. The optional factual fallback requires a confirmed generation failure or recovery outage and at least 30 minutes of waiting. It rechecks at send time. An absent configuration, exhausted budget, held or rejected draft, or slow reviewer alone cannot trigger it.
+5. Check **Recent decisions** for the selected action and **History** for delivery status, retry attempts and uncertain outcomes. Pausing an automation rule freezes its queued notifications. Recheck held messages or discard them on resume. Provider failures use the same bounded retries as Routing. An unknown receipt always needs manual reconciliation.
+
+Smart CVE selection remains the first filter. Track new patch references, version changes, score crossings and withdrawals there to receive those events. A project can only notify a previously affected destination when the project, verified recipient and matching subscription remain authorized, with an accepted delivery in the 30-day history. Withdrawal corrections still check the last valid subscription if product tags disappear. Overlapping matches share equivalent dispatches for a canonical recipient and purpose. Independent legacy actions and differently scheduled routes may still deliver separately.
+
+The existing AI and notification workers handle automation. No external scheduler or new tokens are required for the rule builder. Apply the bundled Django migrations when upgrading. Existing channels, routes and AI permissions are unchanged by installation.
+
 ## Severity colors
 
 AI drafts and factual notifications use the catalog CVSS score for each CVE, including individual entries in a digest. Critical (9.0–10.0) is red, High (7.0–8.9) yellow, Medium (4.0–6.9) blue and Low (0.1–3.9) green. Zero scores, missing scores and withdrawn records have distinct neutral labels. CISA KEV is flagged separately.
