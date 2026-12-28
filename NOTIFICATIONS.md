@@ -31,6 +31,19 @@ AI drafts and factual notifications use the catalog CVSS score for each CVE, inc
 
 HTML email uses a colored header. The subject, plain text, Telegram and Bale include a colored symbol and a Persian label so the meaning is still clear on monochrome displays. Preview them in AI Manager or Notifications → Review. Colors have no effect on subscriptions, approval or delivery rules.
 
+## Anonymous company relay
+
+When the mail administrator authorizes delivery by source IP, no AD account, app password or SMTP login is needed. The connection still requires TLS. Ask the administrator to confirm the following before setting up the channel.
+
+> Please confirm the relay DNS name on the certificate, the destination IP, the port and whether to use STARTTLS or implicit TLS. Which From address and test mailbox may we use? Please allow the outgoing IP you see from our notification worker, including any NAT, and confirm the permitted recipients and rate limits. If the certificate uses a private authority, please send the public PEM CA chain.
+
+1. Use the company installation or a host with an approved route to the relay. As a staff superuser who is an active organization owner or admin, select **Settings → Notifications → Channels → + Anonymous relay**.
+2. Enter the certificate name as **SMTP hostname or IP**. For a private relay, put the relay's destination address in **Relay IP**. The worker's source address belongs on the mail server allowlist.
+3. Set **Port** and **Encryption** to the confirmed pair. The shortcut suggests port 25 and **STARTTLS required**. Leave **Authentication** on **Anonymous relay**. The credential fields are disabled. Fill in the approved **From address** and any required CA chain. A relay that only accepts unencrypted SMTP needs a TLS-enabled connector.
+4. Choose **Save connection**, then **Check connection** and refresh. This tests the connection without sending mail. Follow steps 4–6 under [Set up a channel](#set-up-a-channel) to prove delivery to a single test mailbox before activating project alerts. A successful connection alone does not confirm relay permission.
+
+No changes to the legacy Airflow SMTP variables are required.
+
 ## What to ask the mail team
 
 You can forward this request to IT.

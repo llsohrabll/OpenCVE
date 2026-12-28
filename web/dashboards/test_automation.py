@@ -275,7 +275,9 @@ class AutomationTests(TestCase):
         self.score("9.2")
         jobs.scan(route)
         self.process(c,t.address)
-        change=Change.objects.create(cve=self.cve,path="unused",commit="",types=["cpes"])
+        # A half-open scan can share a clock tick with the fixture on Windows.
+        change=Change.objects.create(cve=self.cve,path="unused",commit="",types=["cpes"],
+                                     created_at=now()-timedelta(seconds=1))
         kb={"opencve":{"changes":[{"id":str(change.pk),"data":[{"type":"cpes",
                     "details":{"added":["example:1.0"]}}]}]}}
         with patch.object(Cve,"kb_json",new_callable=PropertyMock,return_value=kb):

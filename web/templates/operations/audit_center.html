@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load tz %}
+{% block title %}Audit logs · {{ block.super }}{% endblock %}
+{% block navbar_title %}Audit logs{% endblock %}
+{% block content %}
+{% include "operations/control_style.html" %}
+<section class="content ops gov">
+{% for message in messages %}<div class="gv-banner" role="status">{{ message }}</div>{% endfor %}
+<header class="gv-row"><div><div class="gv-label">{{ org.name }} / Settings</div><h2>Activity journal</h2>
+<p>Trace a decision from the person who made it to the affected record. All times are in UTC.</p></div>
+<a class="op-btn" href="{% querystring org=org.pk download='csv' page=None %}">Export filtered CSV ↓</a></header>
+<form method="get" class="gv-box gv-tools">
+<input type="hidden" name="org" value="{{ org.pk }}">
+<label>Area<select name="group"><option value="">All areas</option>{% for key,name in groups.items %}<option value="{{ key }}"{% if group == key %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label>Actor, action code or record ID<input name="search" value="{{ search }}" maxlength="100" placeholder="Username or ID"></label>
+<label>From<input type="date" name="start" value="{{ request.GET.start }}"></label>
+<label>Through<input type="date" name="end" value="{{ request.GET.end }}"></label>
+<button class="op-btn">Apply</button><a href="{% url 'audit_center' %}">Reset</a>
+</form>
+<div class="gv-row"><h3>{{ page.paginator.count }} event{{ page.paginator.count|pluralize }}</h3>
+<small>Newest first · Select a record ID for details</small></div>
+<div class="gv-scroll" tabindex="0" role="region" aria-label="Activity journal">
+<table><thead><tr><th>Time · UTC</th><th>Actor</th><th>Area</th><th>Action</th><th>Record &amp; changes</th></tr></thead>
+<tbody>{% for row in rows %}<tr><td>{{ row.ts|utc|date:"d M Y" }}<br><small>{{ row.ts|utc|date:"H:i:s" }}</small></td>
+<td>{{ row.actor }}</td><td>{{ row.category }}</td><td>{{ row.label }}</td>
+<td><details><summary class="gv-id">{{ row.ref|slice:":12"|default:"Event" }} · #{{ row.pk }}</summary>
+<div class="gv-id">{{ row.ref }}{% if row.actor_id %}<br>Actor ID {{ row.actor_id }}{% endif %}</div></details>
+{% if row.summary %}<small>{{ row.summary }}</small>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="5">No activity matches the selected filters. Try a wider date range.</td></tr>{% endfor %}</tbody></table>
+</div>
+<nav class="gv-row">{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">← Previous</a>{% endif %}
+<small>Page {{ page.number }} of {{ page.paginator.num_pages }} · Export limit 10,000 rows</small>
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next →</a>{% endif %}</nav>
+<article><h3>Retention · {{ retention }} days</h3>
+<p>Applies to new operations events, including AI, reporting, notifications and recovery. The existing organization and permission history follows its own policy. Current settings are preserved. Backup files are managed on the host.</p>
+{% if admin %}<details><summary>Change retention period</summary>
+<form method="post" class="gv-tools">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+<label>Keep events for<select name="days">{% for n in days %}<option value="{{ n }}"{% if n == retention %} selected{% endif %}>{{ n }} days</option>{% endfor %}</select></label>
+<label><input name="confirm" type="checkbox" value="yes" required>I understand the daily cleanup permanently removes expired events.</label>
+<button class="op-btn">Save policy</button></form></details>{% endif %}</article>
+</section>
+{% endblock %}

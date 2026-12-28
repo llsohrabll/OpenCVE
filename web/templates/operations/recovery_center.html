@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load tz %}
+{% block title %}Backup &amp; recovery · {{ block.super }}{% endblock %}
+{% block navbar_title %}Backup &amp; recovery{% endblock %}
+{% block content %}
+{% include "operations/control_style.html" %}
+<section class="content ops gov">
+{% for message in messages %}<div class="gv-banner" role="status">{{ message }}</div>{% endfor %}
+<header class="gv-row"><div><div class="gv-label">{{ org.name }} / Site administration</div><h2>Recovery readiness</h2>
+<p>Jobs cover the whole installation. This page shows the current organization’s requests and results. Times are UTC.</p></div>
+<a href="{% url 'recovery_center' %}" class="op-btn">Refresh status</a></header>
+<div class="gv-grid">
+<div class="{% if online %}gv-good{% else %}gv-warning{% endif %}"><span class="gv-label">Backup host</span><strong class="gv-value">{% if online %}Connected{% else %}Offline{% endif %}</strong><small>{% if online %}{% if full %}Core and full backups{% else %}Core backups enabled{% endif %}{% else %}Waiting for the host agent{% endif %}</small></div>
+<div class="{% if within %}gv-good{% else %}gv-warning{% endif %}"><span class="gv-label">Last backup</span><strong class="gv-value">{% if backup %}{{ backup.timestamp|utc|date:"d M Y · H:i" }}{% else %}No record{% endif %}</strong><small>{% if backup %}{{ backup.additional_data.mode|capfirst }} · {{ backup.additional_data.size|filesizeformat }} · {% endif %}Target {{ policy.hours }}h</small></div>
+<div class="{% if timely %}gv-good{% else %}gv-warning{% endif %}"><span class="gv-label">Latest backup test</span><strong class="gv-value">{% if tested %}{{ drill.additional_data.seconds }} seconds{% else %}Unverified{% endif %}</strong><small>Recovery target {{ policy.minutes }} min{% if tested %} · {% if timely %}Within target{% else %}Above target{% endif %}{% endif %}</small></div>
+</div>
+{% if not online %}<div class="gv-banner">The host agent has not checked in within five minutes. Ask the Docker host operator to follow <b>RECOVERY.md</b>. Keys and backup files stay outside the web container.</div>{% endif %}
+{% if busy %}<div class="gv-banner gv-row" role="status"><span>Job {{ job.additional_data.target|slice:":8" }} · {{ job.additional_data.mode }} · {{ job.additional_data.code }}. Refresh to check progress.</span>
+{% if job.additional_data.code == 'requested' %}<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="entry" value="{{ job.pk }}"><input type="hidden" name="confirm" value="yes"><button class="op-btn" name="action" value="cancel">Cancel request</button></form>{% endif %}</div>{% endif %}
+<div class="gv-two">
+<article><h3>Create an encrypted backup</h3>
+<p>Core includes PostgreSQL, deployment configuration, keys, monitoring history and the current feed revisions. Recovering a core backup requires the feed repositories or a separate snapshot.</p>
+{% if full %}<p>Full also includes the local feed files. Allow space for both the backup and a test restore.</p>{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+<label class="gv-gap"><input name="confirm" required type="checkbox" value="yes">I authorize a site-wide backup to the protected host vault.</label>
+<div class="gv-tools"><button class="op-btn" name="action" value="core"{% if busy or not online %} disabled{% endif %}>Back up now</button>
+{% if full %}<button class="op-btn" name="action" value="full"{% if busy or not online %} disabled{% endif %}>Include feed files</button>{% endif %}</div></form></article>
+<article><h3>Test recovery</h3>
+<p>Restore the latest backup to a temporary database with networking disabled. Validate the archive, configuration, tables and feed evidence. Live data stays in place. No mail or AI workers start.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+<label class="gv-gap"><input name="confirm" required type="checkbox" value="yes">I authorize a temporary isolated restore.</label>
+<button class="op-btn" name="action" value="verify"{% if busy or not online or not backup %} disabled{% endif %}>Verify latest backup</button></form>
+</article></div>
+<details class="gv-box"{% if not policy.interval %} open{% endif %}><summary>Schedule &amp; targets · {% if policy.interval %}every {{ policy.interval }}h{% else %}automatic backups off{% endif %}</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}">
+<div class="gv-tools">
+<label>Maximum backup age<select name="hours">{% for v in windows %}<option value="{{ v }}"{% if v == policy.hours %} selected{% endif %}>{{ v }} hours</option>{% endfor %}</select></label>
+<label>Recovery time target<select name="minutes">{% for v in times %}<option value="{{ v }}"{% if v == policy.minutes %} selected{% endif %}>{{ v }} min</option>{% endfor %}</select></label>
+<label>Automatic backups<select name="interval">{% for v in intervals %}<option value="{{ v }}"{% if v == policy.interval %} selected{% endif %}>{% if v %}Every {{ v }} hours{% else %}Off{% endif %}</option>{% endfor %}</select></label>
+<label>Scope<select name="mode"><option value="core">Core</option>{% if full %}<option value="full"{% if policy.mode == "full" %} selected{% endif %}>Full</option>{% endif %}</select></label>
+</div>
+<p class="gv-gap">The host checks for due jobs every minute. Keep the interval below the maximum backup age. A recovery test measures the isolated restore time. Complete a separate service recovery rehearsal before production.</p>
+<label class="gv-gap"><input name="confirm" type="checkbox" value="yes" required>I confirm these targets and the selected schedule for this installation.</label>
+<button class="op-btn" name="action" value="goals">Save settings</button></form></details>
+<article><div class="gv-row"><h3>Configuration checks</h3><a href="{% url 'system_health' %}">System health →</a></div>
+<p>Local checks and the latest collector readings. Refreshing this page sends no messages.</p>
+<div class="gv-scroll" role="region" tabindex="0" aria-label="Configuration validation"><table><thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead>
+<tbody>{% for name,level,hint in checks %}<tr><td>{{ name }}</td><td><span class="gv-badge {% if level == 'Pass' %}ok{% endif %}">{{ level }}</span></td><td>{{ hint }}</td></tr>{% endfor %}</tbody></table></div></article>
+<article><div class="gv-row"><h3>Backup and recovery history</h3><a href="{% url 'audit_center' %}?group=recovery">Audit logs →</a></div>
+<div class="gv-scroll" role="region" tabindex="0" aria-label="Recovery history"><table><thead><tr><th>Time · UTC</th><th>Job ID</th><th>Operation</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>{% for item,kind,state in rows %}<tr><td>{{ item.timestamp|utc|date:"d M Y H:i" }}</td><td class="gv-id">{{ item.additional_data.target|slice:":12" }}</td>
+<td>{{ kind }}</td><td>{{ state }}</td><td>{{ item.actor.get_username|default:"Backup host" }}{% if item.additional_data.stage %} · {{ item.additional_data.stage }} · {{ item.additional_data.seconds }}s{% endif %}{% if item.additional_data.size %} · {{ item.additional_data.size|filesizeformat }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="5">No recorded jobs. Start with a core backup, then verify it.</td></tr>{% endfor %}</tbody></table></div></article>
+</section>
+{% endblock %}

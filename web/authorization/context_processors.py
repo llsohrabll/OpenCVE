@@ -8,4 +8,9 @@ def accessible_projects_for_request(request):
     from authorization.context import get_authorization_context
 
     ctx = get_authorization_context(request)
-    return {"accessible_projects": list(ctx.accessible_projects())}
+    from authorization.permissions import ORG_AUDIT_LOGS_VIEW
+    from authorization.policies import is_org_admin_or_owner
+    return {"accessible_projects": list(ctx.accessible_projects()),
+            "can_audit": request.user.is_active and ctx.has_org_permission(ORG_AUDIT_LOGS_VIEW),
+            "can_recover": request.user.is_active and request.user.is_staff and request.user.is_superuser
+                           and is_org_admin_or_owner(ctx.membership)}

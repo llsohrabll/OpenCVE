@@ -13,6 +13,8 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
 | AI Manager | [Configure and verify an organization’s AI endpoint](AI-MANAGER.md) at `/admin/ai-manager/`. Review Persian samples and individual project CVEs. |
 | Persian intelligence | [Enable automatic drafts for selected projects](AI-MANAGER.md#automatic-persian-drafts) at `/admin/ai-manager/?tab=projects`. Inspect evidence, Persian analysis and message previews in `?tab=intelligence`. |
+| Backup & recovery | [Set up the host agent and test an isolated restore](RECOVERY.md) under **Settings → Backup & recovery**. Scheduled backups start off. |
+| Audit logs | [Inspect organization activity, export a filtered CSV and manage retention](RECOVERY.md#audit-logs) under **Settings → Audit logs**. |
 | Notifications | [Connect SMTP, Telegram and Bale](NOTIFICATIONS.md) in the sidebar. Verify recipients, route project events, review Persian drafts and track deliveries. |
 | Smart CVE selection | [Compare project matches and review selection rules](#smart-cve-selection) at `/selection/` |
 | Asset inventory | `/inventory/` with organization-managed imports and project access |
@@ -155,6 +157,8 @@ Restrict the proxy to the intended corporate network or VPN. Anyone who can reac
 Airflow has its own user `airflow` and a generated `AIRFLOW_ADMIN_PASSWORD` in `.env`. It is separate from application login. To reset an application password locally as an authorized operator, run `docker compose exec webserver python manage.py changepassword USERNAME`.
 
 ## Notifications Center
+
+For a company relay authorized by IP, open **Settings → Notifications → Channels → + Anonymous relay** and follow the [password-free setup](NOTIFICATIONS.md#anonymous-company-relay).
 
 Open **Notifications → Channels** or **Administration → Notifications**. The [setup guide](NOTIFICATIONS.md) includes the mail administrator checklist, an upgrade procedure, bot setup, verification steps and failure handling. Fresh installs start with no connections or rules. System health reports each provider and the notification worker separately.
 

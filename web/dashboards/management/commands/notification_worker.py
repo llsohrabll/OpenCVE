@@ -15,7 +15,7 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
-        scheduled = 0
+        scheduled = cleanup = 0
         while True:
             close_old_connections()
             try:
@@ -24,6 +24,12 @@ class Command(BaseCommand):
                 if time.monotonic() >= scheduled:
                     jobs.maintain()
                     scheduled = time.monotonic() + 45
+                if time.monotonic() >= cleanup:
+                    cleanup = time.monotonic() + 86400
+                    from dashboards.governance.audit import prune
+                    from organizations.models import Organization
+                    for org in Organization.objects.iterator():
+                        prune(org)
                 worked = jobs.process()
             except Exception:
                 self.stderr.write("Notification worker error. Check database connectivity and queue health.")

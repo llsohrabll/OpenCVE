@@ -3,7 +3,8 @@
  {% if channel_form %}
  <article class="op-box">
   <div class="op-line"><h2>{{ editing.get_provider_display }} connection</h2><a href="?tab=channels">Close</a></div>
-  {% if editing.provider == "smtp" %}<p>Use your company relay. TLS and certificate verification are required. Leave both login fields empty for an IP-authorized relay.</p>
+  {% if editing.provider == "smtp" %}<p>Use the relay hostname on the TLS certificate. For an internal relay also enter its destination IP. Ask the mail administrator to allow the notification worker’s outgoing IP.</p>
+  <div id="relay-guidance" class="ai-note"><b>Anonymous relay</b> · No AD account needed. Confirm the port, TLS mode and allowed From address with the mail team. Port 25 with STARTTLS is a starting point. Plain SMTP is disabled.</div>
   {% else %}<p>Enter the Bot Token issued by {{ editing.get_provider_display }}. You’ll choose the chat after checking the bot’s identity.</p>{% endif %}
   {% if editing.operator_id %}<p class="ai-note">Saving cancels pending messages and resets recipient verification. Leave the secret empty to keep it if settings are unchanged.</p>{% endif %}
   <form method="post" autocomplete="off">
@@ -11,9 +12,28 @@
    <input type="hidden" name="provider" value="{{ editing.provider }}">
    {{ channel_form.non_field_errors }}
    {% for f in channel_form %}{% if f.name == "ca" %}<details{% if f.errors %} open{% endif %}><summary>Internal certificate authority</summary>{% endif %}
-   <label>{{ f.label }} {{ f }}</label>{{ f.errors }}
+   <div{% if f.name == 'password' or f.name == 'username' %} data-smtp-login{% endif %}><label>{{ f.label }} {{ f }}</label>{{ f.errors }}</div>
    {% if f.name == "ca" %}</details>{% endif %}{% endfor %}
-   <p>Credentials are encrypted and never displayed again. Saving makes no connection.</p>
+   {% if editing.provider == "smtp" %}
+   <script nonce="{{ request.csp_nonce }}">
+   (() => {
+     const auth = document.getElementById("id_auth");
+     const note = document.getElementById("relay-guidance");
+     const refresh = () => {
+       const anonymous = auth.value === "relay";
+       note.hidden = !anonymous;
+       auth.form.querySelectorAll("[data-smtp-login]").forEach(row => {
+         row.hidden = anonymous;
+         const input = row.querySelector("input");
+         if (anonymous) input.value = "";
+         input.disabled = anonymous;
+       });
+     };
+     auth.addEventListener("change",refresh);
+     refresh();
+   })();
+   </script>{% endif %}
+   <p>Saving makes no connection. Use Check connection afterward, then verify one test recipient.</p>
    <button name="action" value="save_channel">Save connection</button>
   </form>
  </article>
@@ -22,13 +42,13 @@
   <div class="op-line"><h2>Connections</h2><a href="{% if selected %}?channel={{ selected.pk }}{% else %}?tab=channels{% endif %}">Refresh status</a></div>
   <p>Choose a channel to set up a new connection. Only verified recipients can receive alerts.</p>
   {% for key,title in providers.items %}
-  <div class="op-line"><h3>{{ title }}</h3>{% if key != "smtp" or site_admin %}<a href="?add={{ key }}">+ Add connection</a>{% else %}<small>Site administrator required</small>{% endif %}</div>
+  <div class="op-line"><h3>{{ title }}</h3>{% if key != "smtp" or site_admin %}<span>{% if key == 'smtp' %}<a href="?add=smtp&amp;relay=1">+ Anonymous relay</a> · {% endif %}<a href="?add={{ key }}">+ Add connection</a></span>{% else %}<small>Site administrator required</small>{% endif %}</div>
   {% for row in notification_rows %}{% if row.title == title %}<p>{{ row.alias|default:"" }}{% if row.alias %} · {% endif %}{{ row.state }}{% if row.alias %} · {{ row.enabled }} enabled{% endif %}</p>{% endif %}{% endfor %}
   {% endfor %}
  </article>
  {% for c in channels %}{% if c.manage and not selected or c.manage and selected == c %}
  <article class="op-box"><div class="op-line"><h2>{{ c.name }}</h2><span class="ai-status">{{ c.status_label }}</span></div>
-  <p>{{ c.get_provider_display }}{% if c.identity %} · {{ c.identity }}{% endif %} · <a href="?channel={{ c.pk }}&amp;edit=1">Edit or replace secret</a></p>
+  <p>{{ c.get_provider_display }}{% if c.config.auth == 'relay' %} · Anonymous relay · {{ c.config.security|upper }} · {{ c.config.port }}{% endif %}{% if c.identity %} · {{ c.identity }}{% endif %} · <a href="?channel={{ c.pk }}&amp;edit=1">Edit or replace secret</a></p>
   {% if c.checked %}<p>{{ c.detail }} · {{ c.latency }} ms · {{ c.checked|timesince }} ago</p>{% endif %}
   {% if c.last %}<small>Latest {{ c.last.kind }} · {{ c.last.get_state_display }} · {{ c.last.note }}</small>{% endif %}
   {% for recipient in c.recipients.all %}<small>{{ recipient.alias }} · {{ recipient.masked }} · {% if recipient.enabled %}Enabled{% elif recipient.verified %}Paused{% else %}Unverified{% endif %}</small>{% endfor %}
@@ -39,7 +59,7 @@
    {% else %}<div class="op-line"><button name="action" value="check">Check connection</button><button name="action" value="pause_channel">Pause</button></div>{% endif %}
   </form>
   <small>Checks send no messages. After the first check the worker repeats it every 15 minutes.</small>
-  <details><summary>Revoke stored credential</summary><p>Cancels pending deliveries and disables all recipients. Revoke the original secret with your provider too.</p>
+  <details><summary>{% if c.config.auth == "relay" %}Disable relay{% else %}Revoke stored credential{% endif %}</summary><p>Cancels pending deliveries and disables all recipients. {% if c.config.auth != "relay" %}Revoke the original secret with your provider too.{% endif %}</p>
    <form method="post">{% include 'operations/notice_fields.html' %}<button name="action" value="revoke">Remove credential and disable</button></form></details>
   {% if not selected %}<p><a href="?channel={{ c.pk }}">Manage recipients →</a></p>{% endif %}
   {% else %}<p>Credential removed. Edit this connection to restore it.</p>{% endif %}

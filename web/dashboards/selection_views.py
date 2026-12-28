@@ -147,6 +147,9 @@ def confirm(request, ctx):
                           enabled_since=now() if mode in (Mode.ALL, Mode.SELECTED) else None,
                           revision=current.revision + 1 if current else 1),
         )
+        from dashboards.governance.audit import log as journal
+        journal(ctx["org"],request.user,"selection","save",project,project=project,mode=mode,
+                revision=current.revision + 1 if current else 1)
     messages.success(request, "Selection saved. No summaries or messages were sent.")
     return redirect("selection")
 

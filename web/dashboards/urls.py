@@ -14,9 +14,13 @@ from dashboards.views import (
 
 from dashboards.public_overview import overview
 from dashboards.reporting.views import analytics
+from dashboards.governance.audit import audit_page
+from dashboards.governance.recovery import recovery_page
 
 urlpatterns = [
     path("analytics/", analytics, name="reporting"),
+    path("settings/audit/", audit_page, name="audit_center"),
+    path("settings/recovery/", recovery_page, name="recovery_center"),
     path("overview/", overview, name="public_overview"),
     path("", DashboardView.as_view(), name="home"),
     path("ajax/load_dashboard", LoadDashboardView.as_view(), name="load_dashboard"),

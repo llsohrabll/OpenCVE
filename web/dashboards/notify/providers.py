@@ -87,6 +87,8 @@ class PinnedSMTP(smtplib.SMTP):
 def smtp(c, password, recipient, message, submitted):
     cfg = c.config
     host, port = cfg["host"], cfg["port"]
+    if cfg.get("auth") not in ("relay","password") or (cfg["auth"]=="relay" and (password or cfg.get("username"))):
+        raise Problem("Choose the SMTP authentication mode again.",blocked=True)
     if port not in PORTS or cfg["security"] not in ("starttls", "implicit"):
         raise Problem("Invalid SMTP port or encryption.")
     ip = resolve(host, port, cfg["ip"])

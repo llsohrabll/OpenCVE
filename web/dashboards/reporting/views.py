@@ -13,6 +13,7 @@ from authorization.permissions import PROJECT_NOTIFICATIONS_VIEW
 from authorization.policies import get_project_permissions
 from dashboards import selection
 from dashboards.workspace import private
+from dashboards.governance.audit import log as journal
 from dashboards.ai import jobs
 from dashboards.ai.models import AIEndpoint
 from dashboards.selection_views import sync_time
@@ -158,6 +159,7 @@ def analytics(request, ctx):
             _,created = ModelRate.objects.get_or_create(endpoint=ep,model=ep.model,effective=form.cleaned_data["effective"],
                 defaults={**form.cleaned_data,"editor":request.user})
             if created:
+                journal(org,request.user,"ai","price",ep,revision=ep.revision)
                 return redirect(request.get_full_path())
             form.add_error("effective","A rate for this model and date is already recorded.")
     zone = ZoneInfo(tz)
@@ -180,6 +182,9 @@ def analytics(request, ctx):
             mime = "application/pdf" if fmt=="pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             response = HttpResponse(data,content_type=mime)
             response["Content-Disposition"] = f'attachment; filename="OpenCVE-{period}-{start.date()}.{fmt}"'
+            if request.method=="GET":
+                journal(org,request.user,"exports",fmt,count=ctx["counts"]["distinct"],mode=period,
+                        details=dict(projects=len(selected)))
             return response
         tables = ctx["tables"]
         key = q.get("detail","records")

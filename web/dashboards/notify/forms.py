@@ -18,7 +18,7 @@ class ChannelForm(forms.Form):
     ip = forms.GenericIPAddressField(required=False, label="Relay IP (required for private networks)")
     port = forms.TypedChoiceField(choices=[(n, n) for n in (587, 465, 25, 2525)], coerce=int, initial=587)
     security = forms.ChoiceField(choices=[("starttls", "STARTTLS required"), ("implicit", "Implicit TLS")], label="Encryption")
-    auth = forms.ChoiceField(choices=[("password", "Username and password"), ("relay", "IP-authorized relay")],
+    auth = forms.ChoiceField(choices=[("password", "Username and password"), ("relay", "Anonymous relay · no username or password")],
                              label="Authentication")
     username = forms.CharField(required=False, max_length=254, widget=forms.TextInput(attrs={"autocomplete": "off"}))
     password = forms.CharField(required=False, max_length=1024, strip=False, label="Password or app password",
@@ -78,7 +78,7 @@ class ChannelForm(forms.Form):
             self.secret = data["password"]
             if cfg["auth"] == "relay":
                 if self.secret or cfg["username"]:
-                    raise forms.ValidationError("For an IP-authorized relay, clear the username and password.")
+                    raise forms.ValidationError("Anonymous delivery does not use a username or password. Clear both fields.")
                 return data
             if not cfg["username"]:
                 self.add_error("username", "Enter the SMTP username.")

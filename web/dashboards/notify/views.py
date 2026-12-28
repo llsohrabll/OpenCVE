@@ -21,6 +21,7 @@ from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled, enqueue as generate, public_record
 from dashboards.ai.models import AIRun, AIEndpoint
 from dashboards.workspace import private
+from dashboards.governance.audit import log as journal
 from organizations.models import Membership, Organization
 from projects.models import Automation, Notification
 from users.models import User
@@ -138,9 +139,11 @@ def configure(request, ctx, action):
         c.paused, c.health, c.identity, c.detail = False, "untested", "", ""
         c.checked = c.success = c.next_check = c.latency = None
         c.save()
+        journal(org,user,"channels",action,c,revision=c.revision,provider=c.provider,mode=c.config.get("auth"))
         messages.success(request, "Saved. Check the connection, then verify each recipient.")
         return home(org, "channels", channel=c.pk)
     c = target_access(request, ctx, data)
+    t = None
     if action == "check":
         jobs.check_job(c,user)
         messages.success(request, "Check queued. No message will be sent. Refresh for the result.")
@@ -194,6 +197,7 @@ def configure(request, ctx, action):
             if jobs.confirm(t,data.get("code","").strip()[:12]):
                 messages.success(request,"Recipient confirmed. Enable it when ready.")
             else:
+                action = "rejected_code"
                 messages.error(request,"Incorrect verification code.")
         elif action in ("enable","pause"):
             inactive(t.dispatch_set)
@@ -208,6 +212,7 @@ def configure(request, ctx, action):
             t.save()
         else:
             raise Http404
+    journal(org,user,"channels",action,t or c,revision=(t or c).revision,provider=c.provider)
     return home(org, "channels", channel=c.pk)
 
 
@@ -257,6 +262,7 @@ def mutate(request, ctx):
             r = NoticeRoute(**values)
         r.starts,r.scanned,r.policy_revision,r.owner,r.active = now(),None,policy.revision,user,True
         r.save()
+        journal(org,user,"rules",action,r,project=p,revision=r.revision,mode=r.mode,details=dict(reviewer=r.reviewer_id))
         messages.success(request,"Route enabled. Automatic alerts start with new events only.")
         return home(org,"routing")
     if action in ("retry","resolve","cancel"):
@@ -280,6 +286,7 @@ def mutate(request, ctx):
             jobs.ledger(job,"queued","Single destination retry requested.")
         else:
             raise Canceled("This delivery cannot be retried.")
+        journal(org,user,"delivery",action,job,project=job.route.project_id,mode=job.state)
         return home(org,"history")
     r = get_object_or_404(ctx["routes"].select_for_update(of=("self",)),pk=uid(data.get("route")))
     if not jobs.manage(user, r.project):
@@ -296,6 +303,7 @@ def mutate(request, ctx):
         else:
             jobs.control(r.dispatch_set,"pause")
         r.save()
+        journal(org,user,"rules",action,r,revision=r.revision,project=r.project_id,mode=r.mode)
         return home(org,"automation" if r.mode == "smart" else "routing")
     if action not in ("approve","reject","edit","regenerate"):
         raise Http404
@@ -307,8 +315,10 @@ def mutate(request, ctx):
             raise Http404
         p,record = public_record(user,ep,r.project_id,run.cve_id)
         generate(ep,user,"preview",p,record,regenerate=True)
+        journal(org,user,"review",action,run,project=p)
         return redirect(reverse("ai_manager")+"?tab=activity")
     jobs.review(r,run,user,action,data)
+    journal(org,user,"review",action,run,project=r.project_id,revision=r.revision)
     messages.success(request,{"edit":"Revision saved. Review it before approval.","reject":"Draft rejected.",
                               "approve":"Approved and queued for this destination."}[action])
     return home(org,"history" if action=="approve" else "review")
@@ -400,7 +410,10 @@ def notifications(request, ctx, org_name):
                     c = Channel(provider=kind,organization=org)
                     if kind not in PROVIDERS or not jobs.administer(user,c):
                         raise Http404
-                    ctx.update(editing=c,channel_form=forms.ChannelForm(c))
+                    form = forms.ChannelForm(c)
+                    if kind=="smtp" and params.get("relay")=="1":
+                        form.initial.update(auth="relay",port=25,security="starttls")
+                    ctx.update(editing=c,channel_form=form)
                 elif params.get("channel"):
                     c = get_object_or_404(connections,pk=uid(params["channel"]))
                     if not jobs.administer(user,c):
@@ -467,4 +480,5 @@ def stop(request,token):
             t.enabled=False
             t.save()
             jobs.control(t.dispatch_set,"cancel")
+            journal(t.channel.organization,None,"channels","unsubscribe",t,provider="smtp")
     return render(request,"operations/notification_stop.html",{"done":request.method=="POST"})

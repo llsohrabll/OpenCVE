@@ -104,6 +104,9 @@ def submit(request, ctx, save):
         from dashboards.reporting.models import ReviewAssignment
         ReviewAssignment.objects.create(route=route, actor=user, revision=route.revision,
             reviewer=reviewer, backup=backup)
+        from dashboards.governance.audit import log
+        log(ctx["org"],user,"rules","save_auto",route,project=p,revision=route.revision,mode="smart",
+            details=dict(reviewer=route.reviewer_id,backup=route.backup_id))
         messages.success(request, "Automation enabled for new events only.")
         return home(ctx["org"], "automation")
     end = now()

@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -55,9 +56,15 @@ class IntelligenceTests(TestCase):
         return AIDraftRule.objects.get(project=project)
 
     def match(self, cid="CVE-2026-80001", score="9.8"):
-        return Cve.objects.create(cve_id=cid, vendors=["demo","demo$PRODUCT$example"],
+        cve = Cve.objects.create(cve_id=cid, vendors=["demo","demo$PRODUCT$example"],
             title="Example Gateway", description="Availability issue in Example Gateway 2.0.",
             metrics={"cvssV3_1":{"data":{"score":score}}, "epss":{"data":{"score":0.44}}})
+
+        # Scan windows exclude their upper endpoint. Windows can return the
+        # exact creation timestamp again even after the insert has completed.
+        if now() <= cve.created_at:
+            time.sleep(0.02)
+        return cve
 
     def test_explicit_opt_in_and_no_history(self):
         ep = self.prepare()

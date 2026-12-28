@@ -14,6 +14,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 
 from dashboards.selection_views import authorized, decorate, sync_time
 from dashboards.workspace import private
+from dashboards.governance.audit import log as journal
 from organizations.models import Organization
 from . import analysis, automatic, contract, jobs, transport
 from .models import AIEndpoint, AIRun
@@ -301,6 +302,10 @@ def manager(request, ctx):
                     raise jobs.Canceled("A call is still in progress.")
                 response = mutate(request, ctx, ep, action)
                 if response:
+                    saved = AIEndpoint.objects.get(organization=org)
+                    revision = saved.prompt_version if action in ("prompt","recommended","rollback") else saved.revision
+                    project_id = request.POST.get("project") if action in ("start_drafts","stop_drafts","preview") else None
+                    journal(org,request.user,"ai",action,saved,revision=revision,project=project_id)
                     return response
         except (jobs.Canceled, transport.Failure) as error:
             ctx["error"] = str(error)

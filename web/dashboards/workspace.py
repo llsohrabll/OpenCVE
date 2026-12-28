@@ -67,6 +67,7 @@ def download(rows,filename):
 
 @private
 def assets(request,ctx,batch_id=None):
+    from dashboards.governance.audit import log as journal
     org=ctx["org"]
     if batch_id or request.method=="POST" or request.GET.get("template"):
         if not ctx["admin"]:
@@ -78,6 +79,7 @@ def assets(request,ctx,batch_id=None):
     if batch_id:
         batch=get_object_or_404(ImportBatch,organization=org,project__in=ctx["projects"],pk=batch_id)
         if request.GET.get("errors"):
+            journal(org,request.user,"exports","errors",batch,project=batch.project_id)
             return download([["Record","Asset ID","Problem"],*batch.errors],"inventory-errors")
     if request.method=="POST":
         try:
@@ -90,7 +92,9 @@ def assets(request,ctx,batch_id=None):
             action=request.POST.get("action")
             if action not in ("apply","undo"):
                 raise Http404
-            inventory.apply_batch(org,batch,request.user,undo=action=="undo")
+            with transaction.atomic():
+                inventory.apply_batch(org,batch,request.user,undo=action=="undo")
+                journal(org,request.user,"inventory",action,batch,project=batch.project_id)
             return redirect("asset_batch",batch_id=batch.pk)
         except ValueError as exc:
             ctx["error"]=str(exc)
@@ -256,7 +260,9 @@ def review(request,ctx,pk):
             with transaction.atomic():
                 Asset.objects.select_for_update().get(pk=f.asset_id)
                 current=get_object_or_404(findings(ctx).select_for_update(),pk=f.pk)
+                from dashboards.governance.audit import log as journal
                 update(request,ctx,current,owners)
+                journal(ctx["org"],request.user,"inventory","triage",current,project=current.asset.project_id)
             return redirect("asset_review",pk=f.pk)
         except ValueError as exc:
             ctx["error"]=str(exc)

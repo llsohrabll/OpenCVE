@@ -408,6 +408,10 @@ def record_failure(job, error):
         ledger(job, "queued", str(error))
     else:
         ledger(job, "failed", str(error))
+    if job.route_id:
+        from dashboards.governance.audit import log
+        log(job.channel.organization,None,"delivery","automatic_retry" if job.state=="queued" else job.state,
+            job,project=job.route.project_id,count=job.attempts,provider=job.channel.provider)
 
 
 def process():
