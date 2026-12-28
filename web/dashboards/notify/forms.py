@@ -167,10 +167,13 @@ class AutomationForm(RouteForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["recipient"].required = False
+        self.fields["backup"] = forms.ModelChoiceField(queryset=self.fields["reviewer"].queryset,
+            required=False, label="Backup reviewer", help_text="Either reviewer can decide. Assignments are logged.")
+        self.fields["backup"].label_from_instance = lambda u: u.get_username()
         self.fields["daily_at"].label = "Report time"
         self.fields["quiet_start"].label = "Quiet hours start"
         self.fields["quiet_end"].label = "Quiet hours end"
         for key, (label, initial) in smart.CONDITIONS.items():
             self.fields[key] = forms.ChoiceField(label=label, choices=smart.ACTIONS, initial=initial)
-        self.order_fields(["project", "recipient", *smart.CONDITIONS, "patch", "updates", "reviewer",
+        self.order_fields(["project", "recipient", *smart.CONDITIONS, "patch", "updates", "reviewer", "backup",
                            "fallback", "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])

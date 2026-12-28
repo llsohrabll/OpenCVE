@@ -35,7 +35,7 @@
   <p>{{ selection_summary }}</p>
   <small>Simulation only. Each count represents CVEs before delivery batching. No messages or AI calls were made.</small>
   <dl class="ai-stats">{% for name,count in auto_counts %}<div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>{% empty %}<p>No matches in this period.</p>{% endfor %}</dl>
-  <p>{{ auto_target|default:"No recipient" }}{% if auto_reviewer %} · Review by {{ auto_reviewer.get_username }}{% endif %}</p>
+  <p>{{ auto_target|default:"No recipient" }}{% if auto_reviewer %} · Review by {{ auto_reviewer.get_username }}{% if auto_backup %} or {{ auto_backup.get_username }}{% endif %}{% endif %}</p>
   {% for kind,local,utc in auto_due %}<small>{{ kind }} · {{ local }} · {{ utc|date:"d M H:i T" }}</small>{% endfor %}
   {% if needs_ai and not ai_enrolled %}<p class="ai-note">Automatic drafting is off for this project. AI items will wait. Enroll separately in AI Manager → Projects.</p>{% endif %}
   {% for blocker in blockers %}<p class="ai-note">{{ blocker }}</p>{% endfor %}
@@ -60,7 +60,7 @@
  <article class="op-box"><div class="op-line"><h3>Saved rules</h3><a href="?tab=automation">New rule</a></div>
  {% for r in smart_rules %}
   <div class="op-line"><h4>{{ r.project.name }}</h4><b class="ai-status">{% if r.active %}Active{% else %}Paused{% endif %}</b></div>
-  <p>{{ r.recipient }}<small>{{ r.timezone }} · {{ r.daily_at|time:"H:i" }}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% endif %}</small>
+  <p>{{ r.recipient }}<small>{{ r.timezone }} · {{ r.daily_at|time:"H:i" }}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% if r.backup %} · Backup {{ r.backup.get_username }}{% endif %}{% endif %}</small>
    <small>{% if r.scanned %}Checked {{ r.scanned|timesince }} ago{% else %}Awaiting scan{% endif %}</small></p>
   {% if admin and r.project in manageable %}
    <form method="post">{% include 'operations/notice_fields.html' %}

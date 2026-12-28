@@ -1,0 +1,8 @@
+<div class="ar-scroll" tabindex="0" role="region" aria-label="{{ t.title }}">
+<table><thead><tr>{% for field in t.headers %}<th scope="col">{{ field }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows %}<tr>{% for cell in row %}<td>
+{% if forloop.first and t.headers.0 == 'CVE' and cell != 'Sample' %}<a href="{% url 'cve' cell %}">{{ cell }}</a>
+{% elif forloop.last and t.key == "findings" %}<a href="{% url 'asset_review' cell %}">Review →</a>
+{% elif cell == None %}<span title="Unavailable">—</span>{% elif cell.year and cell.tzinfo %}{% if "UTC" in t.headers.6 and t.key == "schedule" and forloop.counter == 7 or t.key == "routes" and forloop.counter == 13 or t.key == "alone" and forloop.counter == 13 %}{% load tz %}{{ cell|utc|date:"d M H:i" }}{% else %}{{ cell|date:"d M H:i" }}{% endif %}
+{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>
+{% empty %}<tr><td colspan="{{ t.headers|length }}">No matching records in this scope.</td></tr>{% endfor %}</tbody></table></div>

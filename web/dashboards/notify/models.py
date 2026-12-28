@@ -84,6 +84,7 @@ class NoticeRoute(BaseModel):
     starts = models.DateTimeField(default=now)
     scanned = models.DateTimeField(null=True)
     automation = models.JSONField(default=dict, blank=True)
+    backup = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["project", "recipient", "mode"], name="notice_route_unique")]
@@ -142,6 +143,11 @@ class Dispatch(BaseModel):
     note = models.CharField(max_length=200, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     batch = models.UUIDField(null=True)
+    message_id = models.UUIDField(null=True, db_index=True)
+    event_at = models.DateTimeField(null=True)
+    imported_at = models.DateTimeField(null=True)
+    quiet_until = models.DateTimeField(null=True)
+    submitted = models.DateTimeField(null=True)
     finished = models.DateTimeField(null=True)
 
     class Meta:

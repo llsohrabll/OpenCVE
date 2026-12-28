@@ -17,3 +17,9 @@ gunicorn==27.0.1
 sentry-sdk==2.19.2
 pyparsing==3.2.1
 requests==2.34.2
+arabic-reshaper==3.1.0
+charset-normalizer==3.5.3
+pillow==13.0.0
+python-bidi==0.6.12
+reportlab==5.2.0
+xlsxwriter==3.3.7

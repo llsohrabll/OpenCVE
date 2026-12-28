@@ -116,6 +116,12 @@ def schedule(route, start, daily=False, *, weekly=False, urgent=False):
     return local.astimezone(timezone.utc)
 
 
+def assignee(route):
+    if route.backup_id and not manage(route.reviewer, route.project):
+        return route.backup
+    return route.reviewer
+
+
 def eligible(route, reviewer=None):
     t, p = route.recipient, route.project
     c = t.channel
@@ -126,7 +132,7 @@ def eligible(route, reviewer=None):
     if not policy or policy.revision != route.policy_revision or policy.mode not in ("all", "selected"):
         raise Canceled("Selection policy changed. Save the route again.")
     if (route.mode == "review" or route.mode == "smart" and route.reviewer_id) and (
-            not reviewer or reviewer.pk != route.reviewer_id or not manage(reviewer, p)):
+            not reviewer or reviewer.pk not in (route.reviewer_id, route.backup_id) or not manage(reviewer, p)):
         raise Canceled("Only the assigned project reviewer may approve this draft.")
     if not route.active or not t.enabled or c.paused:
         raise Canceled("Route or recipient paused.")
@@ -167,7 +173,7 @@ def eligible_correction(route, cid):
     return any(current.intersection(keys) for keys in old.values_list("matched_keys", flat=True))
 
 
-def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None):
+def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None, event=None):
     t = route.recipient
     c = t.channel
     evidence = decision.evidence if decision else contract.digest(data)
@@ -179,13 +185,27 @@ def enqueue(route, data, review=None, *, matched=(), correction=False, decision=
         material["reference_event"] = decision.event.isoformat()
     purpose = "review" if review else kind
     key = contract.digest([fingerprint(t), data["cve_id"], material, purpose])
+    stamp = now()
+    timing = dict(daily=kind == "daily", weekly=kind == "weekly",
+                  urgent=bool(decision and kind == "instant" and smart.urgent(decision)))
+    due = schedule(route, stamp, **timing)
+    quiet = None
+    if route.quiet_start:
+        from copy import copy
+        baseline = copy(route)
+        baseline.quiet_start = None
+        if due > schedule(baseline, stamp, **timing):
+            quiet = due
     job, created = Dispatch.objects.get_or_create(unique_key=key, defaults=dict(
         channel=c, recipient=t, route=route, actor=review.author if review else route.owner, kind=kind,
         cve_id=data["cve_id"], evidence_hash=evidence, review=review,
         matched_keys=sorted(contract.digest(k) for k in matched),
         approved_hash=contract.digest(review.content) if review else "", versions=versions(c, t, route),
-        decision=decision, due=schedule(route, now(), daily=kind == "daily", weekly=kind == "weekly",
-            urgent=bool(decision and kind == "instant" and smart.urgent(decision)))))
+        decision=decision, due=due, quiet_until=quiet, event_at=decision.event if decision else event))
+    if created and job.event_at:
+        from dashboards.reporting.tracking import refresh_time
+        job.imported_at = refresh_time(job.event_at, stamp)
+        job.save(update_fields=["imported_at"])
     if not created and job.state == "queued" and not review and job.route_id == route.pk and job.evidence_hash != evidence:
         Dispatch.objects.filter(pk=job.pk, state="queued").update(evidence_hash=evidence)
     return job, created
@@ -202,6 +222,9 @@ def review(route, run, reviewer, action, form):
     reason = form.get("reason", "").strip()
     if action in ("edit", "reject") and (not reason or len(reason) > 240):
         raise Canceled("Enter a reason up to 240 characters.")
+    if (action == "approve" and any(item.get("kind") == "conflict" for item in record["evidence"])
+            and (not last or last.state != "edited" or not last.reason)):
+        raise Canceled("Conflicting versions. Record a reviewed edit and resolution before approval.")
     if action == "edit":
         content = dict(content)
         for k in contract.FIELDS + (("analysis_fa",) if "analysis_fa" in content else ()):
@@ -238,7 +261,7 @@ def proof(route, run, content):
 
 def scan(route):
     """Use a bounded overlap to catch late feeds. Never backfill before activation."""
-    eligible(route, route.reviewer)
+    eligible(route, assignee(route))
     end = now()
     start = max(route.starts, end-timedelta(days=29),
                 route.scanned-timedelta(hours=26) if route.scanned else route.starts)
@@ -255,12 +278,12 @@ def scan(route):
             continue
         record = contract.evidence(row.cve)
         if record["record_status"] == "published" and priority(route.priority, record):
-            enqueue(route, record, matched=keys.intersection(selection.strings(row.cve.vendors)))
+            enqueue(route, record, event=row.latest, matched=keys.intersection(selection.strings(row.cve.vendors)))
     if "withdrawn" in selection.rules_for(route.project)["events"]:
         prior = route.dispatch_set.filter(state="accepted").exclude(kind="correction").values("cve_id")
         for cve in Cve.objects.filter(cve_id__in=prior, updated_at__gte=start).iterator():
             if selection.REJECTED.match(cve.description or "") and eligible_correction(route, cve.cve_id):
-                enqueue(route, contract.evidence(cve), correction=True)
+                enqueue(route, contract.evidence(cve), correction=True, event=cve.updated_at)
     route.scanned = end
     route.save(update_fields=["scanned"])
 
@@ -299,7 +322,7 @@ def inspect(job):
     if not r or r.recipient_id != t.pk or not administer(c.operator, c):
         raise Canceled("Delivery route changed.")
     if job.kind == "correction":
-        eligible(r, r.reviewer)
+        eligible(r, assignee(r))
         cve = Cve.objects.filter(cve_id=job.cve_id).first()
         if not cve or not eligible_correction(r, job.cve_id):
             raise Canceled("Prior audience changed.")
@@ -308,7 +331,7 @@ def inspect(job):
             raise Canceled("Withdrawal changed.")
         return data, None
     if r.mode == "smart":
-        eligible(r, r.reviewer)
+        eligible(r, assignee(r))
         d = job.decision
         if (not d or job.kind != d.action.removeprefix("ai_") or d.cve_id != job.cve_id
                 or job.evidence_hash != d.evidence or d.state not in ("queued","approved","fallback")):
@@ -362,10 +385,12 @@ def claim():
     if first.kind in ("daily", "weekly"):
         limit = 19 if c.provider == "smtp" else 2
         group += list(choices.select_for_update(of=("self",), skip_locked=True).filter(
-            route=first.route, recipient=first.recipient, kind=first.kind, versions=first.versions
+            route=first.route, recipient=first.recipient, kind=first.kind, versions=first.versions, message_id=first.message_id
         ).exclude(pk=first.pk).order_by("due")[:limit])
     batch = uuid.uuid4()
+    logical = first.message_id or uuid.uuid4()
     for item in group:
+        item.message_id = logical
         item.state = "working"
         item.batch = batch
         item.save()
@@ -401,7 +426,7 @@ def process():
             bypass = job.decision_id and job.kind == "instant" and smart.urgent(job.decision)
             due = schedule(r, now(), urgent=bypass)
             if due > now():
-                job.due = due
+                job.due = job.quiet_until = due
                 ledger(job, "queued", "Quiet hours.")
                 continue
         try:
@@ -410,6 +435,7 @@ def process():
             if job.decision_id and job.decision.state == "fallback" and not smart.fallback_allowed(job.decision):
                 AutomationMatch.objects.filter(pk=job.decision_id, state="fallback").update(state="waiting")
             ledger(job, "canceled", str(err))
+            smart.reassign(job)
             continue
         except Exception:
             ledger(job, "held", "Local checks unavailable. Check project permissions and evidence.")
@@ -424,8 +450,11 @@ def process():
     started = time.monotonic()
     error = None
     receipt = code = ""
+    submitted = now()
     for job in ready:
         job.attempts += 1
+        job.submitted = job.submitted or submitted
+    Dispatch.objects.bulk_update(ready, ["submitted", "attempts"])
     try:
         if first.kind == "check":
             receipt = providers.contact(c)
@@ -507,6 +536,17 @@ def maintain():
                 scan(route)
         except Canceled:
             NoticeRoute.objects.filter(pk=pk).update(active=False)
+            # If another project independently authorized the same factual item,
+            # recheck its grant before the original route enters the paused queue.
+            pending = Dispatch.objects.filter(route_id=pk, state="queued", attempts=0,
+                submitted=None, review=None, decision__isnull=False)
+            for item in pending:
+                with transaction.atomic():
+                    original = Dispatch.objects.select_for_update().filter(pk=item.pk,state="queued",
+                        attempts=0,submitted=None).first()
+                    if original:
+                        ledger(original,"canceled","Route grant changed before first submission.")
+                        smart.reassign(original)
             control(Dispatch.objects.filter(route_id=pk), "pause")
         except Exception:
             # One malformed source must not prevent other destinations from running.
@@ -516,5 +556,6 @@ def maintain():
             if route:
                 Dispatch.objects.create(route=route, recipient=route.recipient, channel=route.recipient.channel,
                     kind="scan", state="failed", finished=now(), note="Selection failed. Check the source and resume the rule.")
-    Dispatch.objects.filter(finished__lt=now()-timedelta(days=30)).exclude(state="uncertain").delete()
+    from dashboards.reporting.tracking import archive
+    archive()
     AutomationMatch.objects.filter(event__lt=now()-timedelta(days=30), deliveries__isnull=True).delete()

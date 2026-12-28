@@ -82,6 +82,8 @@ class AIRun(BaseModel):
     policy_revision = models.PositiveIntegerField(null=True)
     draft = models.JSONField(default=dict)
     origin = models.CharField(max_length=12, default="manual")
+    material_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    usage = models.JSONField(default=dict, blank=True)
     finished_at = models.DateTimeField(null=True)
 
     class Meta:

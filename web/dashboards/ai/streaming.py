@@ -61,6 +61,7 @@ def read_chat(response, expected, token, progress, guard):
 
     pieces = []
     length = 0
+    usage = None
     identified = stopped = False
     progress(3, "Receiving AI stream")
     for raw in events(response, tick):
@@ -76,6 +77,7 @@ def read_chat(response, expected, token, progress, guard):
             if event["model"] != expected:
                 raise Failure("Response model does not match the configured ID.")
             identified = True
+        usage = event.get("usage") or usage
         choices = event.get("choices")
         if choices == [] and "usage" in event:
             continue
@@ -106,4 +108,4 @@ def read_chat(response, expected, token, progress, guard):
     if token in content:
         raise Failure("Sensitive data in provider response.")
     guard()
-    return {"model": expected, "choices": [{"message": {"content": content}}]}
+    return {"model": expected, "usage": usage, "choices": [{"message": {"content": content}}]}

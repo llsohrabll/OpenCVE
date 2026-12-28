@@ -13,8 +13,10 @@ from dashboards.views import (
 )
 
 from dashboards.public_overview import overview
+from dashboards.reporting.views import analytics
 
 urlpatterns = [
+    path("analytics/", analytics, name="reporting"),
     path("overview/", overview, name="public_overview"),
     path("", DashboardView.as_view(), name="home"),
     path("ajax/load_dashboard", LoadDashboardView.as_view(), name="load_dashboard"),

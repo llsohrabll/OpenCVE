@@ -33,7 +33,7 @@ def page(ctx, params):
     if params.get("edit"):
         r = get_object_or_404(routes.filter(project__in=ctx["manageable"]), pk=uid(params["edit"]))
         initial.update({name:getattr(r, name) for name in
-            ("project", "recipient", "reviewer", "timezone", "daily_at", "quiet_start", "quiet_end")})
+            ("project", "recipient", "reviewer", "backup", "timezone", "daily_at", "quiet_start", "quiet_end")})
         initial.update(r.automation)
         ctx["editing_auto"] = r
     ctx.setdefault("auto_form", form_for(ctx, initial=initial))
@@ -45,7 +45,7 @@ def proof(route, old):
     return contract.digest([str(route.owner_id), str(p.organization_id), str(p.pk), str(t.pk),
         jobs.fingerprint(t), jobs.versions(t.channel,t,old), str(old.pk) if old else "",
         old.active if old else False, getattr(policy,"revision",None),
-        sorted(jobs.subscription_keys(route)), str(route.reviewer_id), route.automation,
+        sorted(jobs.subscription_keys(route)), str(route.reviewer_id), str(route.backup_id), route.automation,
         route.timezone, str(route.daily_at), str(route.quiet_start), str(route.quiet_end)])
 
 
@@ -63,6 +63,9 @@ def submit(request, ctx, save):
     cfg = {key:v[key] for key in (*smart.CONDITIONS, *smart.OPTIONS)}
     needs = cfg["updates"] or any(cfg[k].startswith("ai_") for k in smart.CONDITIONS)
     reviewer = v["reviewer"] if needs else None
+    backup = v["backup"] if needs else None
+    if backup and (not reviewer or backup == reviewer or not jobs.manage(backup, p)):
+        raise Canceled("Choose a different authorized project member as backup reviewer.")
     if reviewer and not jobs.manage(reviewer, p):
         raise Canceled("Choose a reviewer authorized for this project.")
     if t and (not t.projects.filter(pk=p.pk).exists() or jobs.suppressed(t,p)):
@@ -70,7 +73,7 @@ def submit(request, ctx, save):
     policy = getattr(p, "selection_policy", None)
     routes = NoticeRoute.objects.select_for_update() if save else NoticeRoute.objects.all()
     old = routes.filter(project=p, recipient=t, mode="smart").first() if t else None
-    route = NoticeRoute(project=p, recipient=t, owner=user, reviewer=reviewer, mode="smart",
+    route = NoticeRoute(project=p, recipient=t, owner=user, reviewer=reviewer, backup=backup, mode="smart",
         priority="any", timezone=v["timezone"], daily_at=v["daily_at"], quiet_start=v["quiet_start"],
         quiet_end=v["quiet_end"], automation=cfg, policy_revision=getattr(policy, "revision", 0))
     blocking = []
@@ -98,6 +101,9 @@ def submit(request, ctx, save):
             route.pk, route.created_at, route.revision = old.pk, old.created_at, old.revision+1
         route.starts, route.active = now(), True
         route.save(force_update=bool(old))
+        from dashboards.reporting.models import ReviewAssignment
+        ReviewAssignment.objects.create(route=route, actor=user, revision=route.revision,
+            reviewer=reviewer, backup=backup)
         messages.success(request, "Automation enabled for new events only.")
         return home(ctx["org"], "automation")
     end = now()
@@ -114,7 +120,7 @@ def submit(request, ctx, save):
         ticks.append((label, due.astimezone(zone).strftime("%a %d %b, %H:%M %Z"), due))
     ctx.update(simulated=True, auto_target=t, auto_project=p, auto_counts=counts.most_common(),
         auto_examples=examples, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
-        existing=old, auto_reviewer=reviewer, selection_summary=selection.describe(selection.rules_for(p)),
+        existing=old, auto_reviewer=reviewer, auto_backup=backup, selection_summary=selection.describe(selection.rules_for(p)),
         token=None if blocking else signing.dumps(proof(route, old), salt="automation.preview"),
         needs_ai=needs, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,
             endpoint__organization=ctx["org"], endpoint__enabled=True).exists())

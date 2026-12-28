@@ -93,12 +93,12 @@ def waiting(project, cid):
 
 def needs_draft(project, cid, when, since):
     """For projects explicitly restricted to automation, match current, authorized tickets."""
-    from .jobs import eligible
+    from .jobs import eligible, assignee
     for ticket in waiting(project, cid).filter(event=when, event__gte=since).select_related(
             "route__project__selection_policy", "route__recipient__channel", "route__owner", "route__reviewer"):
         r = ticket.route
         try:
-            eligible(r, r.reviewer)
+            eligible(r, assignee(r))
             current(ticket, r)
         except Canceled:
             continue
@@ -144,6 +144,43 @@ def queue(ticket, data, matched, review=None):
     ticket.state = ("approved" if review else "fallback" if ai else "queued") if created else "duplicate"
     ticket.save(update_fields=["state", "updated_at"])
     return job
+
+
+def reassign(job):
+    """Promote a surviving factual match only before the first attempted submission."""
+    from django.db import transaction
+    from .jobs import eligible, assignee, fingerprint, administer
+    if not job.decision_id or job.attempts or job.submitted or job.review_id or not job.unique_key:
+        return
+    with transaction.atomic():
+        old = Dispatch.objects.select_for_update().filter(pk=job.pk, state="canceled",
+            unique_key=job.unique_key, attempts=0, submitted=None).first()
+        if not old:
+            return
+        candidates = AutomationMatch.objects.select_for_update(of=("self",)).filter(
+            cve_id=job.cve_id, evidence=job.evidence_hash, state="duplicate", action=job.kind,
+            route__active=True, route__project__organization_id=job.channel.organization_id,
+            revision=F("route__revision")).select_related("route__project", "route__recipient__channel")
+        for ticket in candidates:
+            r = ticket.route
+            channel = r.recipient.channel
+            if (r.project_id == job.route.project_id or fingerprint(r.recipient) != fingerprint(job.recipient)
+                    or not administer(channel.operator, channel)):
+                continue
+            try:
+                eligible(r, assignee(r))
+                data, matched = current(ticket, r)
+            except Canceled:
+                continue
+            facts = material(data)
+            if job.kind == "patch":
+                facts["reference_event"] = ticket.event.isoformat()
+            if contract.digest([fingerprint(r.recipient), ticket.cve_id, facts, ticket.action]) != old.unique_key:
+                continue
+            old.unique_key = None
+            old.save(update_fields=["unique_key"])
+            queue(ticket, data, matched)
+            return
 
 
 def scan(route, start, end):

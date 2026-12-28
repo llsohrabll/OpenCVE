@@ -78,6 +78,15 @@ def invalidate(ep):
     ep.save()
 
 
+def reuse_key(project, record):
+    from dashboards.notify.smart import material
+    from dashboards.selection import rules_for
+    threshold = rules_for(project)["epss"]
+    probability = (record.get("epss") or {}).get("percent")
+    band = None if threshold is None else [str(threshold), probability is not None and probability >= float(threshold)]
+    return contract.digest([material(record), band])
+
+
 def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False, origin="manual"):
     """Call with an endpoint row lock. No secrets or input documents in jobs."""
     if ep.runs.filter(state__in=ACTIVE).exists():
@@ -103,7 +112,7 @@ def enqueue(ep, actor, kind, project=None, record=None, *, regenerate=False, ori
             raise Canceled("A draft for this evidence already exists. Open Activity.")
         if prior.filter(created_at__gte=today).count() >= 3:
             raise Canceled("Daily preview attempt limit reached for this CVE.")
-        args = dict(cve_id=cid, project=project, evidence_hash=proof,
+        args = dict(cve_id=cid, project=project, evidence_hash=proof, material_hash=reuse_key(project, record),
                     policy_revision=project.selection_policy.revision)
     return ep.runs.create(kind=kind, actor=actor, origin=origin, revision=ep.revision, prompt_version=ep.prompt_version,
                           signature=transport.signature(ep), **args)
@@ -203,6 +212,7 @@ def process(heartbeat=None):
         steps[:] = (steps + [""] * index)[:index] + [label]
         AIRun.objects.filter(pk=run.pk, state=State.RUNNING).update(steps=steps, updated_at=now())
 
+    progress.calls = []
     try:
         record = guard(run)
         ep = run.endpoint
@@ -224,5 +234,7 @@ def process(heartbeat=None):
     except Exception:
         # Never log a provider response, credentials, or request body.
         state, note = State.FAILED, "Worker error. Check configuration and retry."
+    if progress.calls:
+        AIRun.objects.filter(pk=run.pk).update(usage={"model": run.endpoint.model, "calls": progress.calls})
     finish(run, state, note, int((time.monotonic() - start) * 1000), result)
     return True

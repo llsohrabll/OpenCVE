@@ -180,18 +180,20 @@ def next_draft():
         check_decision(match, rule)
         project, record = jobs.public_record(rule.owner, ep, rule.project_id, match.cve_id, since=rule.starts)
         proof = contract.digest(record)
+        material = jobs.reuse_key(project, record)
         prior = ep.runs.filter(kind="preview", cve_id=match.cve_id, revision=ep.revision,
-                               prompt_version=ep.prompt_version, signature=ep.verified, evidence_hash=proof)
+                               prompt_version=ep.prompt_version, signature=ep.verified).filter(
+                                   Q(evidence_hash=proof) | Q(material_hash=material))
         passed = prior.filter(state="ok", draft__has_key="analysis_fa").order_by("-created_at").first()
         if passed:
-            if prior.filter(state="ok", draft__has_key="analysis_fa", project=project,
+            if prior.filter(state="ok", draft__has_key="analysis_fa", project=project, evidence_hash=proof,
                             policy_revision=project.selection_policy.revision).exists():
                 mark(match, "skipped", "This project already has the same draft.")
                 return True
             content = contract.validate(contract.dump(passed.draft), record)
             run = ep.runs.create(kind="preview", origin="shared", state="ok", project=project, actor=rule.owner,
                 revision=ep.revision, prompt_version=ep.prompt_version, signature=ep.verified,
-                cve_id=match.cve_id, evidence_hash=proof, policy_revision=project.selection_policy.revision,
+                cve_id=match.cve_id, evidence_hash=proof, material_hash=material, policy_revision=project.selection_policy.revision,
                 finished_at=now(), draft=content, note="Reused verified evidence. No additional model call.")
         elif prior.filter(origin="automatic", state__in=("held", "failed")).exists():
             mark(match, "skipped", "Earlier attempt needs administrator review.")

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from .contract import InvalidOutput, digest, dump, validate
+from .contract import DEFAULT_PROMPT, FIELDS, InvalidOutput, digest, dump, validate
 from .streaming import Failure, read_chat
 
 STAGES = ("Destination", "Network", "TLS", "API and token", "Model and Persian output")
@@ -213,14 +213,22 @@ def execute(ep, prompt, record, progress, guard):
             raise Failure("Model ID missing from the list. Verify its exact name.")
         progress(3, "Model listed. Run a sample to verify generation.")
         return {}
-    body = {"model": ep.model, "stream": True, "messages": [
+    body = {"model": ep.model, "stream": True, "stream_options": {"include_usage": True}, "messages": [
         {"role": "system", "content": prompt},
         {"role": "user", "content": dump(record)},
     ]}
     if ep.reasoning_effort:
         body["reasoning_effort"] = ep.reasoning_effort
     for attempt in range(2):
+        calls = getattr(progress, "calls", None)
+        if isinstance(calls, list):
+            calls.append(None)
         data = request(ep, body, progress, guard)
+        usage = data.get("usage")
+        if isinstance(calls, list) and isinstance(usage, dict):
+            pair = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
+            if all(type(x) is int and 0 <= x < 10**9 for x in pair):
+                calls[-1] = pair
         progress(3, "Chat API accepted request")
         try:
             if data.get("model") != (ep.response_model or ep.model):
@@ -232,6 +240,11 @@ def execute(ep, prompt, record, progress, guard):
             if message.get("tool_calls") or message.get("function_call") or message.get("refusal"):
                 raise Failure("Unexpected tool call.")
             result = validate(message["content"], record)
+            if prompt.strip() == DEFAULT_PROMPT and "analysis_fa" in result:
+                sections = [result[k] for k in FIELDS[1:4]] + result["actions_fa"] + result["uncertainties_fa"]
+                if (len(result["actions_fa"]) != 1 or len(result["analysis_fa"].split()) > 120
+                        or len(" ".join(sections).split()) > 160 or len(result["evidence_ids"]) != 5):
+                    raise InvalidOutput("Default editorial limits exceeded. Review the draft.")
         except (KeyError, IndexError, TypeError, AttributeError):
             raise Failure("Invalid chat response format.") from None
         except InvalidOutput:

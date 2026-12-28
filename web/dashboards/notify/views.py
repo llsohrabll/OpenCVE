@@ -291,7 +291,7 @@ def mutate(request, ctx):
         inactive(r.dispatch_set)
         r.active = action=="resume_rule"
         if r.active:
-            jobs.eligible(r,r.reviewer)
+            jobs.eligible(r,jobs.assignee(r))
             backlog(r.dispatch_set,data)
         else:
             jobs.control(r.dispatch_set,"pause")
@@ -315,7 +315,7 @@ def mutate(request, ctx):
 
 def reviews(ctx, user, params):
     queue = []
-    assigned = ctx["routes"].filter(mode__in=("review","smart"), active=True, reviewer=user)
+    assigned = ctx["routes"].filter(Q(reviewer=user) | Q(backup=user), mode__in=("review","smart"), active=True)
     if params.get("route"):
         assigned = assigned.filter(pk=uid(params["route"]))
     for r in assigned:

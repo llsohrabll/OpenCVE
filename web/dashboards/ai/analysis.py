@@ -40,9 +40,67 @@ def version_ranges(cna):
                 yield label + " · " + value
 
 
+ADVISORIES = {
+    "msrc.microsoft.com": ("Microsoft", "/update-guide/"),
+    "www.cisco.com": ("Cisco", "/c/en/us/support/docs/csa/"),
+    "sec.cloudapps.cisco.com": ("Cisco", "/security/center/content/CiscoSecurityAdvisory/"),
+    "access.redhat.com": ("Red Hat", "/errata/"),
+    "ubuntu.com": ("Ubuntu", "/security/"),
+    "security.paloaltonetworks.com": ("Palo Alto Networks", "/CVE-"),
+    "www.fortiguard.com": ("Fortinet", "/psirt/"),
+    "security.advisories.freebsd.org": ("FreeBSD", "/advisories/"),
+}
+
+
+def official(cna):
+    from urllib.parse import urlsplit
+    for ref in dictionaries(cna.get("references"), 80):
+        url = ref.get("url")
+        if not isinstance(url, str) or not re.fullmatch(r"https://[a-zA-Z0-9._/-]{5,240}", url) or ".." in url:
+            continue
+        parsed = urlsplit(url)
+        source = ADVISORIES.get(parsed.netloc)
+        if source and parsed.path.startswith(source[1]):
+            yield source[0], url
+
+
+def delta(cve):
+    """Only take typed pairs from local KB changes. Never send the raw diff."""
+    from dashboards.selection import mapping, VERSIONS, strings, number
+    try:
+        log = mapping(mapping(cve.kb_json).get("opencve")).get("changes")
+    except (AttributeError, OSError, TypeError, ValueError, RecursionError):
+        return
+    if not isinstance(log, list):
+        return
+    for entry in sorted(dictionaries(log, 100), key=lambda x: str(x.get("created", "")), reverse=True):
+        for item in dictionaries(entry.get("data"), 40):
+            d = mapping(item.get("details"))
+            if item.get("type") == "cpes":
+                def values(key):
+                    return " | ".join(sorted(x for x in strings(d.get(key))
+                        if re.fullmatch(r"cpe:2\.3:[aho]:[a-zA-Z0-9_.:~*+-]{3,170}", x))[:2])
+                before, after = values("removed"), values("added")
+                if before and after and before != after:
+                    return ("CPE", before, after)
+            if item.get("type") == "metrics":
+                for key, version in VERSIONS:
+                    change = mapping(mapping(d.get("updated")).get(key))
+                    a, b = [number(mapping(change.get(k)).get("score"), 10) for k in ("old", "new")]
+                    if a is not None and b is not None and a != b:
+                        return ("CVSS " + str(version), str(a), str(b))
+
+
 def enrich(cve):
     """Keep local paths, hyperlinks, contacts and unrelated provider metadata out of requests."""
     record = contract.evidence(cve)
+    pair = delta(cve)
+    if pair:
+        kind, before, after = pair
+        record["change"] = "Latest available local comparison, not necessarily the previous alert. See S2."
+        record["evidence"].append(dict(id="S2", publisher="OpenCVE", kind="change",
+            date=record["updated_at"][:10], before=before, after=after,
+            excerpt=f"{kind} · previous: {before} · current: {after}"))
     try:
         feed = cve.mitre_json
         if feed.get("cveMetadata", {}).get("cveId") != record["cve_id"]:
@@ -58,8 +116,13 @@ def enrich(cve):
     def add(kind, text):
         if text:
             record["evidence"].append(dict(id="S" + str(len(record["evidence"]) + 1),
-                kind=kind, publisher="CVE Program · CNA", date=record["updated_at"][:10], excerpt=text))
+                kind=kind, publisher="CVE Program · CNA", date=dated, excerpt=text))
 
+    if not pair:
+        record["change"] = "Previous verified values unavailable. Do not infer prior versions."
+    dated = clean(feed.get("cveMetadata", {}).get("dateUpdated"), 10)
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", dated):
+        dated = record["updated_at"][:10]
     versions = list(dict.fromkeys(version_ranges(cna)))
     if versions:
         add("affected", " | ".join(versions[:6]))
@@ -70,6 +133,17 @@ def enrich(cve):
     tags = {tag for ref in dictionaries(cna.get("references"), 80)
             for tag in (ref.get("tags") if isinstance(ref.get("tags"), list) else [])
             if isinstance(tag, str) and tag in ("patch", "vendor-advisory", "mitigation")}
+    conflicting = False
+    for product in dictionaries(cna.get("affected"), 12):
+        rows = list(dictionaries(product.get("versions"), 30))
+        ranges = {}
+        for v in rows:
+            key = clean(v.get("version"), 60)
+            ranges.setdefault(key, set()).add(clean(v.get("status"), 16))
+        if any({"affected","unaffected"} <= values for values in ranges.values()):
+            conflicting = True
+    if conflicting:
+        add("conflict", "Conflicting version statements. Analyst confirmation required.")
     if tags:
         add("references", "CNA reference tags only, no verified fix version: " + ", ".join(sorted(tags)))
     return record
@@ -136,7 +210,15 @@ def gaps(record):
 def context(record, draft):
     from dashboards.notify.render import mail_card, previews
 
-    return dict(brief=draft, source=record, severity=severity(record), links=references(record),
+    from cves.models import Cve
+    links = references(record)
+    try:
+        feed = Cve(cve_id=record["cve_id"]).mitre_json
+        if feed.get("cveMetadata", {}).get("cveId") == record["cve_id"]:
+            links.extend(list(dict.fromkeys(official(feed["containers"]["cna"])))[:4])
+    except (AttributeError, OSError, TypeError, ValueError, KeyError):
+        pass
+    return dict(brief=draft, source=record, severity=severity(record), links=links,
                 cautions=gaps(record), previews=previews(record, draft), card=mail_card(record, draft))
 
 

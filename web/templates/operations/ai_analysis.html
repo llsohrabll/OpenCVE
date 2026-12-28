@@ -15,6 +15,11 @@
  {% if brief.uncertainties_fa or cautions %}<b>موارد نیازمند بررسی</b><ul>
  {% for gap in brief.uncertainties_fa %}<li>{{ gap }}</li>{% endfor %}
  {% for gap in cautions %}<li>{{ gap }}</li>{% endfor %}</ul>{% endif %}
+ <b>تغییرات و مستندات</b>
+ {% if source.evidence.1.kind == 'change' %}<div dir="ltr"><bdi>{{ source.evidence.1.before }}</bdi> → <bdi>{{ source.evidence.1.after }}</bdi></div>
+ {% else %}<small>مقدار قبلی در تاریخچهٔ محلی در دسترس نیست.</small>{% endif %}
+ {% for item in source.evidence %}{% if item.kind == 'solutions' or item.kind == 'workarounds' or item.kind == 'conflict' %}
+ <p dir="auto">{{ item.excerpt }}</p><small>{{ item.id }} · {{ item.publisher }} · {{ item.date }}</small>{% endif %}{% endfor %}
  <b>منابع رسمی</b><div>{% for label,link in links %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</div>
  <small>آخرین تغییر رکورد · <bdi>{{ source.updated_at|slice:":10" }}</bdi></small>
 </div>

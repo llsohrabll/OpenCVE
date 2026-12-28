@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Analytics &amp; reports · {{ block.super }}{% endblock %}
+{% block navbar_title %}Analytics &amp; reports{% endblock %}
+{% block content %}
+<style>
+.ar{font-variant-numeric:tabular-nums;line-height:1.55;max-width:1530px;margin:auto;color:var(--ink);--accent:var(--focus,#167b85)}
+.ar .ar-flex,.ar .ar-filters,.ar nav{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.ar .ar-flex{justify-content:space-between}
+.ar article,.ar header{border-top:1px solid var(--stroke);padding:22px 0;min-width:0}
+.ar header{border-top:0;padding-top:4px}
+.ar h2,.ar h3{margin:0 0 8px;line-height:1.28;letter-spacing:-.02em;color:var(--ink)}
+.ar h2{font-size:22px}.ar h3{font-size:16px}
+.ar p,.ar small,.ar .dim{color:var(--muted);max-width:98ch}
+.ar .num{font:600 11px monospace;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin-bottom:8px;display:block}
+.ar header .ar-filters{margin:16px 0 10px;padding:12px 14px;background:var(--surface);border:1px solid var(--stroke);align-items:end}
+.ar .ar-filters label{margin:0;font-size:12px;font-weight:500;max-width:100%}
+.ar .ar-filters select,.ar .ar-filters input:not([type=checkbox]){display:block;color:var(--ink);background:var(--raised,var(--surface));border:1px solid var(--stroke);height:34px;padding:4px 8px;max-width:100%;margin-top:4px;border-radius:4px}
+.ar .ar-filters input[type=checkbox]{vertical-align:middle;margin:0 5px 0 0}
+.ar .checks{flex:1;align-self:center;min-width:190px;overflow-wrap:anywhere}
+.ar .ar-kpis,.ar .ar-split{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin:16px 0}
+.ar .ar-kpis a{display:block;border-left:2px solid var(--stroke);padding:2px 12px;font-size:13px;color:var(--muted)}
+.ar .ar-kpis a:hover{border-left-color:var(--accent);text-decoration:none}
+.ar .ar-kpis strong{display:block;font-size:30px;color:var(--ink);line-height:1.4;letter-spacing:-.03em}
+.ar .ar-split{grid-template-columns:1fr 1fr;gap:3%}
+.ar .ar-split>div{min-width:0}
+.ar .ar-scroll{overflow:auto;max-height:520px;border:1px solid var(--stroke);margin:10px 0 16px;background:var(--surface)}
+.ar table{font-size:13px;text-align:left;width:100%;border-collapse:separate;border-spacing:0}
+.ar th,.ar td{padding:9px 13px;border-bottom:1px solid var(--stroke);white-space:nowrap;max-width:390px;overflow:hidden;text-overflow:ellipsis}
+.ar td:first-child,.ar th:first-child{position:sticky;left:0;background:var(--surface);font-weight:600;max-width:175px}
+.ar th,.ar th:first-child{top:0;position:sticky;z-index:2;background:var(--soft);font-size:12px;color:var(--muted)}
+.ar th:first-child{z-index:3}.ar tbody th:first-child{top:auto;z-index:1;background:var(--surface);color:var(--ink)}.ar tbody tr:has(th):last-child>*{font-weight:700;background:var(--soft)}.ar .ar-scroll tr:last-child td{border-bottom:0}
+.ar .ar-scroll tr:hover td,.ar .ar-scroll tr:focus-within td{background:var(--soft);white-space:normal;overflow-wrap:anywhere}
+.ar .ar-bar{display:grid;grid-template-columns:38% 1fr 78px;align-items:center;gap:8px;margin:12px 0;font-size:13px}
+.ar .ar-bar span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ar .ar-bar b{text-align:right;font-weight:500}
+.ar .ar-bar i{display:block;background:var(--accent);height:6px;margin:3px 0}
+.ar .ar-bar i+i{background:var(--muted);opacity:.5;height:4px}
+.ar details{padding:10px 0}.ar summary{cursor:pointer;font-weight:600}
+.ar .fa-report{border-inline-start:3px solid var(--accent);padding:6px 16px;font:15px/2 Tahoma,sans-serif;background:var(--surface);color:var(--ink);max-width:none}
+.ar .jump{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin:8px 0}
+.ar [id]{scroll-margin-top:85px}
+@media(max-width:850px){.ar .ar-split{display:block}.ar .ar-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ar .ar-kpis strong{font-size:24px}.ar .ar-kpis a{padding-left:8px}.ar .ar-filters>*{min-width:0}.ar .checks{flex-basis:100%}}
+</style>
+<section class="content ops ar">
+{% if not selected %}<h2>No reportable projects</h2><p>Select an organization with an active project and permission to view project notifications.</p>
+{% else %}
+<header>
+<div class="ar-flex"><div><span class="num">{{ org.name }} / Security operations</span><h2>Monitoring report</h2></div>
+<nav><a href="?{{ query }}&amp;format=pdf" class="op-btn">PDF · فارسی</a><a href="?{{ query }}&amp;format=xlsx" class="op-btn">Excel ↓</a></nav></div>
+<form class="ar-filters" method="get">
+<input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="apply" value="1">
+<div class="checks"><span class="num">Projects</span><div class="ar-flex" style="justify-content:flex-start">{% for p in available %}<label><input type="checkbox" name="project" value="{{ p.pk }}"{% if p in selected %} checked{% endif %}>{{ p.name }}</label>{% endfor %}</div></div>
+<label>Period<select name="period">{% for value,text in periods.items %}<option value="{{ value }}"{% if value == period %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+<label>Time zone<select name="tz">{% for value in zones %}<option{% if value == tz %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+<label>Forecast<select name="mode">{% for value,text in modes.items %}<option value="{{ value }}"{% if value == mode %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+<button class="op-btn">Apply</button></form>
+<div class="ar-flex"><small>{{ period_label }} · {{ tz }}<br>Prior {{ prior_label }}</small><small>Last successful import · {{ sync|date:"d M Y H:i"|default:"Unknown" }}<br>History gaps · {{ missing }} current / {{ earlier_missing }} prior</small></div>
+<nav class="jump"><a href="#work">Workload</a><a href="#delivery">Delivery</a><a href="#exposure">Risk &amp; decisions</a><a href="#records">Source records</a></nav>
+</header>
+<article>
+<div class="ar-flex"><h2>Subscription coverage</h2><a href="?{{ query }}&amp;detail=scope#records">Rules &amp; scope →</a></div>
+<div class="ar-kpis">
+<a href="?{{ query }}&amp;detail=records#records">Distinct CVEs<strong>{{ counts.distinct }}</strong>Prior {{ prior.distinct }}</a>
+<a href="?{{ query }}&amp;detail=records&amp;find=Critical#records">Critical<strong>{{ counts.critical }}</strong>Prior {{ prior.critical }}</a>
+<a href="?{{ query }}&amp;detail=records&amp;filter=kev#records">New KEV listings<strong>{{ counts.kev }}</strong>Prior {{ prior.kev }}</a>
+<a href="?{{ query }}&amp;detail=records&amp;filter=overlap#records">Multi-project CVEs<strong>{{ counts.overlap }}</strong>From {{ counts.matches }} matches</a>
+</div>
+<p><a href="?{{ query }}&amp;detail=records&amp;find=Unknown#records">{{ counts.unscored }} missing scores</a> · <a href="?{{ query }}&amp;detail=exclusions#records">{{ counts.skipped }} excluded matches</a>. Both periods use today's subscriptions. Coverage may be incomplete where local history is missing.</p>
+{% if changed %}<p>Selection settings changed since the comparison began for {{ changed|join:", " }}. Both periods have been recalculated.</p>{% endif %}
+<div class="ar-flex"><h3>Distinct CVEs by subscription</h3><span class="dim">Current / prior</span></div>
+<div class="ar-split">{% for category,items in trend %}<div><small>{{ category }}</small>
+{% for name,n,b,width,old in items %}<div class="ar-bar"><span title="{{ name }}"><a href="?{{ query }}&amp;detail=records&amp;find={{ name|urlencode }}#records">{{ name }}</a></span><div><i style="width:{{ width }}%"></i><i style="width:{{ old }}%"></i></div><b>{{ n }} <span class="dim">/ {{ b }}</span></b></div>
+{% empty %}<p>No matching {{ category|lower }} subscriptions.</p>{% endfor %}</div>{% endfor %}</div>
+<a href="?{{ query }}&amp;detail=trends#records">All trends →</a>
+</article>
+<article id="work"><span class="num">01 / Read-only forecast</span><div class="ar-flex"><h2>What would these rules create?</h2><a href="{% url 'selection' %}">Smart selection →</a></div>
+{% if mode == 'saved' %}<p>Replay of saved smart rules, including paused and blocked outcomes. AI demand assumes enrollment and available service. Approval remains specific to each project and destination.</p>
+{% else %}<p>One example {{ mode }} recipient shared by all projects. Immediate KEV and Critical alerts, High summaries after review at 08:30, weekly Medium digest on Monday. Other matches stay on the dashboard. No AI calls or messages.</p>{% endif %}
+<div class="ar-scroll" tabindex="0" role="region" aria-label="Message forecast">
+<table><thead><tr><th>Project</th><th>Ready batches</th><th>If approved</th><th>CVEs</th><th>New AI calls</th><th>Shared drafts</th><th>Decisions</th></tr></thead>
+<tbody>{% for row in workload %}<tr><th scope="row">{{ row.name }}</th>
+<td><a href="?{{ query }}&amp;detail=schedule{% if not forloop.last %}&amp;find={{ row.name|urlencode }}{% endif %}#records">{{ row.ready }}</a></td>
+<td><a href="?{{ query }}&amp;detail=schedule{% if not forloop.last %}&amp;find={{ row.name|urlencode }}{% endif %}#records">{{ row.possible }}</a></td>
+<td><a href="?{{ query }}&amp;detail=records{% if not forloop.last %}&amp;find={{ row.name|urlencode }}{% endif %}#records">{{ row.cves }}</a></td>
+<td><a href="?{{ query }}&amp;detail=routes&amp;filter=new{% if not forloop.last %}&amp;scenario={{ row.name|urlencode }}{% endif %}#records">{{ row.calls }}</a></td>
+<td><a href="?{{ query }}&amp;detail=routes&amp;filter=shared{% if not forloop.last %}&amp;scenario={{ row.name|urlencode }}{% endif %}#records">{{ row.shared }}</a></td>
+<td><a href="?{{ query }}&amp;detail=routes&amp;filter=review{% if not forloop.last %}&amp;scenario={{ row.name|urlencode }}{% endif %}#records">{{ row.reviews }}</a></td></tr>{% endfor %}</tbody></table></div>
+<details><summary>All stages, exclusions and quiet hours</summary>{% include "operations/report_table.html" with t=tables.forecast rows=tables.forecast.rows %}</details>
+<p>Combined removes duplicate deliveries. Each distinct project and recipient still needs its own review. The forecast groups up to 20 email or 3 chat items per route and window. Ready includes facts and verified queued approvals. The last column assumes timely approval of available drafts.</p>
+<p>Remaining daily AI quota · {{ quota|default_if_none:"Unknown" }}. A late approval moves to the next eligible cutoff. All cutoffs use the current clock.</p>
+{% if legacy %}<p role="status">Legacy actions are also enabled. Check for duplicate notifications before activating a rule.</p>{% endif %}
+<nav class="jump"><a href="?{{ query }}&amp;detail=routes#records">CVE decisions →</a><a href="?{{ query }}&amp;detail=schedule#records">Reviewer workload &amp; cutoffs →</a><a href="?{{ query }}&amp;detail=waiting#records">{{ waiting }} pending now{% if oldest %} · since {{ oldest|date:"d M H:i" }}{% endif %}</a></nav>
+</article>
+<article id="delivery"><span class="num">02 / Recorded outcomes</span><h2>Provider acceptance</h2>
+<p>Items created in this period, by latest state. Acceptance measures accepted batches divided by submitted batches with a terminal outcome. An uncertain receipt needs manual reconciliation. Provider acceptance cannot confirm inbox delivery.</p>
+{% include "operations/report_table.html" with t=tables.providers rows=tables.providers.rows %}
+<div class="jump"><a href="?{{ query }}&amp;detail=dispatch#records">{{ delivery.items }} delivery items · {{ delivery.late }} overdue →</a><a href="?{{ query }}&amp;detail=archive#records">Retained daily totals →</a></div>
+{% if tables.timing.rows %}<h3>Timeliness · minutes</h3>{% include "operations/report_table.html" with t=tables.timing rows=tables.timing.rows %}{% endif %}
+<p>Refresh is the first successful local KB processing completion observed after the source event. Missing timestamps and older message IDs are excluded from measured samples. Raw delivery records expire after 30 days. Archived UTC completion days are reported separately.</p>
+<h3>AI activity &amp; estimated cost</h3>
+{% include "operations/report_table.html" with t=tables.activity rows=tables.activity.rows %}
+<p>Shared drafts consume no additional generation. Estimates use measured input and output tokens with the effective UTC price. Unpriced runs are excluded. Samples are separate and only visible in an organization-wide admin report.</p>
+<div class="jump"><a href="?{{ query }}&amp;detail=runs#records">Generation records →</a><a href="?{{ query }}&amp;detail=deferred#records">Deferred requests →</a></div>
+{% if can_price %}<details {% if form.errors %}open{% endif %}><summary>Manage prices per million tokens</summary>
+<p>Applies to {{ endpoint.model }} from the effective date until the next rate. Enter a three-letter currency such as USD.</p>
+{% for rate in rates %}<p>{{ rate.effective|date:"Y-m-d" }} · {{ rate.currency }} {{ rate.input_per_million }} input / {{ rate.output_per_million }} output</p>{% endfor %}
+<form method="post" class="ar-filters">{% csrf_token %}<input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="revision" value="{{ endpoint.revision }}">
+{% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}<button class="op-btn">Save rate</button></form></details>{% endif %}
+</article>
+<article id="exposure"><span class="num">03 / Current exposure</span><div class="ar-flex"><h2>Findings &amp; analyst decisions</h2><a href="{% url 'attention' %}">Needs attention →</a></div>
+<p class="fa-report" lang="fa" dir="rtl">{{ summary }}</p>
+{% include "operations/report_table.html" with t=tables.risk rows=tables.risk.rows %}
+{% include "operations/report_table.html" with t=tables.outcomes rows=tables.outcomes.rows %}
+<p>Open and overdue counts are current snapshots. Fix times and reopens cover the selected period. Exceptions include expired reviews and the coming seven days.</p>
+<div class="jump"><a href="?{{ query }}&amp;detail=findings#records">Asset findings →</a><a href="?{{ query }}&amp;detail=decisions#records">Review history →</a></div>
+<h3>Five priorities for review</h3>{% include "operations/report_table.html" with t=tables.priorities rows=top %}
+</article>
+<article id="records"><span class="num">04 / Reconcile</span><h2>{{ detail.title }} · {{ page.paginator.count }}</h2>
+<form class="ar-filters" method="get" action="#records">
+<input type="hidden" name="org" value="{{ org.pk }}">{% for p in selected %}<input type="hidden" name="project" value="{{ p.pk }}">{% endfor %}
+<input type="hidden" name="tz" value="{{ tz }}"><input type="hidden" name="mode" value="{{ mode }}"><input type="hidden" name="period" value="{{ period }}">
+<label>Source<select name="detail">{% for k,t in tables.items %}<option value="{{ k }}" {% if k == detail.key %}selected{% endif %}>{{ t.title }}</option>{% endfor %}</select></label>
+<label>Find within source<input name="find" maxlength="130" value="{{ find }}" placeholder="CVE, project or status"></label><button class="op-btn">Search</button>
+<a href="?{{ query }}&amp;detail={{ detail.key }}#records">Clear</a></form>
+{% include "operations/report_table.html" with t=detail rows=page %}
+<nav>{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}#records">← Previous</a>{% endif %}Page {{ page.number }} of {{ page.paginator.num_pages }}{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}#records">Next →</a>{% endif %}</nav>
+<small>Downloads include all source sheets for the applied projects and period. The source search only filters this table.</small>
+</article>
+{% endif %}
+</section>
+{% endblock %}

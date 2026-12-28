@@ -8,6 +8,7 @@ A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This
 | --- | --- |
 | Public CVE overview | `/overview/` with 24-hour, 7-day and 30-day presets, rolling windows and UTC dates up to 90 days |
 | Search and charts | Filter by ecosystem, vendor, product, title or CVE ID. Open a time interval, severity, CWE or EPSS band to inspect records. |
+| Analytics & reporting | [Compare projects, forecast workload and download Persian PDF or Excel reports](ANALYTICS.md) at `/analytics/` |
 | Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
 | Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
 | AI Manager | [Configure and verify an organization’s AI endpoint](AI-MANAGER.md) at `/admin/ai-manager/`. Review Persian samples and individual project CVEs. |

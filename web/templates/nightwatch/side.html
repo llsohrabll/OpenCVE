@@ -33,6 +33,7 @@
     <a class="{% is_active_link 'list_views' 'create_view' 'update_view' 'delete_view' %}" href="{% url 'list_views' org_name=request.current_organization.name %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/></svg>Saved views</a>
     {% if accessible_projects %}
     <h2>Company insights</h2>
+    <a class="{% is_active_link 'reporting' %}" href="{% url 'reporting' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg>Analytics &amp; reports</a>
     <a class="{% is_active_link 'company_overview'  %}" href="{% url 'company_overview'  %}"><svg aria-hidden="true"><use href="#i-line"/></svg>Overview</a>
     <a class="{% is_active_link 'company_compare'  %}" href="{% url 'company_compare'  %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18 M3 12h14 M3 19h8 M3 3v18"/></svg>Compare vendors</a>
     <a class="{% is_active_link 'company_kev'  %}" href="{% url 'company_kev'  %}"><svg aria-hidden="true"><use href="#i-kev"/></svg>Known exploitation</a>
