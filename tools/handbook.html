@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightwatch · OpenCVE handbook</title>
+<style>
+:root{color-scheme:light dark;--paper:#fbfbf8;--ink:#172926;--dim:#51675f;--soft:#eef3ed;--rule:#d3dcd4;--accent:#06644b;--active:#d5eee0;--nav:#112623;--mint:#a6eec9}
+@media(prefers-color-scheme:dark){:root{--paper:#111c1b;--ink:#e7f2eb;--dim:#b3cbc0;--soft:#1d302d;--rule:#38544c;--accent:#8deabb;--active:#164e3e;--nav:#0d1917}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.62 system-ui,sans-serif}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:.18em}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #e59638;outline-offset:3px}
+aside{position:fixed;inset:0 auto 0 0;width:254px;overflow:auto;background:var(--nav);color:white;padding:2.1rem 1rem}
+.brand{font-size:23px;font-weight:700;letter-spacing:-.7px;color:white;text-decoration:none;margin-left:10px}
+.brand b{color:var(--mint);letter-spacing:-1px;margin-right:.45rem}
+aside p{font-size:.77rem;margin:.25rem 10px 2rem;color:#c3d6cc}
+nav a{display:flex;align-items:center;gap:12px;padding:9px 10px;font-size:14px;color:#d7e8e1;text-decoration:none;border-radius:4px}
+nav a:hover,nav a[aria-current]{background:#24473e;color:#fff}
+nav small{font:12px ui-monospace,monospace;color:var(--mint)}
+main{margin-left:254px}
+header{position:sticky;top:0;background:var(--paper);border-bottom:1px solid var(--rule);z-index:2}
+.bar,article,#results{margin:auto;max-width:1070px;padding:1rem clamp(1.2rem,4vw,4rem)}
+.bar{display:flex;align-items:center;gap:12px}
+input,button,select{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--rule);border-radius:5px;padding:.52rem .88rem;min-width:0}
+input{flex:1}
+button{cursor:pointer;font-size:14px}
+button:hover{background:var(--active)}
+#chapters{display:none}
+article{padding-bottom:4rem}
+h1,h2,h3,h4{line-height:1.2;letter-spacing:-.023em;text-wrap:balance;scroll-margin-top:106px}
+h1{font-size:clamp(2rem,3.8vw,3rem);margin:.65em 0 .45em}
+h2{font-size:1.68rem;margin:2.1em 0 .7em;padding-top:1.2em;border-top:1px solid var(--rule)}
+h3{font-size:1.25rem;margin:1.8em 0 .7em}
+h1+p{font-size:14px;color:var(--dim)}
+p,li{max-width:84ch;overflow-wrap:anywhere}
+li{margin:.46em 0}
+blockquote{border-left:3px solid var(--accent);padding:.5rem 1rem;margin:1rem 0;background:var(--soft)}
+.scroll{overflow:auto;margin:1.25rem 0}
+table{width:100%;border-collapse:collapse;font-size:.92em;line-height:1.5;text-align:left}
+th,td{padding:10px 12px;vertical-align:top;border-bottom:1px solid var(--rule);overflow-wrap:anywhere;min-width:7rem}
+th{background:var(--soft)}
+tr:hover td{background:var(--soft)}
+pre,code{font: .9em/1.58 ui-monospace,Consolas,monospace}
+code{background:var(--soft);padding:.14em .28em;border-radius:3px}
+pre{overflow:auto;padding:16px 18px;background:var(--nav);color:#e6f4ed;border-radius:5px}
+pre code{font-size:1em;background:transparent;white-space:pre}
+.shot{max-width:100%;margin:1.2rem auto 1.8rem}
+.shot a{display:block;width:fit-content;margin:auto;cursor:zoom-in}
+img{display:block;max-width:100%;height:auto;border-radius:5px;border:1px solid var(--rule)}
+#results{padding-bottom:4rem}
+#results a{display:block;text-decoration:none;border-bottom:1px solid var(--rule);padding:1.1rem 0}
+#results b{display:block;font-size:18px}
+#results span{color:var(--dim);font-size:14px;overflow-wrap:anywhere}
+#results a:hover b{text-decoration:underline}
+mark{background:#ffdf88;color:#201e19}
+summary{cursor:pointer;color:var(--accent);font-weight:600}
+details{margin-top:1.3rem}
+details a{display:block;margin:.42em 0}
+[hidden]{display:none!important}
+@media(max-width:850px){aside{display:none}main{margin:0}.bar{flex-wrap:wrap;gap:7px;padding-block:.62rem}
+#chapters{display:block;width:100%;font-size:14px;padding:.36rem}h1,h2,h3,h4{scroll-margin-top:130px}#print{display:none}td,th{padding:8px}article{padding-top:.2rem}}
+@media print{aside,header,details,#results{display:none}main{margin:0}article{padding:0}body{font-size:10pt}a{color:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere}pre,pre code{background:white;color:black}.scroll{overflow:visible}td,th{min-width:0}tr,img,pre{break-inside:avoid}h2,h3{break-after:avoid}}
+</style>
+</head>
+<body>
+<aside>
+<a class="brand" href="#README"><b>///</b>Nightwatch</a>
+<p>OpenCVE 3.1.0 · Field handbook</p>
+<nav aria-label="Chapters"><!--NAV--></nav>
+</aside>
+<main>
+<header>
+<div class="bar">
+<select id="chapters" aria-label="Choose a chapter"></select>
+<input type="search" aria-label="Search every chapter" id="query" placeholder="Search every chapter" maxlength="160" autocomplete="off">
+<button id="clear" hidden>Clear</button>
+<button id="print">Print chapter</button>
+</div>
+</header>
+<section id="results" hidden aria-label="Search results"><p role="status"></p><div></div></section>
+<!--PAGES-->
+</main>
+<script>
+"use strict";
+const q=document.querySelector("#query"), clearButton=document.querySelector("#clear");
+const results=document.querySelector("#results"), chapters=document.querySelector("#chapters");
+const pages=[...document.querySelectorAll("article")], links=[...document.querySelectorAll("nav a")];
+const index=[];
+function make(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+links.forEach((a,i)=>{
+  const page=pages[i], label=a.lastChild.textContent;
+  chapters.add(new Option(label,page.id));
+  const toc=document.createElement("details");
+  toc.append(make("summary","In this chapter"));
+  let entry, group="";
+  for (const el of [...page.children]) {
+    if (/^H[1234]$/.test(el.tagName)) {
+      if(el.tagName==="H2"){
+        group=el.textContent;
+        const jump=make("a",group);jump.href="#"+el.id;toc.append(jump);
+      }
+      entry={title:el.textContent,category:label,group,id:el.id,body:""};
+      index.push(entry);
+    } else if (entry){
+      entry.body+=" "+el.textContent.replace(/\s+/g," ").trim();
+    }
+  }
+  if(toc.childElementCount>1)page.querySelector("h1+p").after(toc);
+});
+index.forEach(e=>{
+  e.heading=(e.category+" "+e.group+" "+e.title).toLowerCase();
+  e.text=e.body.toLowerCase();
+});
+function show(){
+  q.value="";clearButton.hidden=true;results.hidden=true;
+  const dest=document.getElementById(location.hash.slice(1));
+  const page=dest?.closest("article")||pages[0];
+  chapters.value=page.id;
+  pages.forEach((p,i)=>{
+    p.hidden=page!==p;
+    if(!p.hidden)links[i].setAttribute("aria-current","page");
+    else links[i].removeAttribute("aria-current");
+  });
+  document.title=page.querySelector("h1").textContent+" · Nightwatch";
+  if(dest && page!==dest && dest.closest("article"))dest.scrollIntoView();
+  else window.scrollTo(0,0);
+}
+function search(){
+  const words=q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if(!words.length){show();return}
+  clearButton.hidden=false;
+  pages.forEach(p=>p.hidden=true);
+  results.hidden=false;
+  const list=results.querySelector("div");list.replaceChildren();
+  const matches=index.filter(e=>words.every(w=>e.heading.includes(w)||e.text.includes(w)));
+  const phrase=words.join(" ");
+  function rank(e){
+    const title=e.title.toLowerCase();
+    let score=title.startsWith(phrase)?24:title.includes(phrase)?16:0;
+    const pos=e.text.indexOf(phrase);
+    if(pos!==-1)score+=8+(pos<120?4:0)+(e.text.lastIndexOf(phrase)>pos?3:0);
+    if(e.id.startsWith("README--")||e.id.startsWith("verification--"))score-=5;
+    if(phrase.startsWith("/")&&e.id.startsWith("routes--"))score+=20;
+    return words.reduce((n,w)=>n+Number(e.heading.includes(w))*3+Number(e.text.includes(w)),score);
+  }
+  matches.sort((a,b)=>rank(b)-rank(a));
+  results.querySelector("p").textContent=matches.length?matches.length+" matching sections":"No matching sections. Try a shorter term such as SMTP, EPSS or backup.";
+  for(const entry of matches){
+    const link=document.createElement("a");link.href="#"+entry.id;
+    link.append(make("b",entry.category+" / "+entry.title));
+    const pos=[phrase,...words].map(w=>[entry.text.indexOf(w),w]).filter(pair=>pair[0]>=0).sort((a,b)=>Number(b[1]===phrase)-Number(a[1]===phrase)||a[0]-b[0])[0];
+    const start=pos?Math.max(0,pos[0]-65):0;
+    const excerpt=make("span",start?"… ":"");
+    if(pos){
+      excerpt.append(entry.body.slice(start,pos[0]),make("mark",entry.body.slice(pos[0],pos[0]+pos[1].length)),entry.body.slice(pos[0]+pos[1].length,start+210));
+    }else excerpt.append(entry.body.slice(0,210));
+    if(entry.body.length>start+210)excerpt.append(" …");
+    link.append(excerpt);list.append(link);
+  }
+  window.scrollTo(0,0);
+}
+q.addEventListener("input",search);
+q.addEventListener("keydown",ev=>{
+  if(ev.key==="Escape")show();
+  if(ev.key==="Enter"&&!results.hidden)results.querySelector("a")?.click();
+});
+clearButton.onclick=()=>{show();q.focus()};
+chapters.onchange=()=>{location.hash=chapters.value;show()};
+document.querySelector("#print").onclick=()=>{if(!results.hidden)show();window.print()};
+document.addEventListener("click",ev=>{
+  const link=ev.target.closest('a[href^="#"]');
+  if(link&&link.hash===location.hash){ev.preventDefault();show()}
+});
+document.addEventListener("keydown",ev=>{
+  if(ev.key==="/"&&!ev.ctrlKey&&!ev.metaKey&&document.activeElement!==q){ev.preventDefault();q.focus()}
+});
+window.addEventListener("hashchange",show);
+show();
+</script>
+</body>
+</html>

@@ -1,5 +1,9 @@
 # Nightwatch
 
+**[Open the illustrated handbook](docs/README.md)** for setup, analyst workflows and troubleshooting. Choose a [screen or route](docs/routes.md), [connect a mail relay or bot](docs/notifications.md), [configure AI](docs/selection-ai.md), or check [what was tested](docs/verification.md).
+
+For full-text search across the handbook, extract the repository ZIP and open `docs/index.html` in your browser. Keep the `images` and `examples` folders alongside it. GitHub shows the HTML source in its file viewer.
+
 See the [security upgrade guide](SECURITY-UPGRADE.md) for deployment changes, token scopes, backup and recovery steps, and the Airflow support status.
 
 A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This checkout contains the customized Django application, the Airflow workflows, Docker build files and an installer. A new host builds its own images. It does not need an existing OpenCVE server, a parent image from another installation or a key to another private repository.

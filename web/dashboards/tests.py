@@ -87,12 +87,18 @@ class OverviewTests(TestCase):
         self.assertEqual(self.client.get("/overview/?scope=invalid", secure=True).status_code, 400)
 
     def test_snapshot_boundaries(self):
-        for days in (0, 7, 30, 90, 91):
+        for days in (0, 7, 14, 30, 90, 91):
             self.add(60*24*days if days else 1, [], "Linux")
-        self.assertEqual(self.get()["period_count"], "2")
-        self.assertFalse(overview._older)
-        self.assertEqual(self.get("/overview/?period=30d")["period_count"], "3")
-        self.assertEqual(self.get("/overview/?period=custom&unit=days&amount=90")["period_count"], "4")
+        # Each chart compares two adjacent half-open windows. The 7-day page
+        # needs 14 days of history, with day 7 counted exactly once.
+        week = self.get()
+        self.assertEqual(week["period_count"], "2")
+        self.assertEqual(week["stats"]["previous"], 1)
+        self.assertEqual(set(overview._older), {14})
+        self.assertEqual(self.get("/overview/?period=30d")["period_count"], "4")
+        quarter = self.get("/overview/?period=custom&unit=days&amount=90")
+        self.assertEqual(quarter["period_count"], "5")
+        self.assertEqual(quarter["stats"]["previous"], 1)
         self.assertEqual(self.get()["period_count"], "2")
 
     def test_scores_weaknesses_and_pagination(self):

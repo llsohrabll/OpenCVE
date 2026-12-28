@@ -1,0 +1,36 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "Example frontend",
+  "documentNamespace": "https://example.org/spdx/sample-01835f76-a055-4991-a75a-7b6dc62606e7",
+  "creationInfo": {
+    "creators": [
+      "Organization: Example Lab"
+    ],
+    "created": "2025-01-01T00:00:00Z"
+  },
+  "documentDescribes": [
+    "SPDXRef-React"
+  ],
+  "packages": [
+    {
+      "name": "react",
+      "SPDXID": "SPDXRef-React",
+      "supplier": "Organization: facebook",
+      "versionInfo": "18.2.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:npm/react@18.2.0"
+        }
+      ]
+    }
+  ]
+}

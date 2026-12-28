@@ -681,23 +681,25 @@ class StatisticsView(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        variables = Variable.objects.filter(name__startswith="statistics").all()
-        unserialized_vars = ["statistics_cves_count_last_days"]
-
-        serialized_statistics = {
-            v.name: json.dumps(v.value)
-            for v in variables
-            if v.name not in unserialized_vars
-        }
-        unserialized_statistics = {
-            v.name: v.value for v in variables if v.name in unserialized_vars
-        }
-
-        context["serialized_statistics"] = serialized_statistics
-        context["cves_count_last_days"] = unserialized_statistics[
-            "statistics_cves_count_last_days"
-        ]
-
+        # Airflow commits each statistics series separately during initial import.
+        distributions = ("statistics_cvss_rounded_scores", "statistics_cvss_categorized_scores")
+        charts = (
+            "statistics_cves_yearly_counts", "statistics_cves_cumulative_counts",
+            *distributions,
+            "statistics_cves_top_vendors", "statistics_cves_top_products",
+        )
+        counts = "statistics_cves_count_last_days"
+        data = dict(Variable.objects.filter(name__in=(*charts, counts)).values_list("name", "value"))
+        if not all(isinstance(data.get(key), dict) for key in (*charts, counts)):
+            return context
+        for metric in ("cvssV2_0", "cvssV3_0", "cvssV3_1", "cvssV4_0"):
+            if not all(isinstance(data[key].get(metric), dict) for key in distributions):
+                return context
+        if not all(isinstance(data[counts].get(period), dict)
+                   for period in ("24_hours", "7_days", "30_days", "90_days")):
+            return context
+        context["serialized_statistics"] = {key: json.dumps(data[key]) for key in charts}
+        context["cves_count_last_days"] = data[counts]
         return context
 
 

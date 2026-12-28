@@ -23,7 +23,7 @@ def task_status(key, data, dag, ts, seeded):
     age = ts-last if last else None
     state = data.get("state") or "Waiting for first run"
     weekly = key == "cwe"
-    due = dag.get("due")
+    due = dag.get("due") if dag else None
     level = "healthy"
     if not dag or not dag["is_active"] or dag["has_import_errors"]:
         state, level = "Workflow unavailable", "critical"

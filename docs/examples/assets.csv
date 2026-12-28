@@ -1,0 +1,3 @@
+asset_id,vendor,product,version,environment,exposure,owner,platform,package,build,importance,advisory,action
+LAB-WEB-PHP,php,php,8.2.3,Lab,internet-facing,Web team,Linux,,,high,,upsert
+LAB-WEB-HTTP,apache,http_server,2.4.57,Lab,internal,Web team,Ubuntu,,2.4.57-lab1,normal,Check distribution advisory,upsert

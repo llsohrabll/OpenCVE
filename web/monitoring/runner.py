@@ -146,11 +146,16 @@ def cycle(ts):
                         "Check the certificate renewal job.", ts=ts, expires=expired)
                 elif raw["ok"] is None:
                     services.pop("tls", None)
+                    observations["tls"] = check("TLS certificate", "disabled", "TLS probe unavailable.", "", ts=ts)
                 elif "tls" in services:
                     services["tls"]["level"] = "unknown"
     if "public" not in targets:
         services.pop("tls", None)
-        services["public"] = check("Public HTTPS", "disabled", "Public probes disabled.", "", ts=ts)
+        # The incident journal only advances on explicit observations.
+        observations["tls"] = check("TLS certificate", "disabled", "Public probes disabled.", "", ts=ts)
+        services["public"] = observations["public"] = check(
+            "Public HTTPS", "disabled", "Public probes disabled.", "", ts=ts
+        )
     if due or not enabled:
         affected = [it["name"] for key, it in sources.items() if key != "cwe" and it.get("ok") is False]
         if not enabled or any(key != "cwe" for key in due):

@@ -1,0 +1,83 @@
+# Verification record and operator checks
+
+[Handbook](README.md) · [Install](installation.md) · [System health](operations.md) · [Route directory](routes.md)
+
+This record describes a review of the OpenCVE 3.1.0 distribution on 28 December 2026. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.
+
+## Review results
+
+| Area | Observed result | Boundary |
+| --- | --- | --- |
+| Package | 22 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version | Local package tests and a Compose binary. A complete Docker image build on a new host is a separate exercise. |
+| Web application | 128 tests passed against an isolated PostgreSQL test database. Django system checks passed. | Application fixtures, fake providers and isolated test data. |
+| Scheduler | Three tests passed inside the scheduler container for CVSS conditions, nested automation settings and project-bound notifications. | Mocked database and delivery objects. |
+| Private workflow | Verified temporary operator login, onboarding, starter subscriptions, organization and project checks, staff permissions, incident actions, history and stale data. | Disposable database. The test confirmed rollback. |
+| Page and API survey | 153 local HTTP checks produced 108 successful responses and 45 expected redirects, including 44 guest redirects and the notification admin shortcut. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions. | Requests with synthetic accounts. The [281 registered route patterns](routes.md) include internal and framework actions. The directory lists patterns. Several actions can share one path, and the survey exercised a subset. |
+| Browser | 55 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly. | Widths of 1424 and 500 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage. |
+| Inventory | Parsed and validated two CSV rows, two CycloneDX components and one SPDX package using the application's import and normalization functions. | Samples stayed outside live inventory. |
+| Running Docker stack | Web and collector passed health checks. Verified schema state, public pages, filters, account redirects, nginx configuration, database and Redis connections, and five registered Airflow workflows. | Point-in-time observations on an existing installation. Workflow registration alone cannot prove a successful import. |
+
+The browser examples use training records. Counts in screenshots do not describe the number of CVEs in a production feed. No real email, Telegram, Bale or model requests were made for this review. A saved connection or successful worker heartbeat cannot establish that the intended person received a message.
+
+## What changed during the review
+
+| Reproduction | Expected result after the fix | Evidence |
+| --- | --- | --- |
+| Start with no completed statistics import, or only some score series | Statistics displays its preparation state. Once all required series exist, charts load. | [Statistics regression](../web/cves/test_statistics.py) |
+| Sample a workflow before Airflow registers it | Workflow unavailable appears and the collector can continue checking the other services. | [Collector regression](../web/monitoring/tests.py) |
+| Turn off public probes with existing open public and TLS incidents in a test history | The collector records disabled checks and retires the old incidents. | [Collector regression](../web/monitoring/tests.py) |
+| Open provider JSON on a CVE under the site's content security policy | Show and hide the source, collapse nested fields and retain literal provider text. The asset URL includes a content version. | [Viewer browser check](../tests/json_viewer.html) · [Package check](../tests/test_json_viewer.py) |
+
+An existing scheduler stopped reporting timely heartbeats. After checking for active work, the operator restarted only the scheduler. Fresh heartbeats and a later successful scheduled import confirmed recovery. The root cause was not established. Review the [incident checklist](operations.md#incidents) if this recurs.
+
+## Acceptance checks for your installation
+
+Use dedicated test destinations and an organization with fictional or approved records. Record the time in UTC, role, project, input, expected result and actual result. Remove personal data and access credentials before attaching screenshots to a ticket.
+
+| Scenario | Action | Evidence to keep |
+| --- | --- | --- |
+| Clean install | On an isolated host, follow [installation](installation.md) through the first successful import. Restart and check again. | Image build outcome, service health, latest successful import and retained project data. |
+| Account boundary | Compare a guest, ordinary team member, project manager, organization owner and site operator. Sign in, test MFA with a recovery method and sign out. | Allowed pages and denied actions by role. Keep recovery codes private. |
+| Feed and research | Set a custom window, select an ecosystem and open one CVE. Review versions, timeline, metrics and provider JSON. Compare a saved query with its CSV export. | Query, cutoff, time basis, CVE identifier and visible result count. |
+| Projects | Make a small subscription, inspect one matching CVE and add a view. Exercise one native report in a test project. | Covered product, matching target, project report and member access. |
+| Asset triage | Import the examples with independent prefixes, check evidence, assign a finding, record a decision, then test undo on an untouched batch. | Counts, revision, owner, due date, decision and batch history. |
+| AI | Verify a permitted destination, run a synthetic Persian sample and compare it with the source. Try one approved CVE before automatic processing. | Model, prompt version, evidence, output quality, processing time and any error category. |
+| SMTP | Confirm relay authorization and TLS mode with the mail team. Test a controlled inbox before enabling project routing. | Check result, received headers, recipient, right-to-left layout, Vazir or fallback font and severity color. |
+| Telegram and Bale | Verify each bot and intended chat separately, then approve one test delivery per channel. | Chat identity, delivery time, event link, severity marker and history status. |
+| Automation | Simulate a rule. Exercise review, rejection and approval using approved records. Check a repeated event and an event outside the policy. | Eligible and excluded counts, duplicate handling, reviewer and delivery record. |
+| Reporting | Compare the same project and UTC period across eligible events, findings and deliveries. Download the workbook and PDF. | Totals by metric, export scope, Persian shaping, chart labels and time zone. |
+| Operations | Compare job time, scheduler heartbeat, worker state, feed reachability and catalog updates. Test an acknowledgement in a sandbox. | Timestamps, incident transition and authorized audit export. |
+| Restore | Follow [recovery](operations.md#backup-and-recovery) with the host agent and a separate isolated target. Verify data before planning cutover. | Archive identity, integrity check, restore time, decryption checks and operator sign-off. |
+
+## Run the checks again
+
+Use a disposable checkout, a dedicated test database role and a test configuration. The private checks create temporary data and expect a clean environment. Keep these separate from a live database. For a complete Docker rehearsal, the repository includes a manually started **Verify clean Docker install** workflow on GitHub Actions.
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 deploy.py check
+docker compose exec -T airflow-scheduler python - < tests/verify_scheduler_security.py
+docker compose exec -T webserver python manage.py test --noinput
+docker compose exec -T webserver python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_private.py
+```
+
+Open `tests/json_viewer.html` from the extracted repository in a browser. Look for **PASS**. The check uses the repository's jQuery and viewer files. Recheck a real record with nested provider data after deploying the web template.
+
+## Maintain the documentation
+
+Edit the Markdown chapters and replace screenshots only with synthetic examples. Add the page to the navigation in `tools/build_handbook.py` when adding a chapter. Run the following in a separate documentation environment from the repository root. Commit the regenerated `docs/index.html` with its sources.
+
+```bash
+python -m pip install markdown-it-py==4.0.0 mdurl==0.1.2
+python tools/build_handbook.py
+```
+
+To refresh the route directory, first enter the application's configured Python environment and run the following from the repository root. Then rebuild the handbook.
+
+```bash
+cd web
+python manage.py shell -c "exec(open('../tools/handbook_routes.py').read())"
+cd ..
+```
+
+Check offline search, open a result and follow its next link. Confirm that the screenshots load with networking disabled. Search terms such as `anonymous SMTP`, `bot token`, `backup test` and `cvss31` should take a reader straight to a relevant section.

@@ -7,7 +7,17 @@
 {% block navbar_title%}Catalog statistics{% endblock %}
 
 {% block content %}
-
+{% if not serialized_statistics %}
+<section class="content">
+    <article class="box box-primary">
+        <div class="box-body">
+            <h1 class="box-title">Statistics are being prepared</h1>
+            <p>The first complete set of charts will appear after the catalog import and statistics job finish.</p>
+            <a href="{% url 'public_overview' %}">Browse the CVE feed</a>
+        </div>
+    </article>
+</section>
+{% else %}
 <section class="content">
     <div class="row">
         <div class='col-md-12'>
@@ -137,5 +147,5 @@ const STATISTICS_CVSS_CATEGORIZED_SCORES = JSON.parse("{{ serialized_statistics.
 const STATISTICS_CVES_TOP_VENDORS = JSON.parse("{{ serialized_statistics.statistics_cves_top_vendors|default:'null'|escapejs }}");
 const STATISTICS_CVES_TOP_PRODUCTS = JSON.parse("{{ serialized_statistics.statistics_cves_top_products|default:'null'|escapejs }}");
 </script>
-
+{% endif %}
 {% endblock %}
