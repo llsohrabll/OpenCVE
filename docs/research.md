@@ -21,8 +21,8 @@ Paths in this guide are relative to your OpenCVE address. Use public identifiers
 
 ![Vulnerability feed with time controls, publication timeline, matching CVEs and the record inspector](images/overview.png)
 
-1. Open `/overview/`. If you are signed in, **Workspace** takes you back to your personal dashboard. The sun or moon control toggles dark mode.
-2. Select **24h**, **7d** or **30d**. The default is **7d**. For a 12-hour handover, choose **Custom → Rolling → 12h → Apply range**.
+1. Open `/overview/`. The public sidebar shows **Workspace**, **Ecosystems** and the Nightwatch version. Scroll below the records for ecosystem charts, period comparisons and vendor insights. If you are signed in, **Workspace** takes you back to your personal dashboard. The sun or moon control toggles dark mode.
+2. Select **24h**, **7d** or **30d**. The feed opens on **24h** with one interval per hour. **Reset to 24 hours** returns a custom range to the default and keeps your active filters. For a 12-hour handover, choose **Custom → Rolling → 12h → Apply range**.
 3. In **Filter CVEs…**, choose a suggestion or type a product and press Enter. On a narrow screen, expand **Filter feed** first.
 4. Open **Advanced filters**, select **Network** under **Attack vector** and **None** under **Privileges required**, then **Apply**. The feed now requires both CVSS fields. Unknown values drop out of this selection.
 5. Inspect a peak on the line chart or switch to bars for a severity breakdown. Use the left and right arrow keys on the timeline to move between intervals. On touch screens, inspect the interval and choose **View CVEs**.

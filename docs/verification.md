@@ -2,18 +2,18 @@
 
 [Handbook](README.md) · [Install](installation.md) · [System health](operations.md) · [Route directory](routes.md)
 
-This record describes a review of the OpenCVE 3.1.0 distribution on 28 December 2026. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.
+This record describes a review of the OpenCVE 3.1.0 distribution on 28 December 2026 and a follow-up check of the Nightwatch 1.0.0 interface. The follow-up ran locally against synthetic data. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.
 
 ## Review results
 
 | Area | Observed result | Boundary |
 | --- | --- | --- |
 | Package | 22 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version | Local package tests and a Compose binary. A complete Docker image build on a new host is a separate exercise. |
-| Web application | 128 tests passed against an isolated PostgreSQL test database. Django system checks passed. | Application fixtures, fake providers and isolated test data. |
+| Web application | 130 tests passed against an isolated PostgreSQL test database. Django system checks passed. | Application fixtures, fake providers and isolated test data. |
 | Scheduler | Three tests passed inside the scheduler container for CVSS conditions, nested automation settings and project-bound notifications. | Mocked database and delivery objects. |
 | Private workflow | Verified temporary operator login, onboarding, starter subscriptions, organization and project checks, staff permissions, incident actions, history and stale data. | Disposable database. The test confirmed rollback. |
 | Page and API survey | 153 local HTTP checks produced 108 successful responses and 45 expected redirects, including 44 guest redirects and the notification admin shortcut. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions. | Requests with synthetic accounts. The [281 registered route patterns](routes.md) include internal and framework actions. The directory lists patterns. Several actions can share one path, and the survey exercised a subset. |
-| Browser | 55 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly. | Widths of 1424 and 500 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage. |
+| Browser | 55 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly. | Widths of 1418 and 512 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage. |
 | Inventory | Parsed and validated two CSV rows, two CycloneDX components and one SPDX package using the application's import and normalization functions. | Samples stayed outside live inventory. |
 | Running Docker stack | Web and collector passed health checks. Verified schema state, public pages, filters, account redirects, nginx configuration, database and Redis connections, and five registered Airflow workflows. | Point-in-time observations on an existing installation. Workflow registration alone cannot prove a successful import. |
 
@@ -23,6 +23,7 @@ The browser examples use training records. Counts in screenshots do not describe
 
 | Reproduction | Expected result after the fix | Evidence |
 | --- | --- | --- |
+| Open the public home, feed and bare CVE address as a guest | The chart defaults to 24 hourly intervals. Workspace and Ecosystems remain in the sidebar. The comparison, ecosystem and vendor charts remain on the page. A custom range resets to 24 hours with its filters intact. | [Feed regressions](../web/dashboards/tests.py) |
 | Start with no completed statistics import, or only some score series | Statistics displays its preparation state. Once all required series exist, charts load. | [Statistics regression](../web/cves/test_statistics.py) |
 | Sample a workflow before Airflow registers it | Workflow unavailable appears and the collector can continue checking the other services. | [Collector regression](../web/monitoring/tests.py) |
 | Turn off public probes with existing open public and TLS incidents in a test history | The collector records disabled checks and retires the old incidents. | [Collector regression](../web/monitoring/tests.py) |

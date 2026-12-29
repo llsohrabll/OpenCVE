@@ -14,19 +14,9 @@
     <a href="{{ eco.url }}"{% if eco.active and not kev_list %} aria-current="page"{% endif %}><svg aria-hidden="true"><use href="#i-{{ eco.key }}"/></svg>{% if eco.key == 'network' %}Network{% elif eco.key == 'cloud' %}Cloud{% else %}{{ eco.name }}{% endif %}<span>{{ eco.total }}</span></a>
     {% endfor %}
     {% endif %}
-    <h2>Analysis</h2>
-    <a href="{% if not on_feed %}{{ feed }}{% endif %}#ecosystems"><svg aria-hidden="true"><use href="#i-all"/></svg>Ecosystem charts</a>
-    <a href="{% if not on_feed %}{{ feed }}{% endif %}#changes"><svg aria-hidden="true"><use href="#i-line"/></svg>Period changes</a>
-    <a href="{% if not on_feed %}{{ feed }}{% endif %}#insights"><svg aria-hidden="true"><use href="#i-bars"/></svg>Vendors &amp; risk</a>
-    <h2>Reference</h2>
-    <a href="{% url 'vendors' %}" class="{% is_active_link 'vendors' 'subscribe' %}"><svg aria-hidden="true"><use href="#i-services"/></svg>Vendors &amp; products</a>
-    <a href="{% url 'weaknesses' %}" class="{% is_active_link 'weaknesses' %}"><svg aria-hidden="true"><use href="#i-network"/></svg>Weaknesses</a>
-    <a href="{% url 'statistics' %}" class="{% is_active_link 'statistics' %}"><svg aria-hidden="true"><use href="#i-bars"/></svg>Statistics</a>
   </nav>
   <div class="cs-status{% if stale %} cs-delay{% endif %}">
-    <b>OpenCVE</b>
-    {% if on_feed %}
-      {% if latest %}Updated {{ latest|date:"j M H:i" }} UTC{% else %}Waiting for catalog data{% endif %}
-    {% else %}Vulnerability catalog{% endif %}
+    <b>Nightwatch</b>
+    Version 1.0.0
   </div>
 </aside>

@@ -23,6 +23,7 @@ from dashboards.insights import PRIVILEGES, VECTOR, compare, dimensions, point, 
 from dashboards.operations import RuleSet
 from dashboards.ecosystems import ECOSYSTEMS, GROUPS, classify
 
+DEFAULT_PERIOD = "24h"
 PERIODS = {"24h": (24, 1, "24 hours"), "7d": (84, 2, "7 days"), "30d": (30, 24, "30 days")}
 LEVELS = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low",
           "none": "None", "unscored": "Unscored"}
@@ -138,7 +139,7 @@ def snapshot(cutoff, start):
 
 
 def resolve_range(query, cutoff):
-    period = query.get("period", "7d")
+    period = query.get("period", DEFAULT_PERIOD)
     fields = {}
     if period in PERIODS:
         count, hours, label = PERIODS[period]
@@ -567,6 +568,7 @@ def overview(request):
         "earliest": (recent-89*DAY).isoformat(),"today":recent.isoformat(),
         "first_date":fields.get("start",(recent-6*DAY).isoformat()), "last_date":fields.get("end",recent.isoformat()),
         "cutoff":cutoff,
+        "default_period_url": link(period=DEFAULT_PERIOD), "default_period_label": PERIODS[DEFAULT_PERIOD][2],
         "periods": [(k, v[2], link(period=k)) for k, v in PERIODS.items()],
         "start": start, "end": end, "latest": latest, "stale": not latest or cutoff-latest > timedelta(hours=6),
         "platforms": list(GROUPS.items()),

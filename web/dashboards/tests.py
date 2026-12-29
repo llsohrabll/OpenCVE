@@ -86,12 +86,45 @@ class OverviewTests(TestCase):
         self.assertEqual(self.client.get("/overview/?scope=web&scope=linux", secure=True).status_code, 400)
         self.assertEqual(self.client.get("/overview/?scope=invalid", secure=True).status_code, 400)
 
+    def test_public_entry_points_and_navigation(self):
+        for hours in (1, 24, 25):
+            self.add(hours * 60, [], "Linux")
+        for url in ("/", "/overview/", "/cve/"):
+            with self.subTest(url=url):
+                response = self.client.get(url, secure=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["period"], "24h")
+                self.assertEqual(len(response.context["ticks"]), 24)
+                self.assertEqual(response.context["period_count"], "2")
+                self.assertEqual(response.context["stats"]["previous"], 1)
+                html = response.content.decode()
+                rail = html.split('<aside id="cs-rail"', 1)[1].split("</aside>", 1)[0]
+                self.assertIn("Version 1.0.0", rail)
+                self.assertIn("Ecosystems", rail)
+                self.assertIn("KEV watch", rail)
+                for label in ("Analysis", "Reference", "Ecosystem charts", "Period changes",
+                              "Vendors &amp; risk", "Vendors &amp; products", "Weaknesses",
+                              "Statistics", "Updated "):
+                    self.assertNotIn(label, rail)
+                for chart in ("ecosystems", "changes", "insights", "vendors"):
+                    self.assertIn(f'id="{chart}"', html)
+
+    def test_custom_range_reset_keeps_filter(self):
+        custom = self.client.get(
+            "/overview/?period=custom&unit=hours&amount=36&scope=windows&av=N", secure=True
+        )
+        self.assertContains(custom, "Reset to 24 hours")
+        reset = self.get(custom.context["default_period_url"])
+        self.assertEqual((reset["period"], reset["scope"], reset["av"]), ("24h", "windows", "N"))
+        self.assertFalse(reset["custom"])
+        self.assertEqual(len(self.get("/overview/?period=30d")["ticks"]), 30)
+
     def test_snapshot_boundaries(self):
         for days in (0, 7, 14, 30, 90, 91):
             self.add(60*24*days if days else 1, [], "Linux")
         # Each chart compares two adjacent half-open windows. The 7-day page
         # needs 14 days of history, with day 7 counted exactly once.
-        week = self.get()
+        week = self.get("/overview/?period=7d")
         self.assertEqual(week["period_count"], "2")
         self.assertEqual(week["stats"]["previous"], 1)
         self.assertEqual(set(overview._older), {14})
@@ -99,7 +132,7 @@ class OverviewTests(TestCase):
         quarter = self.get("/overview/?period=custom&unit=days&amount=90")
         self.assertEqual(quarter["period_count"], "5")
         self.assertEqual(quarter["stats"]["previous"], 1)
-        self.assertEqual(self.get()["period_count"], "2")
+        self.assertEqual(self.get("/overview/?period=7d")["period_count"], "2")
 
     def test_scores_weaknesses_and_pagination(self):
         Weakness.objects.create(cwe_id="CWE-89", name="SQL injection")

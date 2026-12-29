@@ -851,10 +851,10 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </table></div>
 <p>Paths in this guide are relative to your OpenCVE address. Use public identifiers in search fields. Search terms appear in the URL and can remain in browser history. Keep asset names, private notes and credentials out of these fields.</p>
 <h2 id="research--review-a-shift-on-the-public-feed">Review a shift on the public feed</h2>
-<p class="shot"><a href="images/overview.png" target="_blank" rel="noopener"><img src="images/overview.png" alt="Vulnerability feed with time controls, publication timeline, matching CVEs and the record inspector" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/overview.png" target="_blank" rel="noopener"><img src="images/overview.png" alt="Vulnerability feed with time controls, publication timeline, matching CVEs and the record inspector" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <ol>
-<li>Open <code>/overview/</code>. If you are signed in, <strong>Workspace</strong> takes you back to your personal dashboard. The sun or moon control toggles dark mode.</li>
-<li>Select <strong>24h</strong>, <strong>7d</strong> or <strong>30d</strong>. The default is <strong>7d</strong>. For a 12-hour handover, choose <strong>Custom → Rolling → 12h → Apply range</strong>.</li>
+<li>Open <code>/overview/</code>. The public sidebar shows <strong>Workspace</strong>, <strong>Ecosystems</strong> and the Nightwatch version. Scroll below the records for ecosystem charts, period comparisons and vendor insights. If you are signed in, <strong>Workspace</strong> takes you back to your personal dashboard. The sun or moon control toggles dark mode.</li>
+<li>Select <strong>24h</strong>, <strong>7d</strong> or <strong>30d</strong>. The feed opens on <strong>24h</strong> with one interval per hour. <strong>Reset to 24 hours</strong> returns a custom range to the default and keeps your active filters. For a 12-hour handover, choose <strong>Custom → Rolling → 12h → Apply range</strong>.</li>
 <li>In <strong>Filter CVEs…</strong>, choose a suggestion or type a product and press Enter. On a narrow screen, expand <strong>Filter feed</strong> first.</li>
 <li>Open <strong>Advanced filters</strong>, select <strong>Network</strong> under <strong>Attack vector</strong> and <strong>None</strong> under <strong>Privileges required</strong>, then <strong>Apply</strong>. The feed now requires both CVSS fields. Unknown values drop out of this selection.</li>
 <li>Inspect a peak on the line chart or switch to bars for a severity breakdown. Use the left and right arrow keys on the timeline to move between intervals. On touch screens, inspect the interval and choose <strong>View CVEs</strong>.</li>
@@ -931,7 +931,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 <p>The feed accepts up to 80 characters. Plain text ignores case and treats spaces, underscores and hyphens as equivalent separators. A typed term replaces the previous scope. To combine several conditions, move to the catalog. Use the feed’s ecosystem suggestions when you also want matches from descriptions.</p>
 <p>The advanced selectors read the same CVSS version used for that record’s feed severity. <strong>Attack vector</strong> offers Network, Adjacent, Local, Physical and Unknown. <strong>Privileges required</strong> offers None, Low, High and Unknown. Select Unknown to investigate missing or ambiguous vector data. The example <code>/overview/?period=24h&amp;av=N&amp;pr=N</code> combines Network and None.</p>
 <h2 id="research--windows-linux-and-other-technology-ecosystems">Windows, Linux and other technology ecosystems</h2>
-<p class="shot"><a href="images/windows.png" target="_blank" rel="noopener"><img src="images/windows.png" alt="Windows ecosystem selected on the feed with the scope visible above the timeline" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/windows.png" target="_blank" rel="noopener"><img src="images/windows.png" alt="Windows ecosystem selected on the feed with the scope visible above the timeline" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Choose <strong>Windows ecosystem</strong> to include both product matches and mentions. Then open the <strong>Windows</strong> card in <strong>Technology ecosystems</strong> and inspect the product and text counts separately.</p>
 <div class="scroll"><table>
 <thead>
@@ -1017,7 +1017,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 <p><strong>Two KEV counts answer different questions.</strong> The <strong>KEV</strong> tab lists records published in the selected window that are currently in CISA’s Known Exploited Vulnerabilities catalog. <strong>Newly added to CISA KEV</strong> (also reached through <strong>KEV watch</strong> on the feed) uses the listing date across all publication years stored locally. It includes the UTC calendar dates touched by the window. An older CVE listed today can appear only in the second view when reviewing today’s publications.</p>
 <p>The records list shows ten entries at a time. Use <strong>CVSS</strong> or <strong>EPSS</strong> for highest score first, or <strong>UTC</strong> for newest publications. In the additions view, use <strong>Added</strong> for newest listings. The inspector’s product name is a preview. Open the full record to check additional products.</p>
 <h2 id="research--cve-catalog-and-query-builder">CVE catalog and query builder</h2>
-<p class="shot"><a href="images/catalog.png" target="_blank" rel="noopener"><img src="images/catalog.png" alt="Catalog search for the Microsoft vendor, showing the query, shortcuts, export control and results" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/catalog.png" target="_blank" rel="noopener"><img src="images/catalog.png" alt="Catalog search for the Microsoft vendor, showing the query, shortcuts, export control and results" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/cve/?catalog=1</code>. The catalog lists 20 results per page, most recently updated first. Choose a shortcut such as <strong>Known exploited</strong>, <strong>Critical · CVSS 3.1</strong>, <strong>Microsoft</strong> or <strong>Cisco</strong>, then edit the expression in the search bar.</p>
 <p>To build a query visually, open <strong>Query builder</strong>, fill the relevant fields, inspect the preview and choose <strong>Apply Query</strong>. Use <strong>Search</strong> to run an edited expression. <strong>Reset Builder</strong> clears the builder controls. <strong>All CVEs</strong> returns to the full catalog. Signed-in users with an active organization can use <strong>Save</strong> and <strong>Load view</strong> to reuse queries. See <a href="#workspace">saved views and tags</a>.</p>
 <h3 id="research--copyable-search-recipes">Copyable search recipes</h3>
@@ -1149,7 +1149,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </ol>
 <p>For project reporting, use <a href="#reports">Analytics and reports</a>. The catalog CSV contains public record fields and omits the private asset review.</p>
 <h2 id="research--read-a-cve-and-follow-its-revisions">Read a CVE and follow its revisions</h2>
-<p class="shot"><a href="images/detail.png" target="_blank" rel="noopener"><img src="images/detail.png" alt="CVE detail with severity, EPSS, CISA KEV, publication dates and section navigation" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/detail.png" target="_blank" rel="noopener"><img src="images/detail.png" alt="CVE detail with severity, EPSS, CISA KEV, publication dates and section navigation" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Use <strong>Copy ID</strong> to capture the identifier for a ticket. The date pair shows publication and latest update. For a revised record, start with <strong>History</strong> to see what changed.</p>
 <div class="scroll"><table>
 <thead>
@@ -1191,12 +1191,12 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </table></div>
 <p>After signing in, use <strong>Tags</strong> to attach an existing personal label. <strong>Products &amp; subscriptions</strong> lets authorized users manage project coverage. Under <strong>Tracking</strong>, review project status, assignment and comments for matching accessible projects. See <a href="#workspace">project workflows</a> and <a href="#triage">asset-level decisions</a>. Site superusers with a current organization can follow <strong>Persian intelligence</strong> to <a href="#selection-ai">AI Manager</a> for this CVE.</p>
 <p>Choose <strong>Show plain JSON</strong> to read the original record. Use <strong>−</strong> and <strong>+</strong> to collapse and expand individual objects. Provider text stays literal, including comparison operators and ampersands.</p>
-<p class="shot"><a href="images/json.png" target="_blank" rel="noopener"><img src="images/json.png" alt="Comparing provider JSON and its expandable fields" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/json.png" target="_blank" rel="noopener"><img src="images/json.png" alt="Comparing provider JSON and its expandable fields" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <h3 id="research--activity-and-change-details">Activity and change details</h3>
 <p>Open <code>/activity</code> as an organization member. Under <strong>Dashboard Settings</strong>, choose <strong>View All CVE Changes</strong> or <strong>View Project Subscription Changes</strong>. Changing the selection saves your preference. Check your subscriptions before relying on the narrower view. If the organization returns no subscription keys for you, the feed can still show all changes.</p>
 <p>Activity displays ten changes per page, newest first. Follow a CVE ID for the current page or use the code icon for <strong>View the change details</strong>. The change page at <code>/cve/&lt;CVE-ID&gt;/changes/&lt;change-ID&gt;</code> compares the stored record with the preceding snapshot. The first snapshot compares against an empty record.</p>
 <h2 id="research--vendors-and-products">Vendors and products</h2>
-<p class="shot"><a href="images/vendors.png" target="_blank" rel="noopener"><img src="images/vendors.png" alt="Vendor and product directory showing counts and the CVE and Subscriptions actions" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/vendors.png" target="_blank" rel="noopener"><img src="images/vendors.png" alt="Vendor and product directory showing counts and the CVE and Subscriptions actions" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <ol>
 <li>Open <code>/vendors/</code> and search for <code>microsoft</code>. The two lists search vendor and product names independently. A product can exist under the vendor even if its own name omits the word Microsoft.</li>
 <li>Click the vendor’s product count to open <code>/vendors/?vendor=microsoft</code>. Search within this list for <code>windows</code> or <code>internet_information</code>. Use <strong>Load more</strong> to fetch another block of up to 20 entries.</li>
@@ -1205,15 +1205,15 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </ol>
 <p>An exclamation icon warns of frequent CVEs and potentially high notification volume. Check <a href="#selection-ai">selection policies</a> and <a href="#notifications">notification routing</a> before enabling broad delivery. When reviewing a product such as PHP or React, confirm the vendor on the actual product row. A public ecosystem label alone cannot identify the correct project subscription.</p>
 <h2 id="research--weaknesses">Weaknesses</h2>
-<p class="shot"><a href="images/weaknesses.png" target="_blank" rel="noopener"><img src="images/weaknesses.png" alt="Weakness directory with searchable CWE names and links to matching records" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/weaknesses.png" target="_blank" rel="noopener"><img src="images/weaknesses.png" alt="Weakness directory with searchable CWE names and links to matching records" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/weaknesses/</code> and enter a full identifier such as <code>CWE-79</code> or part of the name. The search ignores case and checks both identifiers and names. The directory shows 20 entries per page. Follow the CWE identifier to the catalog or the external reference to read the definition. Combine the resulting query with a vendor or date to narrow it, for example <code>cwe:CWE-79 AND vendor:apache</code>.</p>
 <p>The weakness directory depends on a separate import. A CVE may already contain a CWE identifier while the directory still lacks its name. If the directory is empty, check the workflow status in <a href="#operations">System health</a>.</p>
 <h2 id="research--catalog-statistics">Catalog statistics</h2>
-<p class="shot"><a href="images/statistics.png" target="_blank" rel="noopener"><img src="images/statistics.png" alt="Statistics page with annual and cumulative counts and CVSS version tabs" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/statistics.png" target="_blank" rel="noopener"><img src="images/statistics.png" alt="Statistics page with annual and cumulative counts and CVSS version tabs" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/statistics</code> from <strong>Catalog statistics</strong> in the feed footer. The yearly chart shows publication volume for each year. The cumulative chart shows the running total. The 24-hour, 7-day, 30-day and 90-day summaries compare recent counts with the preceding periods. Use the <strong>CVSS Scores</strong> tabs to compare rounded scores and severity categories for 2.0, 3.0, 3.1 and 4.0. The remaining panels compare global score distributions, leading vendors and products.</p>
 <p>These charts use stored catalog statistics generated by the scheduler. They are independent of your feed filter and project subscriptions. If <strong>Statistics are being prepared</strong> appears, the first complete chart set is still unavailable. Browse the feed while the catalog import completes. If the message persists after import, have an administrator check the <strong>opencve</strong> workflow and its <strong>compute_statistics</strong> task in <a href="#operations">operations</a>.</p>
 <h2 id="research--classify-a-public-product-as-an-administrator">Classify a public product as an administrator</h2>
-<p class="shot"><a href="images/rules.png" target="_blank" rel="noopener"><img src="images/rules.png" alt="Classification rules with exact vendor and product inputs, ecosystem selector and preview control" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/rules.png" target="_blank" rel="noopener"><img src="images/rules.png" alt="Classification rules with exact vendor and product inputs, ecosystem selector and preview control" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>An active account with both staff and superuser status can open <code>/admin/classification/</code> or <strong>Advanced filters → Preview classification rules</strong>. Changes apply to the shared public feed. Use only public catalog identifiers.</p>
 <ol>
 <li>Find the exact vendor and product keys in <strong>Vendors</strong>. Confirm that at least one stored CVE contains the pair.</li>
@@ -1326,10 +1326,10 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </tbody>
 </table></div>
 <h2 id="workspace--sign-in-and-manage-an-account">Sign in and manage an account</h2>
-<p class="shot"><a href="images/login.png" target="_blank" rel="noopener"><img src="images/login.png" alt="Nightwatch sign-in form" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/login.png" target="_blank" rel="noopener"><img src="images/login.png" alt="Nightwatch sign-in form" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <h3 id="workspace--light-and-dark-themes">Light and dark themes</h3>
 <p>Use <strong>Toggle dark mode</strong> in the header to change the appearance. The browser remembers the setting after navigation or a reload. Check the same browser profile when comparing screens. The email reader controls the final appearance of delivered mail.</p>
-<p class="shot"><a href="images/dark.png" target="_blank" rel="noopener"><img src="images/dark.png" alt="Public overview in the alternate theme" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/dark.png" target="_blank" rel="noopener"><img src="images/dark.png" alt="Public overview in the alternate theme" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <h3 id="workspace--provisioning">Provisioning</h3>
 <ol>
 <li>On a new deployment, the operator runs <code>python3 deploy.py admin</code> from the package root to create the initial administrator. See the <a href="#installation">installation guide</a>. Keep this account for administration.</li>
@@ -1340,7 +1340,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 <p><strong>Locked out?</strong> Public password reset is disabled. After checking identity, an authorized administrator can change the user's password in <strong>Administration → Users</strong>. The Docker host operator can also run <code>docker compose exec webserver python manage.py changepassword USERNAME</code> interactively. Do not put a password in the command, issue tracker or chat. A password change and a lost authenticator are separate recovery tasks.</p>
 <p>If the regular login form reports an unverified email, confirm that address through the account message or ask the administrator to verify identity and review the email-address record. Account messages use the deployment mail settings. A green SMTP check in the custom Notifications Center only validates that separate channel.</p>
 <h3 id="workspace--profile-and-session-pages">Profile and session pages</h3>
-<p class="shot"><a href="images/profile.png" target="_blank" rel="noopener"><img src="images/profile.png" alt="Account and profile controls" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/profile.png" target="_blank" rel="noopener"><img src="images/profile.png" alt="Account and profile controls" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>Settings → Profile</strong>. The settings tabs have their own addresses.</p>
 <div class="scroll"><table>
 <thead>
@@ -1404,7 +1404,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </ol>
 <p>A different authorized superuser can open <strong>Administration → Users → affected user → Disable MFA</strong> after an identity check. The confirmation removes authenticators and obsolete recovery codes. This action is unavailable on the administrator's own user record. Have the user re-enroll and test 2FA before closing the support request.</p>
 <h2 id="workspace--organizations-and-roles">Organizations and roles</h2>
-<p class="shot"><a href="images/organization.png" target="_blank" rel="noopener"><img src="images/organization.png" alt="Organization switcher and membership" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/organization.png" target="_blank" rel="noopener"><img src="images/organization.png" alt="Organization switcher and membership" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <h3 id="workspace--first-visit">First visit</h3>
 <p>Open <code>/onboarding/</code> when you have no current organization. Accept a pending invitation if the team has already been created. To start a new team, enter an organization and first project, choose up to five initial vendor or product subscriptions and review the optional email step. The search uses the imported catalog. Wait for the first successful import if it is empty.</p>
 <p>The optional email step configures a native project email notification and the <strong>Recently published CVEs</strong> automation on your own first project. The rule uses the CVE entering the project and the configured CVSS version and minimum. Delivery waits for email confirmation. Leave that step off if you plan to use the <a href="#notifications">Notifications Center</a> or have no working deployment SMTP relay.</p>
@@ -1446,7 +1446,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </table></div>
 <p>An organization Owner or Admin inherits Project Admin privileges even when missing from the explicit project member list. Grants combine. Adding a lower direct role cannot restrict inherited access. Site staff and superuser flags govern administration separately. Some custom features check both site privileges and an active organization role.</p>
 <h3 id="workspace--manage-an-existing-team">Manage an existing team</h3>
-<p class="shot"><a href="images/members.png" target="_blank" rel="noopener"><img src="images/members.png" alt="Organization members and roles" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/members.png" target="_blank" rel="noopener"><img src="images/members.png" alt="Organization members and roles" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1551,7 +1551,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </table></div>
 <p>If a widget becomes empty, open its corresponding project or saved view directly. Confirm the organization, current project membership, active state and queries. A widget based on a deleted view needs another selection.</p>
 <h2 id="workspace--saved-views-and-tags">Saved views and tags</h2>
-<p class="shot"><a href="images/views.png" target="_blank" rel="noopener"><img src="images/views.png" alt="Saved queries for the current organization" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/views.png" target="_blank" rel="noopener"><img src="images/views.png" alt="Saved queries for the current organization" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>A <strong>saved view</strong> stores a query and updates as the catalog changes. A <strong>tag</strong> marks records you choose. A <strong>subscription</strong> sets project scope. Creating a saved view or tag alone does not subscribe a project or trigger notifications.</p>
 <ul>
 <li>Open <strong>Workspace → Saved views</strong> at <code>/org/{org}/views/</code>. Select <strong>New view</strong> or use <strong>Save</strong> from the CVE catalog. Give the search a clear name, enter a valid query such as <code>kev:true AND cvss31&gt;=8</code>, and choose privacy. Open the saved view and compare the results with the original catalog search.</li>
@@ -1559,11 +1559,11 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 <li>Edit or remove an existing view from its row. Paths end in <code>/views/{view-id}/edit/</code> or <code>/delete/</code>. Before removal, check any CVEs by View widgets and project filters that depend on the query.</li>
 <li>Under <strong>Settings → Tags</strong>, use <strong>Create a new tag</strong> at <code>/settings/tags/add</code>. Set name, description and color, then apply the label on a CVE. Use <strong>View CVE</strong> on the Tags page to see labeled records. Edit or delete the tag via its row. Personal tags do not establish team-wide remediation status.</li>
 </ul>
-<p class="shot"><a href="images/tags.png" target="_blank" rel="noopener"><img src="images/tags.png" alt="Tag colors and personal label management" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/tags.png" target="_blank" rel="noopener"><img src="images/tags.png" alt="Tag colors and personal label management" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <h2 id="workspace--projects-and-subscriptions">Projects and subscriptions</h2>
-<p class="shot"><a href="images/projects.png" target="_blank" rel="noopener"><img src="images/projects.png" alt="Projects in a training organization" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/projects.png" target="_blank" rel="noopener"><img src="images/projects.png" alt="Projects in a training organization" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <h3 id="workspace--project-directory-and-members">Project directory and members</h3>
-<p class="shot"><a href="images/project-members.png" target="_blank" rel="noopener"><img src="images/project-members.png" alt="A project's members and permissions" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/project-members.png" target="_blank" rel="noopener"><img src="images/project-members.png" alt="A project's members and permissions" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Go to <strong>Workspace → Projects</strong> (<code>/org/{org}/projects/</code>). The <strong>My projects</strong> shortcut lists accessible active projects. Choose <strong>New project</strong> (<code>/org/{org}/projects/add</code>) and enter a name, optional description and <strong>Active</strong> status. For organization and project names, use up to 100 ASCII letters, numbers or hyphens. Use unique names and avoid reserved route names such as <code>add</code>. Keep their spelling and case consistent.</p>
 <div class="scroll"><table>
 <thead>
@@ -1631,7 +1631,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 <li>See the <a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/projects/services/defaults.py">complete starter lists</a>. Starter subscriptions do not authorize mail, chat or automatic AI processing.</li>
 </ul>
 <h3 id="workspace--subscribe-to-a-single-product">Subscribe to a single product</h3>
-<p class="shot"><a href="images/subscriptions.png" target="_blank" rel="noopener"><img src="images/subscriptions.png" alt="Vendor and product subscriptions" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/subscriptions.png" target="_blank" rel="noopener"><img src="images/subscriptions.png" alt="Vendor and product subscriptions" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <ol>
 <li>Open <strong>Research → Vendors &amp; products</strong> at <code>/vendors/</code>. Search for <code>linux_kernel</code> and check its vendor is <code>linux</code>. Search for <code>microsoft</code> instead to see the broader vendor option.</li>
 <li>Open the subscription dialog for the chosen catalog entry. Select <strong>Subscribe</strong> for <strong>Web-Platform</strong>. The project must be active and you must have subscription management rights.</li>
@@ -1696,7 +1696,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </table></div>
 <p>These are available labels. The example workflow does not enforce a fixed transition order.</p>
 <h2 id="workspace--project-notifications">Project notifications</h2>
-<p class="shot"><a href="images/project-notices.png" target="_blank" rel="noopener"><img src="images/project-notices.png" alt="Native project notification settings" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/project-notices.png" target="_blank" rel="noopener"><img src="images/project-notices.png" alt="Native project notification settings" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>There are two independent delivery systems. Choose one for each audience unless duplicate delivery is deliberate.</p>
 <div class="scroll"><table>
 <thead>
@@ -1934,7 +1934,7 @@ docker compose logs --tail 80 airflow-scheduler airflow-worker
 </tbody>
 </table></div>
 <h2 id="triage--first-import">First import</h2>
-<p class="shot"><a href="images/inventory.png" target="_blank" rel="noopener"><img src="images/inventory.png" alt="Asset inventory showing the access project, service owner and match count for each product" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/inventory.png" target="_blank" rel="noopener"><img src="images/inventory.png" alt="Asset inventory showing the access project, service owner and match count for each product" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Start in a test organization with an active project. Use the sample files for a walkthrough only. Versions and exposure labels are illustrative.</p>
 <ol>
 <li>Check the organization in the Console. As an organization <strong>Owner</strong> or <strong>Admin</strong>, open <strong>Asset inventory</strong> (<code>/inventory/</code>) and expand <strong>Import CSV or software inventory</strong>.</li>
@@ -2393,7 +2393,7 @@ docker compose logs --tail=80 inventory-worker
 </table></div>
 <p>For example, 150 candidate pairs minus 90 skipped leaves 60 qualifying pairs. If 12 are overlaps, the list contains 48 CVEs. The rules for each recipient, the review queue and digest grouping determine how many messages will actually be sent.</p>
 <h3 id="selection-ai--edit-one-project">Edit one project</h3>
-<p class="shot"><a href="images/policy.png" target="_blank" rel="noopener"><img src="images/policy.png" alt="Editing a single project selection policy" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/policy.png" target="_blank" rel="noopener"><img src="images/policy.png" alt="Editing a single project selection policy" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Choose <strong>View rule</strong> next to a project. Its URL is <code>/selection/&lt;project-uuid&gt;/</code>. The current mode appears beside the project name.</p>
 <div class="scroll"><table>
 <thead>
@@ -3025,7 +3025,7 @@ docker compose ps webserver ai-worker
 <li>Keep provider secrets out of screenshots, exported logs, tickets and Git. The connection form stores the encrypted credential. An existing password can be left blank when the stored configuration remains unchanged.</li>
 </ul>
 <h3 id="notifications--telegram-and-bale">Telegram and Bale</h3>
-<p class="shot"><a href="images/telegram.png" target="_blank" rel="noopener"><img src="images/telegram.png" alt="Telegram bot and connection form" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/telegram.png" target="_blank" rel="noopener"><img src="images/telegram.png" alt="Telegram bot and connection form" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Both channels use a <strong>Bot Token</strong>. Each provider needs a separate bot, connection, check, recipient and rule. Do not copy a Telegram token to Bale or a Bale token to Telegram.</p>
 <div class="scroll"><table>
 <thead>
@@ -3060,7 +3060,7 @@ docker compose ps webserver ai-worker
 </ol>
 <p>No incoming webhook is needed. The bot API includes the token in the request path. Keep full provider request URLs out of logs and monitoring traces.</p>
 <h3 id="notifications--verify-a-recipient">Verify a recipient</h3>
-<p class="shot"><a href="images/bale.png" target="_blank" rel="noopener"><img src="images/bale.png" alt="Bale connection form before recipient verification" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/bale.png" target="_blank" rel="noopener"><img src="images/bale.png" alt="Bale connection form before recipient verification" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>A verified destination does not automatically receive project alerts. You still need to enable it and authorize a rule.</p>
 <ol>
 <li>Select <strong>Manage recipients</strong> on the checked connection. In <strong>Add recipient</strong>, enter a short <strong>Recipient alias</strong> such as <code>SOC pilot</code>.</li>
@@ -3256,7 +3256,7 @@ docker compose ps webserver ai-worker
 </ol>
 <p>A project and recipient pair has one intelligent automation rule. <strong>Edit and preview</strong> followed by confirmation replaces that rule, supersedes waiting decisions and cancels pending messages. Equivalent factual matches for the same destination can share a delivery. Different purposes, schedules and independently configured legacy actions can still produce multiple messages.</p>
 <h2 id="notifications--review">Review</h2>
-<p class="shot"><a href="images/review.png" target="_blank" rel="noopener"><img src="images/review.png" alt="Notification review queue" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/review.png" target="_blank" rel="noopener"><img src="images/review.png" alt="Notification review queue" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>Review</strong> at <code>?tab=review</code>. <strong>Recent drafts</strong> lists up to 25 recent successful private previews per active assigned rule. Intelligent automation shows drafts tied to a waiting decision. A successful synthetic sample stays in AI Manager.</p>
 <ol>
 <li>Choose the CVE beside the intended recipient alias. Verify the project, destination and revision.</li>
@@ -3329,7 +3329,7 @@ docker compose ps webserver ai-worker
 <li><strong>Digests</strong> group up to 20 items in one email or three in a bot message. Larger sets split into multiple messages. One item can use a single-CVE subject even if it came from a scheduled route.</li>
 </ul>
 <h2 id="notifications--history">History</h2>
-<p class="shot"><a href="images/history.png" target="_blank" rel="noopener"><img src="images/history.png" alt="Delivery history and available filters" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/history.png" target="_blank" rel="noopener"><img src="images/history.png" alt="Delivery history and available filters" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>History</strong> at <code>?tab=history</code>. <strong>Delivery history</strong> shows the latest 100 matching jobs. Filter by <strong>Project</strong>, <strong>State</strong>, exact <strong>CVE</strong>, partial <strong>Recipient alias</strong> and <strong>Created · UTC</strong>. The date refers to job creation rather than local inbox time. Choose <strong>Clear filters</strong> to start over.</p>
 <p>Expand <strong>Activity</strong> to inspect attempts, notes, due time, approval author and revision where available. Connection checks and verification jobs appear for administrators. Check <strong>Review</strong> for editorial decisions that did not queue a delivery.</p>
 <div class="scroll"><table>
@@ -6471,7 +6471,7 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </article>
 <article id="verification"><h1 id="verification--verification-record-and-operator-checks">Verification record and operator checks</h1>
 <p><a href="#README">Handbook</a> · <a href="#installation">Install</a> · <a href="#operations">System health</a> · <a href="#routes">Route directory</a></p>
-<p>This record describes a review of the OpenCVE 3.1.0 distribution on 28 December 2026. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.</p>
+<p>This record describes a review of the OpenCVE 3.1.0 distribution on 28 December 2026 and a follow-up check of the Nightwatch 1.0.0 interface. The follow-up ran locally against synthetic data. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.</p>
 <h2 id="verification--review-results">Review results</h2>
 <div class="scroll"><table>
 <thead>
@@ -6489,7 +6489,7 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tr>
 <tr>
 <td>Web application</td>
-<td>128 tests passed against an isolated PostgreSQL test database. Django system checks passed.</td>
+<td>130 tests passed against an isolated PostgreSQL test database. Django system checks passed.</td>
 <td>Application fixtures, fake providers and isolated test data.</td>
 </tr>
 <tr>
@@ -6510,7 +6510,7 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <tr>
 <td>Browser</td>
 <td>55 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly.</td>
-<td>Widths of 1424 and 500 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage.</td>
+<td>Widths of 1418 and 512 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage.</td>
 </tr>
 <tr>
 <td>Inventory</td>
@@ -6535,6 +6535,11 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>Open the public home, feed and bare CVE address as a guest</td>
+<td>The chart defaults to 24 hourly intervals. Workspace and Ecosystems remain in the sidebar. The comparison, ecosystem and vendor charts remain on the page. A custom range resets to 24 hours with its filters intact.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/tests.py">Feed regressions</a></td>
+</tr>
 <tr>
 <td>Start with no completed statistics import, or only some score series</td>
 <td>Statistics displays its preparation state. Once all required series exist, charts load.</td>

@@ -50,7 +50,7 @@
  </form>
  </details>
  </header>
- {% if custom %}<div class="ts-current">{{ caption }} <span>· UTC</span><a href="{{ periods.1.2 }}">Reset to 7 days</a></div>{% endif %}
+ {% if custom %}<div class="ts-current">{{ caption }} <span>· UTC</span><a href="{{ default_period_url }}">Reset to {{ default_period_label }}</a></div>{% endif %}
  {% if stale %}<p class="notice" role="status">{% if latest %}Catalog data may be delayed. Last updated {{ latest|date:"j M Y, H:i" }} UTC.{% else %}Waiting for catalog data.{% endif %}</p>{% endif %}
 
  {% if av or pr %}<div class="notice"><span>Advanced filters applied</span><button type="button" class="cs-edit">Edit filters</button></div>{% endif %}
@@ -154,7 +154,7 @@
   <p>Each weakness chart counts a CVE once per distinct CWE identifier. A CVE may have several weaknesses. The current <a href="https://www.first.org/epss/" rel="noreferrer">FIRST EPSS</a> score estimates the probability of exploitation over 30 days. Missing scores have their own category and sort last. <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" rel="noreferrer">CISA KEV</a> identifies vulnerabilities with evidence of exploitation.</p>
  </details>
 </main>
-<footer class="wrap between"><span>Nightwatch · Powered by OpenCVE</span><a href="{% url 'statistics' %}">Catalog statistics <svg aria-hidden="true"><use href="#i-external"/></svg></a></footer>
+<footer class="wrap between"><span>Nightwatch</span><a href="{% url 'statistics' %}">Catalog statistics <svg aria-hidden="true"><use href="#i-external"/></svg></a></footer>
 <div id="tooltip" role="tooltip" hidden><span></span><b></b></div>
 <aside id="touch-detail" hidden aria-label="Selected chart interval">
  <div aria-live="polite"><span></span><b></b></div>
