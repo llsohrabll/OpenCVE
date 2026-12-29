@@ -334,8 +334,8 @@ docker info --format '{{.DockerRootDir}}'
 df -h
 df -i
 </code></pre>
-<p>Clone the release tag or extract the <a href="https://github.com/llsohrabll/OpenCVE/releases/download/v1.0.1/Nightwatch-1.0.1.zip">Nightwatch 1.0.1 ZIP</a> and enter its <code>OpenCVE</code> directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.</p>
-<pre><code class="language-bash">git clone --branch v1.0.1 --depth 1 https://github.com/llsohrabll/OpenCVE.git
+<p>Clone the release tag or extract the <a href="https://github.com/llsohrabll/OpenCVE/releases/download/v1.1.0/Nightwatch-1.1.0.zip">Nightwatch 1.1.0 ZIP</a> and enter its <code>OpenCVE</code> directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.</p>
+<pre><code class="language-bash">git clone --branch v1.1.0 --depth 1 https://github.com/llsohrabll/OpenCVE.git
 cd OpenCVE
 git rev-parse HEAD
 python3 deploy.py --help
@@ -388,7 +388,7 @@ python3 deploy.py admin
 </tr>
 <tr>
 <td><code>install</code> → <code>check</code></td>
-<td>Tests routes, login, proxy configuration and assets, imports five Airflow DAGs and checks PostgreSQL and Redis.</td>
+<td>Tests routes, login, proxy configuration and assets, verifies Airflow 3.4.1, checks the import and registration of five DAGs, and queries PostgreSQL and Redis.</td>
 <td><code>Stack checks passed</code>. Two deliberate invalid overview requests may produce HTTP 400 log entries.</td>
 </tr>
 <tr>
@@ -442,7 +442,7 @@ python3 deploy.py admin
 </code></pre>
 <p>The seed process checks for at least 6 GiB free before each full clone or 2 GiB before each packed clone. Actual capacity requirements can be much larger. History, logs and database rows continue to grow in both modes. Keep <code>FEED_STORAGE</code> unchanged while reusing the repositories volume. A packed provider directory containing mostly <code>.git</code> can be healthy.</p>
 <h2 id="installation--dns-and-https">DNS and HTTPS</h2>
-<p>The package publishes Nginx on <code>127.0.0.1:8000</code> and the separate Airflow UI on <code>127.0.0.1:8080</code> by default. Keep both bound to loopback. PostgreSQL and Redis remain on the Compose network.</p>
+<p>The package publishes Nginx on <code>127.0.0.1:8000</code> and the Airflow API server and operator UI on <code>127.0.0.1:8080</code> by default. Keep both bound to loopback. Never proxy the Airflow port or its <code>/execution/</code> path through the public site. PostgreSQL and Redis remain on the Compose network.</p>
 <ol>
 <li>Point the company hostname to the trusted TLS proxy. Install the matching certificate chain and restrict access to the intended networks.</li>
 <li>Forward application requests to Nginx using the configured web port. Preserve the original Host. Overwrite the forwarded scheme and supply the actual client address through the trusted proxy. Redirect public HTTP to HTTPS.</li>
@@ -467,7 +467,7 @@ curl -fsSI https://cve.example.org/static/mailfonts/v16.1.0/Vazir.woff2
 <pre><code class="language-bash">docker compose exec webserver python manage.py changepassword USERNAME
 </code></pre>
 <p>The login page has no password-reset email flow. Have the user confirm access and MFA after the reset. A password change and MFA recovery are separate procedures.</p>
-<p>Airflow uses the username <code>airflow</code> and the initial <code>AIRFLOW_ADMIN_PASSWORD</code> from the operator's protected environment. Keep Airflow behind loopback. An authorized remote operator can use an SSH tunnel, adapting the destination port if <code>AIRFLOW_PORT</code> changed.</p>
+<p>Airflow uses its own Flask AppBuilder (FAB) account. The initializer creates <code>airflow</code> with <code>AIRFLOW_ADMIN_PASSWORD</code> from the protected environment. If the account exists, the initializer leaves its current password in place. Keep Airflow behind loopback. An authorized remote operator can use an SSH tunnel, adapting the destination port if <code>AIRFLOW_PORT</code> changed.</p>
 <pre><code class="language-bash">ssh -N -L 18080:127.0.0.1:8080 operator@docker-host.example.org
 </code></pre>
 <p>Visit <code>http://127.0.0.1:18080</code> on the operator workstation while the tunnel is open. End the tunnel when finished. Keep the public reverse proxy pointed only at the application.</p>
@@ -572,8 +572,13 @@ curl -fsSI https://cve.example.org/static/mailfonts/v16.1.0/Vazir.woff2
 </tr>
 <tr>
 <td><code>AIRFLOW_SECRET_KEY</code> · <code>FERNET_KEY</code></td>
-<td>Airflow sessions and encrypted metadata</td>
+<td>Airflow API sessions and encrypted metadata</td>
 <td>Preserve both across rebuilds and recovery.</td>
+</tr>
+<tr>
+<td><code>AIRFLOW_JWT_SECRET</code></td>
+<td>Signatures for the Airflow 3 API and task execution</td>
+<td>Generate once with <code>init</code> or, for an existing installation, <code>airflow-key</code>. Keep one 64-character hexadecimal value shared by all Airflow services. Back up the updated file.</td>
 </tr>
 <tr>
 <td><code>AIRFLOW_ADMIN_PASSWORD</code></td>
@@ -603,7 +608,7 @@ curl -fsSI https://cve.example.org/static/mailfonts/v16.1.0/Vazir.woff2
 </thead>
 <tbody>
 <tr>
-<td>Project alerts and reviewed Persian drafts through Notifications Center</td>
+<td>Project alerts, reviewed drafts and <a href="#notifications--automatic-ai-email">automatic High and Critical AI emails</a></td>
 <td><strong>Settings → Notifications → Channels</strong>. Use <a href="https://github.com/llsohrabll/OpenCVE/blob/main/NOTIFICATIONS.md#anonymous-company-relay">Anonymous relay</a> if the mail team authorizes the worker by source IP.</td>
 </tr>
 <tr>
@@ -658,9 +663,19 @@ SMTP_IMPLICIT_TLS=false
 <td>Open <code>/login/</code> through the corporate proxy. Compare with <code>deploy.py check</code>.</td>
 </tr>
 <tr>
-<td><code>airflow-scheduler</code> · <code>airflow-webserver</code> · <code>airflow-worker</code></td>
-<td>Plan tasks, show the operator interface and execute scheduled work</td>
-<td>Open <a href="#operations--scheduled-jobs">Scheduled jobs</a>. Distinguish a paused workflow from a stopped worker.</td>
+<td><code>airflow-webserver</code></td>
+<td>Runs Airflow 3's <code>api-server</code> for the operator UI and the internal execution API</td>
+<td>Inspect <a href="#operations--check-airflow-health">Airflow health</a> and the API logs.</td>
+</tr>
+<tr>
+<td><code>airflow-dag-processor</code></td>
+<td>Parses and registers the five workflow definitions</td>
+<td>Check import errors and the processor heartbeat.</td>
+</tr>
+<tr>
+<td><code>airflow-scheduler</code> · <code>airflow-worker</code></td>
+<td>Schedule work and run it through Celery</td>
+<td>Inspect <a href="#operations--scheduled-jobs">Scheduled jobs</a>. Distinguish a paused workflow from a stopped worker.</td>
 </tr>
 <tr>
 <td><code>report-worker</code></td>
@@ -732,26 +747,37 @@ SMTP_IMPLICIT_TLS=false
 </tbody>
 </table></div>
 <h2 id="installation--safe-upgrade-and-rollback">Safe upgrade and rollback</h2>
+<p>Nightwatch 1.1.0 moves from Airflow 2.10.4 to <strong>Airflow 3.4.1</strong>. The first startup migrates Airflow metadata in the same PostgreSQL database as Nightwatch. <strong>Keep the old and new servers, schedulers and workers from sharing a live database or queue.</strong> Apache recommends moving to the final 2.x release before 3.x and specifies a minimum starting version of 2.7. This package supplies the target image and does not install an intermediate 2.x release. See <a href="https://airflow.apache.org/docs/apache-airflow/3.4.1/installation/upgrading_to_airflow3.html">Apache's migration guide</a> and the <a href="https://github.com/llsohrabll/OpenCVE/blob/main/SECURITY-UPGRADE.md">Nightwatch security upgrade notes</a>.</p>
+<h3 id="installation--rehearse-on-an-isolated-copy">Rehearse on an isolated copy</h3>
 <ol>
-<li>Record the release commit or ZIP checksum, image IDs, Compose project name, original ports and feed mode. Inspect <code>docker compose ls</code>, <code>docker compose images</code> and <code>docker compose ps --all</code>. Check the <a href="https://github.com/llsohrabll/OpenCVE/blob/main/SECURITY-UPGRADE.md">security upgrade notes</a> for data changes.</li>
-<li>Agree on a maintenance window. Let jobs finish and prevent new writes during the final snapshot. Preserve the existing protected <code>.env</code>, trusted certificate bundles, database and consistent feed state. Complete an <a href="#operations--backup-and-recovery">isolated recovery test</a> before relying on the backup.</li>
-<li>Rehearse on an isolated host with outbound delivery blocked. Review project subscriptions, notification routes, AI enrollments, pending work and any legacy automation changes. Avoid simultaneous workers on production and the copy.</li>
-<li>Put the reviewed source release in the intended checkout. Restore the original environment if using a new directory. If the previous Compose project used another name, set <code>COMPOSE_PROJECT_NAME</code> to that name in <code>.env</code>. Keep the existing volumes and storage mode. Preserve the working directory used by the recovery service or update the installed unit.</li>
-<li>Apply the release.</li>
+<li>Record the current release, images, project name, volume names, feed mode, ports and paused workflows. Use <code>docker compose ls</code>, <code>docker compose images</code> and <code>docker compose ps --all</code> in the old checkout. Preserve the old images, configuration and source for rollback.</li>
+<li><a href="#operations--backup-and-recovery">Verify a backup</a> with the matching database, secrets, health history and feed files or revisions. Restore a copy to an isolated test host. Block external delivery and AI requests before starting any workers there. Keep its volumes, Redis broker and database separate from production.</li>
+<li>Rehearse the steps below on the copy. Record migration time, storage needs and any changes required by custom DAGs. For a large task history, allow time beyond the ordinary startup window. Resolve import errors before upgrading the live installation.</li>
 </ol>
-<pre><code class="language-bash">python3 deploy.py validate
+<h3 id="installation--switch-the-existing-installation">Switch the existing installation</h3>
+<ol>
+<li>Schedule downtime. Block new writes and delivery, let active jobs finish and reconcile queued work. Pause the optional host recovery timer after any active job finishes. In the <strong>old checkout</strong>, run <code>python3 deploy.py stop</code> and verify all services stopped with <code>docker compose ps --all</code>.</li>
+<li>Take a final consistent snapshot while writes are stopped. Preserve the original protected <code>.env</code>, certificate bundles, database and matching persistent volumes. The built-in backup agent requires running services, so use a host or storage snapshot for this offline step. <strong>Never run <code>docker compose down -v</code> during an upgrade.</strong></li>
+<li>Put the reviewed 1.1.0 files in place. Restore the original <code>.env</code> and certificate bundles if switching directories. Keep <code>COMPOSE_PROJECT_NAME</code>, <code>FIRST_RUN_DATE</code>, <code>FEED_STORAGE</code> and the original secret keys, including <code>FERNET_KEY</code>. Preserve the recovery unit's checkout path or update the installed unit.</li>
+<li>From the <strong>new checkout</strong>, run the following commands in order. Stop at the first failure.</li>
+</ol>
+<pre><code class="language-bash">python3 deploy.py airflow-key
+python3 deploy.py validate
 python3 deploy.py build
 python3 deploy.py up
 python3 deploy.py check
 docker compose exec -T webserver python manage.py migrate --check
 docker compose ps --all
 </code></pre>
-<ol start="6">
-<li>For 1.0.1, confirm that <code>web-init</code> exited successfully, <code>report-worker</code> is healthy and a small report and both downloads complete. <a href="#operations--verify-the-installed-web-build">Compare the web build fingerprint</a>. If the optional recovery agent is installed, <a href="https://github.com/llsohrabll/OpenCVE/blob/main/RECOVERY.md#host-permissions-and-upgrades">reinstall its systemd unit</a> with the existing paths and coverage options.</li>
-<li>Recheck the public URL, private pages, latest catalog interval, inventory and queue state. Validate the notification worker before enabling any test delivery. The optional <strong>Add Vendors and Products with subscriptions</strong> button on <strong>Projects</strong> creates only missing starter projects.</li>
-<li>For rollback, stop new work first. If schema and data remain compatible, return to the previous reviewed source and images. If a data transformation is incompatible, restore the matching pre-upgrade snapshot in isolation and validate before directing traffic to it. The automation normalization in <code>projects.0013</code> cannot reconstruct original values on downgrade.</li>
+<p><code>airflow-key</code> adds a missing signing key to an existing environment and preserves a valid entry. Back up the revised <code>.env</code> securely. The <code>build</code>, <code>up</code> and <code>install</code> commands also check this key. Run <code>airflow-key</code> explicitly before <code>validate</code> when upgrading. Do not initialize a new environment over the original.</p>
+<h3 id="installation--verify-and-reopen">Verify and reopen</h3>
+<ol>
+<li>Confirm <code>airflow-init</code> and <code>web-init</code> completed with exit code zero. Check the <a href="#operations--check-airflow-health">API, scheduler, DAG processor and worker</a>, five registered workflows and their original pause states. An existing installation can resume scheduled work as soon as services start. Avoid <code>sync</code> as a routine upgrade step because it unpauses four workflows.</li>
+<li><a href="#operations--verify-the-installed-web-build">Compare the web build fingerprint</a>. Check login, subscriptions, inventory, a report and both downloads. Verify the last completed import interval and inspect the next scheduled run. Check for catch-up work before reauthorizing outbound traffic.</li>
+<li>Review notification history and pending work before resuming approved destinations. Reconcile uncertain deliveries with the recipient. Restore access and monitoring. If using the optional recovery agent, <a href="https://github.com/llsohrabll/OpenCVE/blob/main/RECOVERY.md#host-permissions-and-upgrades">review its installed unit</a>, resume the timer and verify a new backup with the updated environment.</li>
 </ol>
-<p><code>python3 deploy.py status</code> reports service state. <code>python3 deploy.py stop</code> stops the Compose stack and leaves its volumes in place. Resume with <code>python3 deploy.py up</code> after verifying the intended environment. A separately enabled systemd recovery timer remains active during a Compose stop. Coordinate it with extended maintenance. <strong>Avoid <code>docker compose down -v</code> during maintenance. It removes the named volumes.</strong></p>
+<h3 id="installation--roll-back-after-a-failed-migration">Roll back after a failed migration</h3>
+<p>Stop the new services and keep outbound traffic blocked. Preserve diagnostics. Restore the <strong>matching pre-upgrade snapshot, original secrets, code and images</strong> in isolation, including the previous database schema. Never start the old Airflow images on a database already migrated to 3.x. Check catalog and queue consistency, reconcile deliveries since the snapshot and verify service health before switching traffic. The legacy automation rewrite in <code>projects.0013</code> also requires the original records to recover previous values.</p>
 <h2 id="installation--installation-troubleshooting">Installation troubleshooting</h2>
 <div class="scroll"><table>
 <thead>
@@ -762,6 +788,16 @@ docker compose ps --all
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>Missing or invalid <code>AIRFLOW_JWT_SECRET</code></td>
+<td>Confirm the correct protected <code>.env</code> is in the new checkout.</td>
+<td>For a pre-1.1 environment, run <code>python3 deploy.py airflow-key</code> before <code>validate</code>. For an existing 1.1 installation, recover the original value from backup. Fix duplicate or malformed entries privately.</td>
+</tr>
+<tr>
+<td><code>airflow-init</code> fails or startup exceeds the wait limit</td>
+<td>Check the migration log and database space and locks.</td>
+<td>Confirm all old Airflow processes are stopped. Check if migration is still running before retrying. Keep the pre-upgrade snapshot intact.</td>
+</tr>
 <tr>
 <td><code>Existing .env preserved</code></td>
 <td>The checkout already has local configuration.</td>
@@ -817,7 +853,7 @@ docker compose ps --all
 <p>For initialization failures, review a short local log excerpt. Redact identifying details and secrets before sharing it.</p>
 <pre><code class="language-bash">docker compose logs --tail 80 airflow-init web-init
 docker compose logs --tail 80 nginx webserver
-docker compose logs --tail 80 airflow-scheduler airflow-worker
+docker compose logs --tail 80 airflow-webserver airflow-dag-processor airflow-scheduler airflow-worker
 </code></pre>
 <p><a href="https://github.com/llsohrabll/OpenCVE/blob/main/deploy.py">Deployment CLI</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/compose.yaml">Compose service definitions</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/docker/default.conf.template">Proxy configuration</a> · <a href="#operations">Health, audit and recovery</a></p>
 </article>
@@ -2367,6 +2403,11 @@ docker compose logs --tail=80 inventory-worker
 <td>Reads the organization's run history.</td>
 </tr>
 <tr>
+<td>Automate High and Critical email</td>
+<td><a href="#notifications--automatic-ai-email">Notifications → Automation</a></td>
+<td>Deliver validated AI summaries to a verified SMTP recipient with a dedicated rule.</td>
+</tr>
+<tr>
 <td>Approve a message</td>
 <td><a href="#notifications--review">Notifications → Review</a></td>
 <td>Approval can queue delivery to one specific recipient.</td>
@@ -2532,7 +2573,7 @@ docker compose logs --tail=80 inventory-worker
 </ul>
 <h2 id="selection-ai--ai-manager">AI Manager</h2>
 <p>Find <strong>AI Manager</strong> in the sidebar under <strong>Settings</strong> or open <code>/admin/ai-manager/</code>. You need an active staff superuser account with an accepted owner or admin membership in the selected organization. If the entry appears but the page is unavailable, check both sets of permissions and the active organization.</p>
-<p>Each organization has its own endpoint, prompt versions, quota and history. The model connects through <code>ai-worker</code>. It can draft text. Delivery uses a separate worker, recipient authorization and, for AI text, human approval.</p>
+<p>Each organization has its own endpoint, prompt versions, quota and history. The model connects through <code>ai-worker</code>. It can draft text. A separate notification worker rechecks recipient authorization. AI text requires human approval unless you have explicitly enabled <a href="#notifications--automatic-ai-email">automatic High and Critical email</a>.</p>
 <h3 id="selection-ai--connection">Connection</h3>
 <p class="shot"><a href="images/ai-connection.png" target="_blank" rel="noopener"><img src="images/ai-connection.png" alt="Model connection settings and connectivity check" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/ai-manager/?tab=connection</code>. The connection requires an OpenAI-compatible HTTPS API using a Bearer token. Obtain the exact hostname or IP, port, API base path, model identifier and certificate information from the operator. Store the token through your approved secret process.</p>
@@ -2705,7 +2746,7 @@ docker compose ps webserver ai-worker
 <li>Open <strong>Activity</strong> or <strong>Persian intelligence</strong> to inspect the result. A previously completed draft for the same evidence may already be available there.</li>
 </ol>
 <h3 id="selection-ai--projects">Projects</h3>
-<p class="shot"><a href="images/ai-projects.png" target="_blank" rel="noopener"><img src="images/ai-projects.png" alt="Project access to the configured model" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/ai-projects.png" target="_blank" rel="noopener"><img src="images/ai-projects.png" alt="Project access to the configured model" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/ai-manager/?tab=projects</code> for <strong>Automatic Persian drafts</strong>. The page shows your accessible projects with subscription counts, selection summaries, enrollment states, recent scans, waiting matches and the last skipped record where available.</p>
 <p><strong>Prerequisites.</strong> Pass a sample containing <code>analysis_fa</code>. Enable private previews. Enable a subscribed project with <strong>Selected matches</strong> or <strong>All matches</strong>. A disabled project, missing subscriptions or an inactive policy prevents enrollment.</p>
 <ol>
@@ -2812,7 +2853,7 @@ docker compose ps webserver ai-worker
 <li>[ ] The sample uses the synthetic record. The saved endpoint, model, prompt version and output are visible.</li>
 <li>[ ] Inspecting a real record locally produces no AI job. A separately authorized preview creates an Activity entry.</li>
 <li>[ ] A project enrolled for automation requests only has an active AI action and reviewer before the first live event.</li>
-<li>[ ] Every AI delivery is reviewed for its specific destination. See <a href="#notifications">Notifications</a> for mailbox, bot and delivery checks.</li>
+<li>[ ] Verify which destinations require individual review and which are authorized for <a href="#notifications--automatic-ai-email">automatic AI email</a>. See <a href="#notifications">Notifications</a> for mailbox, bot and delivery checks.</li>
 </ul>
 <p>For isolated regression testing, run the following from <code>web/</code> with a disposable PostgreSQL test database. The test suites use synthetic records and mocked provider responses.</p>
 <pre><code class="language-sh">python manage.py test dashboards.test_selection dashboards.test_ai dashboards.test_ai_streaming dashboards.test_intelligence
@@ -2852,6 +2893,10 @@ docker compose ps webserver ai-worker
 <tr>
 <td>Send critical alerts now and medium alerts weekly</td>
 <td><a href="#notifications--automation">Automation</a></td>
+</tr>
+<tr>
+<td>Send High and Critical summaries automatically</td>
+<td><a href="#notifications--automatic-ai-email">Automatic AI email</a></td>
 </tr>
 <tr>
 <td>Approve a Persian AI summary</td>
@@ -3139,7 +3184,7 @@ docker compose ps webserver ai-worker
 </tbody>
 </table></div>
 <h2 id="notifications--routing">Routing</h2>
-<p class="shot"><a href="images/routing.png" target="_blank" rel="noopener"><img src="images/routing.png" alt="Routing a project event to a recipient" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/routing.png" target="_blank" rel="noopener"><img src="images/routing.png" alt="Routing a project event to a recipient" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Use <strong>Routing</strong> at <code>?tab=routing</code> when one priority and one delivery mode are enough. For different actions per severity, use <a href="#notifications--automation">Automation</a>. The two kinds of rules can coexist. Start with one to avoid unexpected overlap.</p>
 <div class="scroll"><table>
 <thead>
@@ -3174,8 +3219,21 @@ docker compose ps webserver ai-worker
 <p><strong>Example.</strong> A new Critical factual alert qualifies at 23:15 under quiet hours of 22:00–07:00. The immediate route holds it until 07:00 local time. If a separate daily route includes the same event, that rule may also send it at 08:30. Use one intelligent automation rule to distribute events across schedules when you want mutually exclusive actions.</p>
 <p>Changes to the selection policy require saving the route against the new policy. Use <strong>Edit rule</strong> for settings on the same project, recipient and mode. Saving cancels pending messages. Create a separate rule to change any of those three identifiers.</p>
 <h2 id="notifications--automation">Automation</h2>
-<p class="shot"><a href="images/automation.png" target="_blank" rel="noopener"><img src="images/automation.png" alt="Automation conditions and decision settings" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/automation.png" target="_blank" rel="noopener"><img src="images/automation.png" alt="Automation conditions and decision settings" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>Automation</strong> at <code>?tab=automation</code>. This is the organization's intelligent automation builder. It applies the project's Smart CVE selection first, then decides which destination action to take for each event.</p>
+<h3 id="notifications--automatic-ai-email">Automatic AI email</h3>
+<p class="shot"><a href="images/smtp-preset.png" target="_blank" rel="noopener"><img src="images/smtp-preset.png" alt="Automatic email rule with High and Critical assigned to AI and the other severity levels on the dashboard" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
+<p>Use this opt-in rule for a project that should email a Persian AI summary for each new High or Critical CVE. You authorize one recipient up front. Existing rules keep their review requirements. No individual review is needed when all checks pass.</p>
+<ol>
+<li><strong>Project.</strong> Subscribe to the vendors or products you monitor. Enable <a href="#selection-ai--smart-cve-selection">Smart CVE selection</a>. Include publication events and, if needed, score changes. A CVE excluded by selection cannot reach this rule.</li>
+<li><strong>Email.</strong> In <a href="#notifications--channels">Channels</a>, configure SMTP. For an <a href="#notifications--anonymous-smtp-relay">anonymous relay</a>, leave both username and password empty. Check the connection, <a href="#notifications--verify-a-recipient">verify the recipient</a>, authorize that project and enable the address.</li>
+<li><strong>AI.</strong> Verify the destination, pass the detailed Persian sample and enable private previews. In <a href="#selection-ai--projects">AI Manager → Projects</a>, select <strong>Only generate drafts requested by active Notifications → Automation rules</strong>, authorize the project and click <strong>Start automatic drafts</strong>. Pause and re-enroll an existing unrestricted project if you want to limit what it sends to AI.</li>
+<li><strong>Automation.</strong> Choose <strong>Use High + Critical AI email preset</strong>, then select the project and SMTP recipient. Both severity rows use <strong>AI · automatic email</strong>. All other rows are <strong>Dashboard only</strong>. Patch alerts, updated daily analysis and fallback are off. Leave quiet hours blank for delivery as soon as the workers finish.</li>
+<li><strong>Authorize.</strong> Choose <strong>Preview last 7 days</strong>. Check the project, address and estimated volume. Confirm both the automatic email permission and the recipient, then choose <strong>Confirm and enable</strong> within 15 minutes. This starts with new matches only.</li>
+<li><strong>Observe.</strong> Follow the CVE in <strong>Recent decisions</strong>, AI Manager activity and <strong>History</strong>. The notification and AI workers scan independently every few minutes. Limits on daily AI requests and quiet hours can delay delivery. The SMTP relay's acceptance does not guarantee inbox delivery.</li>
+</ol>
+<p>For example, an eligible CVE scored 8.3 requests a Persian summary. A score of 9.7 follows the same path with a Critical header. A score of 6.4 stays on the dashboard. For a selected High or Critical severity, automatic email takes precedence over KEV, patch and update actions. A separate withdrawal correction can still apply to past recipients. Other routing rules and legacy notifications run independently.</p>
+<p><strong>When delivery stops.</strong> Unattended mail requires a validated automatic draft with current evidence. A review flag, conflicting evidence, malformed output, a rejected draft for that evidence or a failed AI call prevents automatic delivery. There is no facts-only fallback for this action. Check <strong>Recent decisions</strong> for <strong>Withheld</strong> and inspect AI Manager. For human review use a separate <strong>Approved AI summaries</strong> route. Changes to project consent, subscriptions, the AI configuration or a destination can pause the rule. Verify the affected settings, re-enroll the project when needed and confirm a fresh preview.</p>
 <h3 id="notifications--run-a-local-simulation">Run a local simulation</h3>
 <ol>
 <li>In <strong>Rule builder</strong>, choose a project you manage. Leave <strong>Recipient</strong> blank to estimate volume without a connection. With no recipient the simulator cannot use that recipient's prior delivery history.</li>
@@ -3226,7 +3284,7 @@ docker compose ps webserver ai-worker
 </tr>
 </tbody>
 </table></div>
-<p>Every row supports <strong>Dashboard only</strong>, <strong>Immediate facts</strong>, <strong>Daily facts</strong>, <strong>Weekly facts</strong>, <strong>AI · after approval</strong>, <strong>AI · daily report</strong> and <strong>AI · weekly report</strong>. AI actions always require approval. Approving after a report cutoff puts the item into the next applicable window.</p>
+<p>Every row supports <strong>Dashboard only</strong>, <strong>Immediate facts</strong>, <strong>Daily facts</strong>, <strong>Weekly facts</strong>, <strong>AI · after approval</strong>, <strong>AI · daily report</strong> and <strong>AI · weekly report</strong>. These AI actions require approval. High and Critical also offer <a href="#notifications--automatic-ai-email">AI · automatic email</a> with separate authorization. Approving after a report cutoff puts the item into the next applicable window.</p>
 <p><strong>A factual-only pilot.</strong> Keep KEV and Critical immediate, change High to <strong>Daily facts</strong>, keep Medium weekly and leave Low and unknown on the dashboard. Clear <strong>Request updated daily analysis for previously notified material changes</strong> as well. If it remains enabled, the form still requires an AI reviewer even when all severity rows are factual.</p>
 <h3 id="notifications--updates-and-review">Updates and review</h3>
 <div class="scroll"><table>
@@ -3251,7 +3309,7 @@ docker compose ps webserver ai-worker
 <tr>
 <td>Assigned reviewer for AI summaries</td>
 <td>Empty</td>
-<td>Required for AI actions or updated analysis. The reviewer must be able to manage the project.</td>
+<td>Required for reviewed AI actions or updated daily analysis. The reviewer must be able to manage the project.</td>
 </tr>
 <tr>
 <td>Backup reviewer</td>
@@ -3274,12 +3332,12 @@ docker compose ps webserver ai-worker
 <p><strong>Corrections.</strong> Include <strong>Withdrawn or rejected</strong> in Smart CVE selection if a previous recipient should receive a withdrawal correction. The worker performs a separate check for prior accepted deliveries on the current rule. A withdrawn CVE can lose its product tags. The worker still requires an authorized destination and a matching previously delivered subscription. An unrelated recipient newly added to the project has no prior acceptance.</p>
 <h3 id="notifications--confirm-and-monitor">Confirm and monitor</h3>
 <ol>
-<li>Choose the verified, enabled recipient. For AI actions, assign the reviewer and optional backup.</li>
+<li>Choose the verified, enabled recipient. For reviewed AI actions, assign the reviewer and optional backup.</li>
 <li>In <a href="#selection-ai--projects">AI Manager → Projects</a>, enroll the project separately before live events arrive. Select <strong>Only generate drafts requested by active Notifications → Automation rules</strong> to exclude factual and dashboard-only items from new automatic drafting. The unrestricted project mode can generate drafts for all qualifying events.</li>
-<li>Preview again, inspect the next report times in local time and UTC, and resolve any activation blockers. If automatic drafting is off, the page warns that AI items will wait. A rule can be saved before drafting is enabled.</li>
+<li>Preview again, inspect the next report times in local time and UTC, and resolve any activation blockers. If automatic drafting is off, the page warns that AI items will wait. Automatic email requires an active AI enrollment before activation.</li>
 <li>Choose <strong>Authorize this recipient for new events only</strong>, then <strong>Confirm and enable</strong> within 15 minutes. If a setting, destination or permission changed, repeat the preview.</li>
 <li>Under <strong>Saved rules</strong>, check the state, time zone, last scan and reviewer. The worker generally checks active rules every few minutes after catalog import. Newly activated rules do not send historical messages.</li>
-<li>Inspect <strong>Recent decisions</strong> for the latest 40 entries. Each entry links the CVE, project and recipient to the chosen action and reason. A waiting AI item needs a matching draft and a human decision. A superseded item has a newer event. A duplicate may already be covered by an equivalent delivery.</li>
+<li>Inspect <strong>Recent decisions</strong> for the latest 40 entries. Each entry links the CVE, project and recipient to the chosen action and reason. A waiting AI item needs a matching draft. Reviewed actions also need a human decision. A superseded item has a newer event. A duplicate may already be covered by an equivalent delivery.</li>
 </ol>
 <p>A project and recipient pair has one intelligent automation rule. <strong>Edit and preview</strong> followed by confirmation replaces that rule, supersedes waiting decisions and cancels pending messages. Equivalent factual matches for the same destination can share a delivery. Different purposes, schedules and independently configured legacy actions can still produce multiple messages.</p>
 <h2 id="notifications--review">Review</h2>
@@ -3872,7 +3930,7 @@ docker compose exec -T health-monitor python -m monitoring.runner check
 </code></pre>
 <p>The last command checks for a sample less than 180 seconds old. It returns an exit status and performs no additional probes. If there is no first sample, check <code>health-monitor</code>, the shared volume, available bytes and inodes, and the Linux counter mounts. Keep one collector per installation.</p>
 <h3 id="operations--verify-the-installed-web-build">Verify the installed web build</h3>
-<p>On <strong>Administration → System health</strong>, expand <strong>Nightwatch 1.0.1 · Web build</strong> under the heading. The release identifies the Nightwatch package. The SHA-256 value identifies the web source used to build the running web image. Both appear even when the collector has yet to record a sample. An active staff superuser can read them.</p>
+<p>On <strong>Administration → System health</strong>, expand <strong>Nightwatch 1.1.0 · Web build</strong> under the heading. The release identifies the Nightwatch package. The SHA-256 value identifies the web source used to build the running web image. Both appear even when the collector has yet to record a sample. An active staff superuser can read them.</p>
 <ol>
 <li>Obtain the exact release ZIP or check out the approved tag. Keep the release asset checksum and the commit ID in your deployment record. For a Git checkout, record the output of <code>git rev-parse HEAD</code>. A ZIP installation works without a Git history.</li>
 <li>From the clean extracted <code>OpenCVE</code> directory or Git root, calculate the expected web source fingerprint. Use the same command after applying any approved branding changes.</li>
@@ -4078,9 +4136,19 @@ docker inspect --format '{{index .Config.Labels &quot;org.opencontainers.image.v
 <td>Review sustained queue growth or pressure above the configured memory budget.</td>
 </tr>
 <tr>
-<td>Airflow web · scheduler · worker</td>
-<td>Web health response, scheduler heartbeat and Celery worker heartbeat file</td>
-<td>Check the corresponding container. The scheduler expects a heartbeat under 90 seconds and worker under 150 seconds.</td>
+<td>Airflow API</td>
+<td>Metadata database connectivity reported by the API</td>
+<td>Check the API container and PostgreSQL. <a href="#operations--check-airflow-health">Read the health response</a>.</td>
+</tr>
+<tr>
+<td>Airflow scheduler · DAG processor</td>
+<td>Independent heartbeats and coverage as reported by Airflow</td>
+<td>Check the matching service. A missing API response makes these checks unknown.</td>
+</tr>
+<tr>
+<td>Airflow worker</td>
+<td>Age of the marker updated by successful Celery pings</td>
+<td>Expect less than 150 seconds. Check Redis, the worker and the shared repositories volume.</td>
 </tr>
 <tr>
 <td>Airflow queue · Import telemetry</td>
@@ -4099,7 +4167,45 @@ docker inspect --format '{{index .Config.Labels &quot;org.opencontainers.image.v
 </tr>
 </tbody>
 </table></div>
-<p>Core probes run about every minute. Consecutive probe failures produce <strong>Unknown</strong> on the first observation, <strong>Warning</strong> on the second and <strong>Critical</strong> on the fifth. The collector also applies a streak counter to selected database, scheduler, queue and worker pressure readings. Review the raw details before interpreting the displayed level. Task history and legacy delivery evidence refresh roughly every five minutes. External feeds are probed about every 15 minutes.</p>
+<p>Core probes run about every minute. Consecutive probe failures produce <strong>Unknown</strong> on the first observation, <strong>Warning</strong> on the second and <strong>Critical</strong> on the fifth. The collector also applies a streak counter to selected database, scheduler, DAG processor, queue and worker readings. Review the raw details before interpreting the displayed level. Task history and legacy delivery evidence refresh roughly every five minutes. External feeds are probed about every 15 minutes.</p>
+<h3 id="operations--check-airflow-health">Check Airflow health</h3>
+<p>The <code>airflow-webserver</code> service runs Airflow 3.4.1's API server. It serves the private operator UI, while workers use the internal URL <code>http://airflow-webserver:8080/execution/</code> for task execution. A separate <code>airflow-dag-processor</code> service loads workflow definitions. Keep those internal endpoints behind the operator boundary.</p>
+<p>Run these checks from the active Compose directory. The second command reports only the component status values needed by the collector.</p>
+<pre><code class="language-bash">docker compose ps airflow-webserver airflow-scheduler airflow-dag-processor airflow-worker
+docker compose exec -T health-monitor python -m monitoring.probes airflow
+docker compose exec -T airflow-scheduler airflow version
+</code></pre>
+<p>Look for <code>&quot;ok&quot;: true</code> and <strong>healthy</strong> for both <code>scheduler</code> and <code>dag_processor</code>. The API can return HTTP 200 while a required component is down. Check its JSON response and the worker marker separately. The optional triggerer is absent from this stack. <a href="https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/logging-monitoring/check-health.html">Apache explains the Airflow health fields</a>.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Observation</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>API unavailable or metadata unavailable</td>
+<td>Check that <code>airflow-init</code> exited successfully, inspect the API and PostgreSQL logs and confirm internal access to <code>/api/v2/monitor/health</code>.</td>
+</tr>
+<tr>
+<td>Scheduler healthy but workflow missing</td>
+<td>Inspect the processor heartbeat and <a href="#operations--scheduled-jobs">DAG import errors</a>. Verify that the processor and scheduler use the same release.</td>
+</tr>
+<tr>
+<td>Processor or scheduler degraded</td>
+<td>Inspect the affected service for missing heartbeats or incomplete coverage. Wait for fresh samples after startup.</td>
+</tr>
+<tr>
+<td>Worker online but tasks fail to authenticate</td>
+<td>Verify clock synchronization, the internal execution API URL and the shared <code>AIRFLOW_JWT_SECRET</code>. Recreate the Airflow services from the same protected environment after correcting configuration. Never print the secret.</td>
+</tr>
+<tr>
+<td>Queue grows while workers report healthy</td>
+<td>Check capacity, broker connectivity and the earliest pending task. Nightwatch tracks the current attempts in Airflow's working set.</td>
+</tr>
+</tbody>
+</table></div>
 <h3 id="operations--notification-availability">Notification availability</h3>
 <p>This panel appears above the health tabs for an eligible administrator in the selected organization. It lists email via SMTP, Telegram and Bale separately, with aliases, last checks, latency when available and enabled recipient counts. <strong>Manage connections</strong> opens the <a href="https://github.com/llsohrabll/OpenCVE/blob/main/NOTIFICATIONS.md">Notifications Center</a>.</p>
 <ul>
@@ -4138,7 +4244,7 @@ docker inspect --format '{{index .Config.Labels &quot;org.opencontainers.image.v
 <tr>
 <td><code>summarize_reports</code></td>
 <td>Daily 02:00, catch-up enabled</td>
-<td>Legacy daily and completed weekly report summaries. Tasks skip when separate Airflow LLM settings are absent. <strong>AI Manager</strong> uses its own worker, credentials and review process.</td>
+<td>Legacy daily and completed weekly report summaries. Tasks skip when separate Airflow LLM settings are absent. <strong>AI Manager</strong> and <a href="#notifications--automatic-ai-email">automatic High and Critical email</a> use separate Nightwatch workers.</td>
 </tr>
 <tr>
 <td><code>check_smtp</code></td>
@@ -4151,9 +4257,11 @@ docker inspect --format '{{index .Config.Labels &quot;org.opencontainers.image.v
 <pre><code class="language-bash">docker compose exec -T airflow-scheduler airflow dags list
 docker compose exec -T airflow-scheduler airflow dags list-import-errors
 docker compose exec -T airflow-scheduler python /opt/airflow/verify_dags.py
-docker compose logs --tail 60 airflow-scheduler airflow-worker
+docker compose logs --tail 60 airflow-dag-processor airflow-scheduler airflow-webserver airflow-worker
 </code></pre>
-<p>The verification script checks imports and read-only connections. An actual scheduled task and current catalog evidence provide the separate end-to-end check. The <a href="https://github.com/llsohrabll/OpenCVE/blob/main/scheduler/airflow.cfg">scheduler configuration</a> also controls legacy notification timeouts and report retention. Changes inside the scheduler build context require a reviewed image rebuild.</p>
+<p>The verification script checks the Airflow version, DAG imports, registration of all five workflows in PostgreSQL and the Redis connection. It waits up to a minute for registration. Check the latest successful scheduled interval and a matching CVE separately. <strong>Draining</strong> indicates the workflow is winding down. Check the operator's maintenance plan before changing its state.</p>
+<p>Scheduled workflows use UTC data intervals. Manual runs without a logical date can lack a data interval in Airflow 3. Nightwatch skips affected interval-based tasks when no window is available. Review pending work before replaying a dated interval because it can involve outbound actions. <a href="https://airflow.apache.org/docs/apache-airflow/3.4.1/installation/upgrading_to_airflow3.html">Apache documents manual run behavior</a>.</p>
+<p>The <a href="https://github.com/llsohrabll/OpenCVE/blob/main/scheduler/airflow.cfg">scheduler configuration</a> also controls legacy notification timeouts and report retention. Changes inside the scheduler build context require a reviewed image rebuild.</p>
 <h2 id="operations--incidents">Incidents</h2>
 <p class="shot"><a href="images/health-incidents.png" target="_blank" rel="noopener"><img src="images/health-incidents.png" alt="Incident status and available actions" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/system-health/?tab=incidents</code>. The collector keeps one active incident per condition. Several failed Git probes can share a <strong>GitHub feeds</strong> incident. Inspect <strong>CVE sources</strong> to identify the individual feeds.</p>
@@ -4402,8 +4510,8 @@ docker compose exec -T health-monitor python -m monitoring.runner restore
 <td>Confirm HTTPS, correct DNS from Docker and certificate validity. A local HTTP preview or disabled external probes can explain this result.</td>
 </tr>
 <tr>
-<td>Collector, Redis, scheduler service or sources review</td>
-<td>Check <strong>System health</strong>. Readiness uses a snapshot under four minutes old, the Airflow web health result and a threshold of at least five healthy source observations. Inspect all six individual sources separately.</td>
+<td>Collector, Redis, Airflow or sources review</td>
+<td>Check <strong>System health</strong>. Readiness uses a snapshot under four minutes old. It evaluates the <a href="#operations--check-airflow-health">Airflow API, scheduler, DAG processor and worker</a> individually. Check all six sources, even when the threshold of five healthy sources is met.</td>
 </tr>
 <tr>
 <td>AI key or notification key review</td>
@@ -6548,7 +6656,7 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </article>
 <article id="verification"><h1 id="verification--verification-record-and-operator-checks">Verification record and operator checks</h1>
 <p><a href="#README">Handbook</a> · <a href="#installation">Install</a> · <a href="#operations">System health</a> · <a href="#routes">Route directory</a></p>
-<p>This record covers the OpenCVE 3.1.0 distribution, the Nightwatch 1.0.0 interface and the 1.0.1 patch. The patch checks used synthetic data on an isolated PostgreSQL instance and a disposable Docker runner. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.</p>
+<p>This record covers Nightwatch 1.1.0 and the earlier 1.0.1 baseline. The release checks use synthetic data, an isolated PostgreSQL instance and disposable Docker runners. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.</p>
 <h2 id="verification--review-results">Review results</h2>
 <div class="scroll"><table>
 <thead>
@@ -6561,18 +6669,23 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <tbody>
 <tr>
 <td>Package</td>
-<td>27 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version</td>
-<td>Local package tests and a Compose binary. A complete Docker image build on a new host is a separate exercise.</td>
+<td>29 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version</td>
+<td>Local package tests and a Compose binary. The Docker workflow builds both images independently.</td>
 </tr>
 <tr>
 <td>Web application</td>
-<td>144 tests passed against an isolated PostgreSQL test database. Django system checks passed.</td>
+<td>156 tests passed against an isolated PostgreSQL test database. Django system checks passed.</td>
 <td>Application fixtures, fake providers and isolated test data.</td>
 </tr>
 <tr>
 <td>Scheduler</td>
-<td>Three tests passed inside the scheduler container for CVSS conditions, nested automation settings and project-bound notifications.</td>
-<td>Mocked database and delivery objects.</td>
+<td>Seven tests passed inside the Airflow 3.4.1 container, covering schedule intervals, PostgreSQL bindings, SMTP, the model adapter, severity conditions and project-bound actions.</td>
+<td>Read-only database queries, simulated delivery and model calls.</td>
+</tr>
+<tr>
+<td>Automatic email</td>
+<td>Checked the preset, two matching severities, an excluded Medium record, overlapping KEV events and withheld or canceled deliveries. A capture-only SMTP receiver accepted a Persian multipart message over STARTTLS without authentication.</td>
+<td>The model used a simulated response. The temporary receiver used a local test certificate, a loopback address and an ephemeral port. No external delivery.</td>
 </tr>
 <tr>
 <td>Private workflow</td>
@@ -6581,12 +6694,12 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tr>
 <tr>
 <td>Page and API survey</td>
-<td>153 local HTTP checks produced 104 completed responses, two queued reports, two expected queue limits and 45 redirects. Both limited requests succeeded on retry after the worker cleared the queue. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions.</td>
+<td>155 local HTTP checks produced 105 completed responses, two queued reports, two expected queue limits and 46 redirects. Both limited requests succeeded on retry after the worker cleared the queue. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions.</td>
 <td>Requests with synthetic accounts. The <a href="#routes">281 registered route patterns</a> include internal and framework actions. The directory lists patterns. Several actions can share one path, and the survey exercised a subset.</td>
 </tr>
 <tr>
 <td>Browser</td>
-<td>56 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly.</td>
+<td>57 desktop and 11 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly.</td>
 <td>Widths of 1418 and 512 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage.</td>
 </tr>
 <tr>
@@ -6595,13 +6708,23 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <td>Samples stayed outside live inventory.</td>
 </tr>
 <tr>
-<td>Running Docker stack</td>
-<td>Web and collector passed health checks. Verified schema state, public pages, filters, account redirects, nginx configuration, database and Redis connections, and five registered Airflow workflows.</td>
-<td>Point-in-time observations on an existing installation. Workflow registration alone cannot prove a successful import.</td>
+<td>Upgrade from 1.0.1</td>
+<td>Started the published 1.0.1 source with Airflow 2.10.4. Migrated the existing volumes to 3.4.1 and retrieved a previously stored Airflow variable. Verified the operator login, five workflows, collector, scheduler and DAG processor.</td>
+<td>Disposable Linux x86-64 runner with an empty catalog. Rehearse on a copy of your own database to measure downtime.</td>
+</tr>
+<tr>
+<td>Clean Docker installation</td>
+<td>Checked web and proxy responses, web source fingerprint, database schema, Redis connections, operator login, five registered workflows and collector status.</td>
+<td>Disposable Linux x86-64 runner. The same dependency lock resolved for Linux ARM64, which needs its own runtime checks.</td>
+</tr>
+<tr>
+<td>Hourly CVE import</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/tests/verify_airflow_install.py">Seeded five local Git repositories</a> with one initial CVE and one subsequent publication. The scheduled Airflow run fetched the second CVE, recorded its change, updated statistics and cached subscription matches in Redis.</td>
+<td>Synthetic test data. Full public feed downloads, the external weakness feed and production-scale throughput need separate testing.</td>
 </tr>
 </tbody>
 </table></div>
-<p>The browser examples use training records. Counts in screenshots do not describe the number of CVEs in a production feed. No real email, Telegram, Bale or model requests were made for this review. A saved connection or successful worker heartbeat cannot establish that the intended person received a message.</p>
+<p>The browser examples use training records. Counts in screenshots do not describe the number of CVEs in a production feed. No email, Telegram, Bale or AI requests were sent to external providers for these tests. A saved connection or successful worker heartbeat cannot establish that the intended person received a message.</p>
 <h2 id="verification--what-changed-during-the-review">What changed during the review</h2>
 <div class="scroll"><table>
 <thead>
@@ -6631,6 +6754,16 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <td>Compare the web image with the source tree</td>
 <td>The image fingerprint matches the release. System health only exposes it to authorized administrators.</td>
 <td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/tests/test_build_identity.py">Build checks</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/monitoring/test_build_identity.py">Access checks</a></td>
+</tr>
+<tr>
+<td>Select the High and Critical preset, then preview and explicitly authorize one verified SMTP recipient</td>
+<td>Only eligible severity bands request summaries. The worker checks the latest policy and evidence before delivery. A failed model call, withheld draft, changed prompt, paused rule or revoked permission blocks automatic sending.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_auto_smtp.py">Automatic email tests</a></td>
+</tr>
+<tr>
+<td>Check Airflow through System health</td>
+<td>The collector distinguishes a healthy API from a failed scheduler or DAG processor. It excludes superseded attempts from current status.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/monitoring/test_airflow.py">Airflow 3 checks</a></td>
 </tr>
 <tr>
 <td>Open the public home, feed and bare CVE address as a guest</td>
@@ -6734,11 +6867,11 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tbody>
 </table></div>
 <h2 id="verification--run-the-checks-again">Run the checks again</h2>
-<p>Use a disposable checkout, a dedicated test database role and a test configuration. The private checks create temporary data and expect a clean environment. Keep these separate from a live database. For a complete Docker rehearsal, the repository includes a manually started <strong>Verify clean Docker install</strong> workflow on GitHub Actions.</p>
+<p>Use a disposable checkout, a dedicated test database role and a test configuration. The private checks create temporary data and expect a clean environment. Keep these separate from a live database. For a complete Docker rehearsal, run <strong>Verify clean Docker install</strong> in GitHub Actions. The <a href="https://github.com/llsohrabll/OpenCVE/blob/main/.github/workflows/verify.yml">workflow</a> also runs when a verification branch is pushed. It uses isolated test volumes for clean installation and upgrade checks.</p>
 <pre><code class="language-bash">python3 -m unittest discover -s tests -v
 python3 deploy.py check
-docker compose exec -T airflow-scheduler python - &lt; tests/verify_scheduler_security.py
-docker compose exec -T webserver python manage.py test --noinput
+docker compose exec -T -e NIGHTWATCH_TEST_SCHEDULER_DB=1 airflow-scheduler python - &lt; tests/verify_scheduler_security.py
+docker compose run --rm --no-deps -T -v &quot;$PWD/scheduler:/app/opencve/scheduler:ro&quot; -e OPENCVE_WEB_BASE_URL=http://testserver webserver python manage.py test --noinput
 docker compose exec -T webserver python manage.py shell -c 'import sys; exec(sys.stdin.read())' &lt; tests/verify_private.py
 </code></pre>
 <p>Open <code>tests/json_viewer.html</code> from the extracted repository in a browser. Look for <strong>PASS</strong>. The check uses the repository's jQuery and viewer files. Recheck a real record with nested provider data after deploying the web template.</p>

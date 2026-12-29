@@ -12,6 +12,11 @@ from .models import AIDraftMatch, AIDraftRule, AIEndpoint, AIRun
 
 
 def binding(ep, project, owner):
+    return selection_binding(ep, project, owner, transport.signature(ep))
+
+
+def selection_binding(ep, project, owner, signature):
+    """Check project authorization without passing the model key to the mail worker."""
     policy = getattr(project, "selection_policy", None)
     if (not jobs.manager(owner, ep.organization) or not project.active
             or project.organization_id != ep.organization_id or not policy
@@ -20,7 +25,7 @@ def binding(ep, project, owner):
     keys = sorted(project_subscription_vendor_keys(project))
     if not keys:
         raise jobs.Canceled("The project has no subscriptions.")
-    return contract.digest([str(ep.pk), str(owner.pk), str(project.pk), transport.signature(ep),
+    return contract.digest([str(ep.pk), str(owner.pk), str(project.pk), signature,
                             str(policy.pk), policy.revision, policy.mode, policy.rules, keys])
 
 

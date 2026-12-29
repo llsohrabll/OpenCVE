@@ -3,6 +3,7 @@
 !dags/**
 !requirements.lock
 !airflow.cfg
+!initialize.py
 !seed.py
 !verify_dags.py
 **/__pycache__

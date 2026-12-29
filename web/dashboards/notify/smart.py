@@ -8,11 +8,12 @@ from dashboards import selection
 from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIRun, AIDraftRule
+from . import auto_email
 from .models import AutomationMatch, Dispatch, NoticeReview
 
 ACTIONS = {"off": "Dashboard only", "instant": "Immediate facts", "daily": "Daily facts",
            "weekly": "Weekly facts", "ai_instant": "AI · after approval", "ai_daily": "AI · daily report",
-           "ai_weekly": "AI · weekly report"}
+           "ai_weekly": "AI · weekly report", auto_email.ACTION: "AI · automatic email"}
 CONDITIONS = {
     "kev": ("New CISA KEV entry", "instant"),
     "critical": ("Critical · 9.0–10", "instant"),
@@ -57,6 +58,10 @@ def decide(route, row, data, keys):
     times = row.matches[0]["event_times"]
     events = {name for name, when in times.items() if when == row.latest}
     severity = analysis.severity_theme(data)
+    # Explicit High/Critical email consent also covers a simultaneous KEV or update.
+    automatic_band = auto_email.band(data)
+    if automatic_band and cfg[automatic_band] == auto_email.ACTION:
+        return auto_email.ACTION, CONDITIONS[automatic_band][0]
     if "kev" in times and data.get("kev") and (not route.scanned or times["kev"] >= route.scanned or "kev" in events):
         return cfg["kev"], "New CISA KEV entry"
     if events & {"fix", "affected", "score"}:
@@ -108,7 +113,7 @@ def needs_draft(project, cid, when, since):
 
 def ticket_for(route, data):
     ticket = waiting(route.project, data["cve_id"]).filter(route=route).order_by("-event").first()
-    if not ticket or ticket.evidence != contract.digest(data):
+    if not ticket or ticket.action == auto_email.ACTION or ticket.evidence != contract.digest(data):
         raise Canceled("No pending automation decision for this evidence. Check Automation.")
     return ticket
 
@@ -116,7 +121,7 @@ def ticket_for(route, data):
 def fallback_allowed(ticket):
     """Only a genuine outage qualifies. An unreviewed, rejected or held result cannot time out."""
     r = ticket.route
-    if not r.automation.get("fallback") or ticket.created_at > now()-timedelta(minutes=30):
+    if ticket.action == auto_email.ACTION or not r.automation.get("fallback") or ticket.created_at > now()-timedelta(minutes=30):
         return False
     runs = AIRun.objects.filter(project=r.project, endpoint__organization=r.project.organization,
         cve_id=ticket.cve_id, kind="preview", evidence_hash=ticket.evidence)
@@ -150,7 +155,7 @@ def reassign(job):
     """Promote a surviving factual match only before the first attempted submission."""
     from django.db import transaction
     from .jobs import eligible, assignee, fingerprint, administer
-    if not job.decision_id or job.attempts or job.submitted or job.review_id or not job.unique_key:
+    if job.kind == auto_email.KIND or not job.decision_id or job.attempts or job.submitted or job.review_id or not job.unique_key:
         return
     with transaction.atomic():
         old = Dispatch.objects.select_for_update().filter(pk=job.pk, state="canceled",
@@ -207,11 +212,13 @@ def scan(route, start, end):
                 ledger(job, "canceled", "A later automation decision superseded this item.")
         if action != "off" and not action.startswith("ai_"):
             queue(ticket, data, matched)
+    if auto_email.enabled(route):
+        auto_email.collect(route)
     # Revisit pending summaries independently of the overlapping event scan.
     if route.automation["fallback"]:
         pending = route.decisions.filter(revision=route.revision, state="waiting",
             event__gte=end-timedelta(days=29), created_at__lte=end-timedelta(minutes=30))
-        for ticket in pending.order_by("updated_at")[:100]:
+        for ticket in pending.exclude(action=auto_email.ACTION).order_by("updated_at")[:100]:
             if fallback_allowed(ticket):
                 try:
                     record, matched = current(ticket, route)

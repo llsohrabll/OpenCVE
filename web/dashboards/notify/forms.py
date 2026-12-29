@@ -174,6 +174,8 @@ class AutomationForm(RouteForm):
         self.fields["quiet_start"].label = "Quiet hours start"
         self.fields["quiet_end"].label = "Quiet hours end"
         for key, (label, initial) in smart.CONDITIONS.items():
-            self.fields[key] = forms.ChoiceField(label=label, choices=smart.ACTIONS, initial=initial)
+            choices = {action: title for action, title in smart.ACTIONS.items()
+                       if action != smart.auto_email.ACTION or key in smart.auto_email.BANDS}
+            self.fields[key] = forms.ChoiceField(label=label, choices=choices, initial=initial)
         self.order_fields(["project", "recipient", *smart.CONDITIONS, "patch", "updates", "reviewer", "backup",
                            "fallback", "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])

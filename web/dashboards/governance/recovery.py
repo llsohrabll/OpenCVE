@@ -144,7 +144,9 @@ def checks(org):
     fresh=0 <= time.time()-ts < 240
     add("Health collector",fresh,"Last sample must be less than four minutes old.")
     services=state.get("services",{})
-    for key,name in (("public","Public HTTPS and DNS"),("tls","TLS certificate lifetime"),("redis","Redis"),("airflow","Scheduler service")):
+    for key,name in (("public","Public HTTPS and DNS"), ("tls","TLS certificate lifetime"),
+                     ("redis","Redis"), ("airflow","Airflow API"), ("scheduler","Airflow scheduler"),
+                     ("dag_processor","Airflow DAG processor"), ("worker","Airflow worker")):
         record=services.get(key,{})
         add(name,fresh and record.get("level")=="healthy","Latest collector result · "+record.get("level","unknown"))
     sources = state.get("sources",{})

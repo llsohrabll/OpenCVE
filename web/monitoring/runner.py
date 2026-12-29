@@ -42,6 +42,16 @@ def backup_check(db, ts):
                  success=stamp, restore=entries.get("restore"))
 
 
+def monitor_airflow(state, ts, observations, raw):
+    levels = {"healthy": "healthy", "degraded": "warning", "down": "critical"}
+    messages = {"healthy": "Heartbeat current", "degraded": "Partial coverage", "down": "No live heartbeat"}
+    for key, name in (("scheduler", "Airflow scheduler"), ("dag_processor", "Airflow DAG processor")):
+        status = raw.get("components", {}).get(key)
+        item = check(name, levels.get(status, "unknown"), messages.get(status, "Health API unavailable"),
+                     "Inspect the Airflow API and the service logs.", ts=ts)
+        state["services"][key] = observations[key] = service_observation(key, item, state)
+
+
 def monitor_database(state, ts, metrics, observations):
     from .pipeline import inspect_database
 
@@ -56,7 +66,7 @@ def monitor_database(state, ts, metrics, observations):
                                                "Review database health and connection capacity.", ts=ts)}}
     if "error" in data:
         print("Workflow metadata unavailable", data["error"], flush=True)
-    for key in ("postgres", "scheduler", "queue"):
+    for key in ("postgres", "queue"):
         item = data["services"].get(key)
         if item is None:
             item = check("Airflow "+key, "unknown", "Metadata unavailable.",
@@ -136,6 +146,8 @@ def cycle(ts):
             target[key] = item
             if key not in SOURCES or key == "cwe":
                 observations["source_"+key if key == "cwe" else key] = item
+            if key == "airflow":
+                monitor_airflow(state, ts, observations, raw)
             if key == "public":
                 expired = raw.get("expires")
                 if expired:

@@ -17,7 +17,7 @@ def refresh_time(event, observed):
             if cur.fetchone()[0]:
                 cur.execute("""SELECT min(end_date) FROM task_instance
                     WHERE dag_id='opencve' AND task_id='kb_refresh.process_kb'
-                    AND state='success' AND end_date BETWEEN %s AND %s""", [event, observed])
+                    AND working_set IS TRUE AND state='success' AND end_date BETWEEN %s AND %s""", [event, observed])
                 return cur.fetchone()[0]
     except DatabaseError:
         return None

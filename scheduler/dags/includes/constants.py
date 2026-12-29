@@ -1,6 +1,6 @@
 import pathlib
 
-from airflow.configuration import conf
+from airflow.sdk import conf
 
 NVD_LOCAL_REPO = pathlib.Path(conf.get("opencve", "nvd_repo_path"))
 MITRE_LOCAL_REPO = pathlib.Path(conf.get("opencve", "mitre_repo_path"))
@@ -14,6 +14,8 @@ REPORTS_RETENTION_MONTHS = int(conf.get("opencve", "reports_retention", fallback
 
 PRODUCT_SEPARATOR = "$PRODUCT$"
 
+# psycopg 3 binds query parameters on the server. Bind lists as typed arrays
+# with ANY and return UUID identifiers as text for RedisJSON keys and values.
 CVE_UPSERT_PROCEDURE = """
 CALL cve_upsert(
     %(cve)s, %(created)s, %(updated)s, %(description)s, %(title)s, %(metrics)s, %(vendors)s, %(weaknesses)s, %(changes)s
@@ -36,7 +38,7 @@ CALL weakness_upsert(
 
 SQL_CHANGE_WITH_VENDORS = """
 SELECT
-  changes.id AS change_id,
+  changes.id::text AS change_id,
   changes.types AS change_types,
   changes.path AS change_path,
   cves.vendors AS cve_vendors,
@@ -56,7 +58,7 @@ WHERE
 
 SQL_PROJECT_WITH_SUBSCRIPTIONS = """
 SELECT
-  id,
+  id::text,
   subscriptions
 FROM
   opencve_projects
@@ -402,10 +404,10 @@ WHERE r.id = e.id;
 
 SQL_PROJECT_WITH_AUTOMATIONS = """
 SELECT
-  projects.id,
+  projects.id::text,
   projects.name,
   organizations.name,
-  automations.id,
+  automations.id::text,
   automations.name,
   automations.trigger_type,
   automations.frequency,
@@ -420,7 +422,7 @@ FROM
 WHERE
   automations.is_enabled = 't'
   AND projects.active = TRUE
-  AND projects.id IN %(projects)s
+  AND projects.id = ANY(%(projects)s::uuid[])
 ORDER BY automations.name ASC;
 """
 
@@ -459,26 +461,26 @@ SELECT
 SQL_CVE_ID_BY_CVE_ID = """
 SELECT id, cve_id, created_at
 FROM opencve_cves
-WHERE cve_id IN %(cve_ids)s;
+WHERE cve_id = ANY(%(cve_ids)s::text[]);
 """
 
 SQL_CVE_TRACKER_STATUS_BATCH = """
-SELECT trackers.project_id, cves.cve_id, trackers.status, trackers.assignee_id
+SELECT trackers.project_id::text, cves.cve_id, trackers.status, trackers.assignee_id::text
 FROM opencve_cve_trackers AS trackers
 JOIN opencve_cves AS cves ON trackers.cve_id = cves.id
-WHERE trackers.project_id IN %(project_ids)s
-  AND cves.cve_id IN %(cve_ids)s;
+WHERE trackers.project_id = ANY(%(project_ids)s::uuid[])
+  AND cves.cve_id = ANY(%(cve_ids)s::text[]);
 """
 
 SQL_NOTIFICATION_BY_IDS = """
 SELECT
-    notifications.id,
-    notifications.project_id,
+    notifications.id::text,
+    notifications.project_id::text,
     notifications.name,
     notifications.type,
     notifications.configuration
 FROM opencve_notifications AS notifications
-WHERE notifications.id IN %(notification_ids)s
+WHERE notifications.id = ANY(%(notification_ids)s::uuid[])
   AND notifications.is_enabled = 't'
   AND (notifications.configuration #>> '{extras,confirmation_token}') IS NULL
   AND EXISTS (SELECT 1 FROM opencve_projects p
@@ -510,10 +512,10 @@ ON CONFLICT ON CONSTRAINT ix_unique_cve_project_tracker DO UPDATE SET
 
 SQL_REPORT_DUE_AUTOMATIONS = """
 SELECT
-  projects.id,
+  projects.id::text,
   projects.name,
   organizations.name,
-  automations.id,
+  automations.id::text,
   automations.name,
   automations.trigger_type,
   automations.frequency,
@@ -569,7 +571,7 @@ UPDATE opencve_automations
 SET
   last_execution_at = %(executed_at)s,
   updated_at = NOW()
-WHERE id IN %(automation_ids)s;
+WHERE id = ANY(%(automation_ids)s::uuid[]);
 """
 
 SQL_REPORT_CVES_DETAILS_BY_ID = """

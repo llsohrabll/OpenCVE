@@ -113,7 +113,8 @@ with transaction.atomic():
         assert path.encode() in client.get("/", secure=True).content
         assert path.encode() not in anonymous.get("/overview/", secure=True).content
         assert b"Monitoring data unavailable" in client.get(path, secure=True).content
-        dag = dict(due=stamp+60, is_paused=False, is_active=True, has_import_errors=False)
+        dag = dict(due=stamp+60, is_paused=False, is_draining=False, is_active=True, has_import_errors=False)
+        assert task_status("process", {}, dict(dag, is_draining=True), stamp, True)["level"] == "warning"
         assert task_status("cwe", {}, dag, stamp, True)["level"] == "unknown"
         assert task_status("process", {"state":"success","interval": stamp-5*3600}, dag, stamp, True)["level"] == "critical"
         issue = store.check("Storage", "critical", "3 GiB free", "Review storage", ts=stamp)

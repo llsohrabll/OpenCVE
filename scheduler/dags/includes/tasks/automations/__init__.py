@@ -5,9 +5,8 @@ import uuid
 
 import aiohttp
 import pendulum
-from airflow.configuration import conf
-from airflow.decorators import task
-from airflow.exceptions import AirflowSkipException
+from airflow.sdk import conf, task
+from airflow.sdk.exceptions import AirflowSkipException
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.providers.redis.hooks.redis import RedisHook
 from includes.constants import (
@@ -48,7 +47,7 @@ from includes.utils import (
     list_changes_by_project,
 )
 from more_itertools import chunked
-from psycopg2.extras import Json
+from psycopg.types.json import Jsonb
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +59,7 @@ MAX_AUTOMATION_CONFIGURATION_DEPTH = 64
 ALL_CHUNKS_INDEX = -1
 
 SQL_REPORT_BY_PERIOD = """
-SELECT id
+SELECT id::text
 FROM opencve_reports
 WHERE project_id = %(project_id)s
   AND automation_id = %(automation_id)s
@@ -221,7 +220,7 @@ def update_automations_last_execution(postgres_hook, automation_ids, executed_at
         postgres_hook.run(
             sql=SQL_UPDATE_AUTOMATION_LAST_EXECUTION_AT,
             parameters={
-                "automation_ids": tuple(batch),
+                "automation_ids": list(batch),
                 "executed_at": executed_at,
             },
         )
@@ -245,8 +244,8 @@ def insert_automation_execution(
             "matched_cves_count": len(cves_table_data),
             "automation_id": automation["automation_id"],
             "report_id": report_content.get("report_id"),
-            "impact_summary": Json(impact_summary),
-            "cves_table_data": Json(cves_table_data),
+            "impact_summary": Jsonb(impact_summary),
+            "cves_table_data": Jsonb(cves_table_data),
         },
     )
     return execution_id
@@ -275,7 +274,7 @@ def insert_automation_execution_result(
             "output_type": output_type,
             "label": label,
             "status": result_status,
-            "details": Json(details),
+            "details": Jsonb(details),
         },
     )
 
@@ -442,8 +441,8 @@ def build_trackers_cache(postgres_hook, project_changes, changes_details):
     tracker_records = postgres_hook.get_records(
         sql=SQL_CVE_TRACKER_STATUS_BATCH,
         parameters={
-            "project_ids": tuple(project_ids),
-            "cve_ids": tuple(cve_ids),
+            "project_ids": list(project_ids),
+            "cve_ids": list(cve_ids),
         },
     )
     for project_id, cve_id, status, assignee_id in tracker_records:
@@ -513,7 +512,7 @@ def load_enabled_automations(**context):
     postgres_hook = PostgresHook(postgres_conn_id="opencve_postgres")
     records = postgres_hook.get_records(
         sql=SQL_PROJECT_WITH_AUTOMATIONS,
-        parameters={"projects": tuple(subscriptions.keys())},
+        parameters={"projects": list(subscriptions.keys())},
     )
     records = skip_too_deep_automations(records, conf_index=10)
     automations = group_automations_by_project(records, subscriptions)
@@ -719,7 +718,7 @@ def upsert_report_content_and_entries(**context):
                 "period_day": bucket["period_day"],
                 "period_type": bucket["period_type"],
                 "period_timezone": bucket["period_timezone"],
-                "changes": Json(item["changes"]),
+                "changes": Jsonb(item["changes"]),
             },
         )
 
@@ -951,7 +950,7 @@ def build_notifications_cache(postgres_hook, action_items):
         return {}
     records = postgres_hook.get_records(
         sql=SQL_NOTIFICATION_BY_IDS,
-        parameters={"notification_ids": tuple(notification_ids)},
+        parameters={"notification_ids": list(notification_ids)},
     )
     return {
         (str(record[1]), str(record[0])): {
@@ -1099,9 +1098,8 @@ def _execute_automation_actions(
 
     changes_details = redis_get(redis_hook, REDIS_PREFIX_CHANGES_DETAILS, start, end)
 
-    loop = asyncio.get_event_loop()
     for chunk in chunks_to_run:
-        loop.run_until_complete(
+        asyncio.run(
             execute_actions_async(
                 action_items=chunk,
                 changes_details=changes_details,

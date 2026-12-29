@@ -220,7 +220,7 @@ class SecurityTests(TestCase):
         item = Notification.objects.create(name="test", type="email", project=self.project,
                                            configuration={"extras": {"email": "a@example.org"}})
         params = dict(project_id=str(self.project.pk), notification_id=str(item.pk),
-                      notification_ids=(str(item.pk),), id=str(uuid4()), cve_id=str(self.cve.pk),
+                      notification_ids=[str(item.pk)], id=str(uuid4()), cve_id=str(self.cve.pk),
                       assignee_id=None, status="resolved")
         with connection.cursor() as cursor:
             cursor.execute(sql["SQL_NOTIFICATION_BY_ID"], params)

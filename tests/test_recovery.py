@@ -44,6 +44,25 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             recovery.validate_config(recovery.config())
 
+    def test_airflow_signing_key_is_required_for_new_backups_only(self):
+        (self.root / "VERSION").write_text("test")
+        compose = self.root / "compose.yaml"
+        env = self.root / ".env"
+        fields = ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "AI_SECRET_KEY",
+                  "NOTIFY_SECRET_KEY", "FERNET_KEY", "AIRFLOW_SECRET_KEY", "PUBLIC_URL")
+        previous = "".join(f"{key}=unit-test\n" for key in fields)
+        env.write_text(previous)
+        compose.write_text("services: {}")
+        recovery.validate_config(recovery.config())
+        compose.write_text("AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?}")
+        for value in ("", "AIRFLOW_JWT_SECRET=\n", "AIRFLOW_JWT_SECRET=one\nAIRFLOW_JWT_SECRET=two\n"):
+            env.write_text(previous + value)
+            with self.assertRaises(ValueError):
+                recovery.validate_config(recovery.config())
+        env.write_text(previous + "AIRFLOW_JWT_SECRET=generated\n")
+        keys, _ = recovery.validate_config(recovery.config())
+        self.assertNotIn("AIRFLOW_JWT_SECRET", keys)
+
     def test_damaged_or_incomplete_archives_never_start_restore(self):
         folder = self.root / str(uuid4())
         folder.mkdir()

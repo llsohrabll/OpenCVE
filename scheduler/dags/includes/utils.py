@@ -11,8 +11,8 @@ import more_itertools
 
 import openai
 import requests
-from airflow.configuration import conf
-from airflow.exceptions import AirflowException, AirflowConfigException
+from airflow.sdk import conf
+from airflow.sdk.exceptions import AirflowException, AirflowSkipException
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
@@ -207,10 +207,20 @@ def group_automations_by_project(records, subscriptions):
     return projects_automations
 
 
-def get_dates_from_context(context: Dict) -> Tuple[DateTime, DateTime]:
+def data_interval(context: Dict) -> Tuple[DateTime, DateTime]:
+    """Return a scheduled window. Never guess a delivery window on manual runs."""
     start = context.get("data_interval_start")
-    end = context.get("data_interval_end").subtract(seconds=1)
+    end = context.get("data_interval_end")
+    if start is None and end is None and getattr(context.get("dag_run"), "run_type", None) == "manual":
+        raise AirflowSkipException("Choose a logical date to process a manual data interval")
+    if start is None or end is None or end <= start:
+        raise AirflowException("The schedule must provide a non-empty data interval")
     return start, end
+
+
+def get_dates_from_context(context: Dict) -> Tuple[DateTime, DateTime]:
+    start, end = data_interval(context)
+    return start, end.subtract(seconds=1)
 
 
 def list_commits(logger: Logger, start: DateTime, end: DateTime) -> List[Commit]:
@@ -294,11 +304,8 @@ def get_smtp_conf():
     if password:
         kwargs["password"] = password
 
-    try:
-        start_tls = conf.getboolean("opencve", "notification_smtp_start_tls")
-        kwargs["start_tls"] = start_tls
-    except AirflowConfigException:
-        pass
+    if conf.has_option("opencve", "notification_smtp_start_tls"):
+        kwargs["start_tls"] = conf.getboolean("opencve", "notification_smtp_start_tls")
 
     return kwargs
 
@@ -314,7 +321,7 @@ def call_llm(api_key, api_url, model, messages, logger):
     # Internal function to handle retry
     def _handle_retry(attempt, error_type, error):
         if attempt < max_retries:
-            logger.info(f"{error_type} (attempt {attempt}/{max_retries}): {error}")
+            logger.info("%s (attempt %s/%s): %s", error_type, attempt, max_retries, type(error).__name__)
             logger.info(f"Retrying in 5 seconds...")
             time.sleep(5)
         else:

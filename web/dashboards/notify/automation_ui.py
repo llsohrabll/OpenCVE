@@ -10,10 +10,10 @@ from django.shortcuts import get_object_or_404
 from django.utils.timezone import now
 
 from dashboards import selection
-from dashboards.ai import contract
+from dashboards.ai import contract, transport
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIDraftRule
-from . import forms, jobs, smart
+from . import auto_email, forms, jobs, smart
 from .models import AutomationMatch, NoticeRoute
 
 
@@ -30,6 +30,10 @@ def page(ctx, params):
     if not ctx["admin"]:
         return
     initial = {"project":ctx.get("chosen")}
+    if params.get("preset") == "high-email":
+        initial.update({name: auto_email.ACTION if name in auto_email.BANDS else "off"
+                        for name in smart.CONDITIONS})
+        initial.update(patch=False, updates=False, fallback=False)
     if params.get("edit"):
         r = get_object_or_404(routes.filter(project__in=ctx["manageable"]), pk=uid(params["edit"]))
         initial.update({name:getattr(r, name) for name in
@@ -61,7 +65,9 @@ def submit(request, ctx, save):
     v = form.cleaned_data
     p, t = v["project"], v["recipient"]
     cfg = {key:v[key] for key in (*smart.CONDITIONS, *smart.OPTIONS)}
-    needs = cfg["updates"] or any(cfg[k].startswith("ai_") for k in smart.CONDITIONS)
+    automatic = any(cfg[k] == auto_email.ACTION for k in auto_email.BANDS)
+    needs = cfg["updates"] or any(cfg[k].startswith("ai_") and cfg[k] != auto_email.ACTION
+                                 for k in smart.CONDITIONS)
     reviewer = v["reviewer"] if needs else None
     backup = v["backup"] if needs else None
     if backup and (not reviewer or backup == reviewer or not jobs.manage(backup, p)):
@@ -83,6 +89,11 @@ def submit(request, ctx, save):
         blocking.append("Choose a verified, enabled recipient to activate this rule.")
     elif status(t.channel) != "Available" or not jobs.administer(t.channel.operator, t.channel):
         blocking.append("Refresh the channel check before enabling delivery.")
+    if automatic and t:
+        try:
+            cfg["smtp_consent"] = auto_email.grant(route, preview=True)
+        except (Canceled, transport.Failure) as exc:
+            blocking.append(str(exc))
     if needs and not reviewer:
         blocking.append("Assign an authorized reviewer for AI summaries.")
     if save:
@@ -92,6 +103,8 @@ def submit(request, ctx, save):
             token = signing.loads(request.POST.get("preview_token", ""), salt="automation.preview", max_age=900)
         except signing.BadSignature:
             raise Canceled("Preview the rule again before enabling it.") from None
+        if automatic and request.POST.get("authorize_email") != "yes":
+            raise Canceled("Confirm automatic email without per-message approval.")
         if token != proof(route, old) or request.POST.get("authorize") != "yes":
             raise Canceled("The rule, recipient or permissions changed. Preview and confirm again.")
         if old:
@@ -125,5 +138,5 @@ def submit(request, ctx, save):
         auto_examples=examples, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
         existing=old, auto_reviewer=reviewer, auto_backup=backup, selection_summary=selection.describe(selection.rules_for(p)),
         token=None if blocking else signing.dumps(proof(route, old), salt="automation.preview"),
-        needs_ai=needs, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,
+        auto_email=automatic, needs_ai=needs or automatic, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,
             endpoint__organization=ctx["org"], endpoint__enabled=True).exists())

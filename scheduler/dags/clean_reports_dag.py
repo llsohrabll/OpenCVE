@@ -1,7 +1,6 @@
 import pendulum
-from airflow import DAG
-from airflow.configuration import conf
-from airflow.operators.python import PythonOperator
+from airflow.sdk import DAG, CronDataIntervalTimetable, conf
+from airflow.providers.standard.operators.python import PythonOperator
 
 from includes.tasks.reports import clean_reports
 
@@ -15,7 +14,7 @@ start_date = pendulum.from_format(conf.get("opencve", "start_date"), "YYYY-MM-DD
 
 with DAG(
     "clean_reports",
-    schedule="0 2 * * *",  # 2am UTC every day
+    schedule=CronDataIntervalTimetable("0 2 * * *", timezone="UTC"),  # 2am UTC every day
     start_date=start_date,
     catchup=False,
     max_active_runs=1,

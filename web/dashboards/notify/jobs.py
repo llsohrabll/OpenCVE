@@ -17,7 +17,7 @@ from dashboards import selection
 from dashboards.ai import contract
 from dashboards.ai.jobs import Canceled, public_record
 from projects.models import Notification
-from . import providers, render, smart
+from . import auto_email, providers, render, smart
 from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, NoticeReview, Suppression, NoticePulse, AutomationMatch
 
 PENDING = ("queued", "held")
@@ -136,6 +136,8 @@ def eligible(route, reviewer=None):
         raise Canceled("Only the assigned project reviewer may approve this draft.")
     if not route.active or not t.enabled or c.paused:
         raise Canceled("Route or recipient paused.")
+    if auto_email.enabled(route):
+        auto_email.check_grant(route)
 
 
 def review_data(route, run, reviewer, *, approved=False):
@@ -173,7 +175,7 @@ def eligible_correction(route, cid):
     return any(current.intersection(keys) for keys in old.values_list("matched_keys", flat=True))
 
 
-def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None, event=None):
+def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None, event=None, automatic_hash=""):
     t = route.recipient
     c = t.channel
     evidence = decision.evidence if decision else contract.digest(data)
@@ -183,11 +185,11 @@ def enqueue(route, data, review=None, *, matched=(), correction=False, decision=
     material = smart.material(data)
     if kind == "patch":
         material["reference_event"] = decision.event.isoformat()
-    purpose = "review" if review else kind
+    purpose = "review" if review or automatic_hash else kind
     key = contract.digest([fingerprint(t), data["cve_id"], material, purpose])
     stamp = now()
     timing = dict(daily=kind == "daily", weekly=kind == "weekly",
-                  urgent=bool(decision and kind == "instant" and smart.urgent(decision)))
+                  urgent=bool(decision and kind in ("instant", auto_email.KIND) and smart.urgent(decision)))
     due = schedule(route, stamp, **timing)
     quiet = None
     if route.quiet_start:
@@ -200,13 +202,13 @@ def enqueue(route, data, review=None, *, matched=(), correction=False, decision=
         channel=c, recipient=t, route=route, actor=review.author if review else route.owner, kind=kind,
         cve_id=data["cve_id"], evidence_hash=evidence, review=review,
         matched_keys=sorted(contract.digest(k) for k in matched),
-        approved_hash=contract.digest(review.content) if review else "", versions=versions(c, t, route),
+        approved_hash=contract.digest(review.content) if review else automatic_hash, versions=versions(c, t, route),
         decision=decision, due=due, quiet_until=quiet, event_at=decision.event if decision else event))
     if created and job.event_at:
         from dashboards.reporting.tracking import refresh_time
         job.imported_at = refresh_time(job.event_at, stamp)
         job.save(update_fields=["imported_at"])
-    if not created and job.state == "queued" and not review and job.route_id == route.pk and job.evidence_hash != evidence:
+    if not created and job.state == "queued" and not review and not automatic_hash and job.route_id == route.pk and job.evidence_hash != evidence:
         Dispatch.objects.filter(pk=job.pk, state="queued").update(evidence_hash=evidence)
     return job, created
 
@@ -337,6 +339,8 @@ def inspect(job):
                 or job.evidence_hash != d.evidence or d.state not in ("queued","approved","fallback")):
             raise Canceled("Automation decision changed.")
         record, _ = smart.current(d, r)
+        if d.action == auto_email.ACTION:
+            return auto_email.inspect(job, record)
         if d.action.startswith("ai_"):
             if not job.review_id and (d.state != "fallback" or not smart.fallback_allowed(d)):
                 raise Canceled("AI review is required. Factual fallback no longer applies.")
@@ -427,7 +431,7 @@ def process():
             ledger(job, "held", "Paused. Revalidate or cancel before resuming.")
             continue
         if r:
-            bypass = job.decision_id and job.kind == "instant" and smart.urgent(job.decision)
+            bypass = job.decision_id and job.kind in ("instant", auto_email.KIND) and smart.urgent(job.decision)
             due = schedule(r, now(), urgent=bypass)
             if due > now():
                 job.due = job.quiet_until = due
@@ -512,6 +516,7 @@ def process():
             else:
                 ledger(job, "ok" if first.kind == "check" else "accepted",
                        "Connection available." if first.kind == "check" else "Provider accepted the message.")
+    return True
 
 
 def maintain():

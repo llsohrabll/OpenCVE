@@ -49,6 +49,7 @@ def initialize(url, web_port, airflow_port, path=ENV, feed_storage="full"):
         "AI_DESTINATIONS": "",
         "AIRFLOW_ADMIN_PASSWORD": secrets.token_hex(24),
         "AIRFLOW_SECRET_KEY": secrets.token_hex(32),
+        "AIRFLOW_JWT_SECRET": secrets.token_hex(32),
         "FERNET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "WORKER_CONCURRENCY": "4", "FEED_STORAGE": feed_storage,
         "SMTP_HOST": "", "SMTP_PORT": "587", "SMTP_FROM": "",
@@ -132,6 +133,20 @@ def sync():
     print("Initial catalog imported and update workflows enabled")
 
 
+def initialize_airflow(path=ENV):
+    """Add an independent execution API signing secret to a pre-1.1 deployment."""
+    with path.open("r+", encoding="utf-8", newline="") as fh:
+        data = fh.read()
+        keys = re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?AIRFLOW_JWT_SECRET[ \t]*=([^\r\n]*)", data)
+        if keys:
+            if len(keys) != 1 or not re.fullmatch(r"[a-fA-F0-9]{64}", keys[0].strip()):
+                raise ValueError("Keep exactly one generated 64-character hexadecimal AIRFLOW_JWT_SECRET")
+            return
+        fh.seek(0, os.SEEK_END)
+        fh.write("\nAIRFLOW_JWT_SECRET=" + secrets.token_hex(32) + "\n")
+    print("Added the Airflow execution API key. Back up the updated .env securely.")
+
+
 def initialize_ai(path=ENV):
     """Add the dedicated database encryption key on an existing installation."""
     with path.open("r+", encoding="utf-8") as fh:
@@ -167,12 +182,19 @@ def main():
     init.add_argument("--airflow-port", type=int, default=8080)
     init.add_argument("--feed-storage", choices=["full","packed"], default="full",
                       help="Full checkout or compressed provider snapshots with recent KB history")
+    sub.add_parser("airflow-key", help="Add an Airflow execution API signing key to an existing .env")
     sub.add_parser("notifications-key", help="Add a notification encryption key to an existing .env")
     sub.add_parser("ai-key", help="Add an AI encryption key to an existing .env")
     for name in ("validate", "install", "build", "up", "sync", "admin", "check", "status", "stop"):
         sub.add_parser(name)
     args = parser.parse_args()
     action = args.action
+    if action in ("airflow-key", "build", "up", "install"):
+        if not ENV.is_file():
+            raise ValueError("Run python3 deploy.py init first")
+        initialize_airflow()
+        if action == "airflow-key":
+            return
     if action == "notifications-key":
         initialize_notifications()
         return

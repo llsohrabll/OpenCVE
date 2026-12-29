@@ -36,10 +36,10 @@ df -h
 df -i
 ```
 
-Clone the release tag or extract the [Nightwatch 1.0.1 ZIP](https://github.com/llsohrabll/OpenCVE/releases/download/v1.0.1/Nightwatch-1.0.1.zip) and enter its `OpenCVE` directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.
+Clone the release tag or extract the [Nightwatch 1.1.0 ZIP](https://github.com/llsohrabll/OpenCVE/releases/download/v1.1.0/Nightwatch-1.1.0.zip) and enter its `OpenCVE` directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.
 
 ```bash
-git clone --branch v1.0.1 --depth 1 https://github.com/llsohrabll/OpenCVE.git
+git clone --branch v1.1.0 --depth 1 https://github.com/llsohrabll/OpenCVE.git
 cd OpenCVE
 git rev-parse HEAD
 python3 deploy.py --help
@@ -78,7 +78,7 @@ python3 deploy.py admin
 | `validate` | Parses the expanded Compose configuration, checks origin, proxy IP, database password format, feed mode, SMTP options and published bindings. | The validation message appears. DNS, certificate trust and provider accounts require separate checks. |
 | `install` → `build` | Builds the web and Airflow images used by multiple services. | Both builds finish on the host. A locked package download or disk error stops the install. |
 | `install` → `up` | Starts dependency services, initializes Airflow, applies Django migrations, collects static files and waits up to 600 seconds for service readiness. | `docker compose ps --all` shows the two initialization jobs exited successfully and the long-running services are running. |
-| `install` → `check` | Tests routes, login, proxy configuration and assets, imports five Airflow DAGs and checks PostgreSQL and Redis. | `Stack checks passed`. Two deliberate invalid overview requests may produce HTTP 400 log entries. |
+| `install` → `check` | Tests routes, login, proxy configuration and assets, verifies Airflow 3.4.1, checks the import and registration of five DAGs, and queries PostgreSQL and Redis. | `Stack checks passed`. Two deliberate invalid overview requests may produce HTTP 400 log entries. |
 | `install` → `sync` | Seeds all five repositories, imports current CVEs and unpauses four scheduled workflows. | The import reports a CVE count or an existing completed import. The terminal reports the workflows enabled. |
 | `admin` | Prompts for the first application administrator. | `Administrator created and confirmed`. |
 
@@ -109,7 +109,7 @@ The seed process checks for at least 6 GiB free before each full clone or 2 GiB 
 
 ## DNS and HTTPS
 
-The package publishes Nginx on `127.0.0.1:8000` and the separate Airflow UI on `127.0.0.1:8080` by default. Keep both bound to loopback. PostgreSQL and Redis remain on the Compose network.
+The package publishes Nginx on `127.0.0.1:8000` and the Airflow API server and operator UI on `127.0.0.1:8080` by default. Keep both bound to loopback. Never proxy the Airflow port or its `/execution/` path through the public site. PostgreSQL and Redis remain on the Compose network.
 
 1. Point the company hostname to the trusted TLS proxy. Install the matching certificate chain and restrict access to the intended networks.
 2. Forward application requests to Nginx using the configured web port. Preserve the original Host. Overwrite the forwarded scheme and supply the actual client address through the trusted proxy. Redirect public HTTP to HTTPS.
@@ -147,7 +147,7 @@ docker compose exec webserver python manage.py changepassword USERNAME
 
 The login page has no password-reset email flow. Have the user confirm access and MFA after the reset. A password change and MFA recovery are separate procedures.
 
-Airflow uses the username `airflow` and the initial `AIRFLOW_ADMIN_PASSWORD` from the operator's protected environment. Keep Airflow behind loopback. An authorized remote operator can use an SSH tunnel, adapting the destination port if `AIRFLOW_PORT` changed.
+Airflow uses its own Flask AppBuilder (FAB) account. The initializer creates `airflow` with `AIRFLOW_ADMIN_PASSWORD` from the protected environment. If the account exists, the initializer leaves its current password in place. Keep Airflow behind loopback. An authorized remote operator can use an SSH tunnel, adapting the destination port if `AIRFLOW_PORT` changed.
 
 ```bash
 ssh -N -L 18080:127.0.0.1:8080 operator@docker-host.example.org
@@ -183,7 +183,8 @@ Edit the existing protected `.env` locally. Avoid copying resolved `docker compo
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | PostgreSQL, Django, Airflow and services reading PostgreSQL | Preserve the generated 64-character hexadecimal value. Changing a file alone does not reset the password inside an initialized database. |
 | `DJANGO_SECRET_KEY` | Web and dedicated workers | Keep it with the database backup. Signed application links and temporary report encryption depend on it. |
-| `AIRFLOW_SECRET_KEY` · `FERNET_KEY` | Airflow sessions and encrypted metadata | Preserve both across rebuilds and recovery. |
+| `AIRFLOW_SECRET_KEY` · `FERNET_KEY` | Airflow API sessions and encrypted metadata | Preserve both across rebuilds and recovery. |
+| `AIRFLOW_JWT_SECRET` | Signatures for the Airflow 3 API and task execution | Generate once with `init` or, for an existing installation, `airflow-key`. Keep one 64-character hexadecimal value shared by all Airflow services. Back up the updated file. |
 | `AIRFLOW_ADMIN_PASSWORD` | Initial creation of the Airflow operator | Handle later changes through the authorized Airflow account procedure. |
 | `AI_SECRET_KEY` · `NOTIFY_SECRET_KEY` | Database encryption of AI and notification credentials | Keep both originals with protected recovery material. Fresh keys cannot read existing encrypted records. |
 | `AI_DESTINATIONS` | Exact approved routes for the web and AI worker | Empty by default. Example `AI_DESTINATIONS="model.example.org:443/v1=10.4.0.8"`. Approve all DNS answers and use the domain on the certificate. |
@@ -194,7 +195,7 @@ On an older installation that never had these features, `python3 deploy.py ai-ke
 
 | What you want to send | Where to configure it |
 | --- | --- |
-| Project alerts and reviewed Persian drafts through Notifications Center | **Settings → Notifications → Channels**. Use [Anonymous relay](../NOTIFICATIONS.md#anonymous-company-relay) if the mail team authorizes the worker by source IP. |
+| Project alerts, reviewed drafts and [automatic High and Critical AI emails](notifications.md#automatic-ai-email) | **Settings → Notifications → Channels**. Use [Anonymous relay](../NOTIFICATIONS.md#anonymous-company-relay) if the mail team authorizes the worker by source IP. |
 | Account mail, invitations, legacy project confirmations and Airflow project emails | Protected `.env` SMTP block. |
 | Infrastructure incident emails | Protected `.env` SMTP block plus `HEALTH_EMAIL`. This collector always requires STARTTLS or implicit TLS. |
 
@@ -222,7 +223,9 @@ Use a single approved test mailbox first. Airflow's manual `check_smtp` task sen
 | `redis` | Broker and cached workflow data. Celery uses database 1 and OpenCVE's workflow connection uses database 3. | Verify Redis health and the scheduler's connection check. |
 | `airflow-init` · `web-init` | One-time setup jobs for Airflow, Django migrations and static collection | Check exit codes with `docker compose ps --all`. Successful jobs exit with code zero. |
 | `webserver` · `nginx` | Django application and internal HTTP proxy serving static files | Open `/login/` through the corporate proxy. Compare with `deploy.py check`. |
-| `airflow-scheduler` · `airflow-webserver` · `airflow-worker` | Plan tasks, show the operator interface and execute scheduled work | Open [Scheduled jobs](operations.md#scheduled-jobs). Distinguish a paused workflow from a stopped worker. |
+| `airflow-webserver` | Runs Airflow 3's `api-server` for the operator UI and the internal execution API | Inspect [Airflow health](operations.md#check-airflow-health) and the API logs. |
+| `airflow-dag-processor` | Parses and registers the five workflow definitions | Check import errors and the processor heartbeat. |
+| `airflow-scheduler` · `airflow-worker` | Schedule work and run it through Celery | Inspect [Scheduled jobs](operations.md#scheduled-jobs). Distinguish a paused workflow from a stopped worker. |
 | `report-worker` | Processes queued analytics, PDF and Excel jobs one at a time and removes expired results | Check `docker compose ps report-worker` and [report troubleshooting](reports.md#troubleshooting-reports). |
 | `inventory-worker` | Rechecks active assets and escalations. Removes unapplied import previews older than a day. | Look for a running process and recent inventory results. There is no dedicated Compose health check. |
 | `ai-worker` | Runs approved connectivity checks, previews and enrolled drafts | Inspect **AI Manager → Activity** and worker status. |
@@ -242,13 +245,23 @@ The web and Airflow images serve multiple roles. Rebuild both after pulling sour
 
 ## Safe upgrade and rollback
 
-1. Record the release commit or ZIP checksum, image IDs, Compose project name, original ports and feed mode. Inspect `docker compose ls`, `docker compose images` and `docker compose ps --all`. Check the [security upgrade notes](../SECURITY-UPGRADE.md) for data changes.
-2. Agree on a maintenance window. Let jobs finish and prevent new writes during the final snapshot. Preserve the existing protected `.env`, trusted certificate bundles, database and consistent feed state. Complete an [isolated recovery test](operations.md#backup-and-recovery) before relying on the backup.
-3. Rehearse on an isolated host with outbound delivery blocked. Review project subscriptions, notification routes, AI enrollments, pending work and any legacy automation changes. Avoid simultaneous workers on production and the copy.
-4. Put the reviewed source release in the intended checkout. Restore the original environment if using a new directory. If the previous Compose project used another name, set `COMPOSE_PROJECT_NAME` to that name in `.env`. Keep the existing volumes and storage mode. Preserve the working directory used by the recovery service or update the installed unit.
-5. Apply the release.
+Nightwatch 1.1.0 moves from Airflow 2.10.4 to **Airflow 3.4.1**. The first startup migrates Airflow metadata in the same PostgreSQL database as Nightwatch. **Keep the old and new servers, schedulers and workers from sharing a live database or queue.** Apache recommends moving to the final 2.x release before 3.x and specifies a minimum starting version of 2.7. This package supplies the target image and does not install an intermediate 2.x release. See [Apache's migration guide](https://airflow.apache.org/docs/apache-airflow/3.4.1/installation/upgrading_to_airflow3.html) and the [Nightwatch security upgrade notes](../SECURITY-UPGRADE.md).
+
+### Rehearse on an isolated copy
+
+1. Record the current release, images, project name, volume names, feed mode, ports and paused workflows. Use `docker compose ls`, `docker compose images` and `docker compose ps --all` in the old checkout. Preserve the old images, configuration and source for rollback.
+2. [Verify a backup](operations.md#backup-and-recovery) with the matching database, secrets, health history and feed files or revisions. Restore a copy to an isolated test host. Block external delivery and AI requests before starting any workers there. Keep its volumes, Redis broker and database separate from production.
+3. Rehearse the steps below on the copy. Record migration time, storage needs and any changes required by custom DAGs. For a large task history, allow time beyond the ordinary startup window. Resolve import errors before upgrading the live installation.
+
+### Switch the existing installation
+
+1. Schedule downtime. Block new writes and delivery, let active jobs finish and reconcile queued work. Pause the optional host recovery timer after any active job finishes. In the **old checkout**, run `python3 deploy.py stop` and verify all services stopped with `docker compose ps --all`.
+2. Take a final consistent snapshot while writes are stopped. Preserve the original protected `.env`, certificate bundles, database and matching persistent volumes. The built-in backup agent requires running services, so use a host or storage snapshot for this offline step. **Never run `docker compose down -v` during an upgrade.**
+3. Put the reviewed 1.1.0 files in place. Restore the original `.env` and certificate bundles if switching directories. Keep `COMPOSE_PROJECT_NAME`, `FIRST_RUN_DATE`, `FEED_STORAGE` and the original secret keys, including `FERNET_KEY`. Preserve the recovery unit's checkout path or update the installed unit.
+4. From the **new checkout**, run the following commands in order. Stop at the first failure.
 
 ```bash
+python3 deploy.py airflow-key
 python3 deploy.py validate
 python3 deploy.py build
 python3 deploy.py up
@@ -257,16 +270,24 @@ docker compose exec -T webserver python manage.py migrate --check
 docker compose ps --all
 ```
 
-6. For 1.0.1, confirm that `web-init` exited successfully, `report-worker` is healthy and a small report and both downloads complete. [Compare the web build fingerprint](operations.md#verify-the-installed-web-build). If the optional recovery agent is installed, [reinstall its systemd unit](../RECOVERY.md#host-permissions-and-upgrades) with the existing paths and coverage options.
-7. Recheck the public URL, private pages, latest catalog interval, inventory and queue state. Validate the notification worker before enabling any test delivery. The optional **Add Vendors and Products with subscriptions** button on **Projects** creates only missing starter projects.
-8. For rollback, stop new work first. If schema and data remain compatible, return to the previous reviewed source and images. If a data transformation is incompatible, restore the matching pre-upgrade snapshot in isolation and validate before directing traffic to it. The automation normalization in `projects.0013` cannot reconstruct original values on downgrade.
+`airflow-key` adds a missing signing key to an existing environment and preserves a valid entry. Back up the revised `.env` securely. The `build`, `up` and `install` commands also check this key. Run `airflow-key` explicitly before `validate` when upgrading. Do not initialize a new environment over the original.
 
-`python3 deploy.py status` reports service state. `python3 deploy.py stop` stops the Compose stack and leaves its volumes in place. Resume with `python3 deploy.py up` after verifying the intended environment. A separately enabled systemd recovery timer remains active during a Compose stop. Coordinate it with extended maintenance. **Avoid `docker compose down -v` during maintenance. It removes the named volumes.**
+### Verify and reopen
+
+1. Confirm `airflow-init` and `web-init` completed with exit code zero. Check the [API, scheduler, DAG processor and worker](operations.md#check-airflow-health), five registered workflows and their original pause states. An existing installation can resume scheduled work as soon as services start. Avoid `sync` as a routine upgrade step because it unpauses four workflows.
+2. [Compare the web build fingerprint](operations.md#verify-the-installed-web-build). Check login, subscriptions, inventory, a report and both downloads. Verify the last completed import interval and inspect the next scheduled run. Check for catch-up work before reauthorizing outbound traffic.
+3. Review notification history and pending work before resuming approved destinations. Reconcile uncertain deliveries with the recipient. Restore access and monitoring. If using the optional recovery agent, [review its installed unit](../RECOVERY.md#host-permissions-and-upgrades), resume the timer and verify a new backup with the updated environment.
+
+### Roll back after a failed migration
+
+Stop the new services and keep outbound traffic blocked. Preserve diagnostics. Restore the **matching pre-upgrade snapshot, original secrets, code and images** in isolation, including the previous database schema. Never start the old Airflow images on a database already migrated to 3.x. Check catalog and queue consistency, reconcile deliveries since the snapshot and verify service health before switching traffic. The legacy automation rewrite in `projects.0013` also requires the original records to recover previous values.
 
 ## Installation troubleshooting
 
 | Symptom | Check first | Next action |
 | --- | --- | --- |
+| Missing or invalid `AIRFLOW_JWT_SECRET` | Confirm the correct protected `.env` is in the new checkout. | For a pre-1.1 environment, run `python3 deploy.py airflow-key` before `validate`. For an existing 1.1 installation, recover the original value from backup. Fix duplicate or malformed entries privately. |
+| `airflow-init` fails or startup exceeds the wait limit | Check the migration log and database space and locks. | Confirm all old Airflow processes are stopped. Check if migration is still running before retrying. Keep the pre-upgrade snapshot intact. |
 | `Existing .env preserved` | The checkout already has local configuration. | Confirm which deployment owns it and run `validate`. Use an isolated host for a clean trial. |
 | `Unexpected network exposure` or origin validation failure | Published IPs, scheme, URL suffix, proxy address and port choices | Keep the supported loopback bindings. Fix the proxy and origin together. |
 | Web app opens but the catalog is empty | Did you run only `up` and `check`? Was the seed interrupted? | Check storage, then finish the first import with `python3 deploy.py sync`. |
@@ -283,7 +304,7 @@ For initialization failures, review a short local log excerpt. Redact identifyin
 ```bash
 docker compose logs --tail 80 airflow-init web-init
 docker compose logs --tail 80 nginx webserver
-docker compose logs --tail 80 airflow-scheduler airflow-worker
+docker compose logs --tail 80 airflow-webserver airflow-dag-processor airflow-scheduler airflow-worker
 ```
 
 [Deployment CLI](../deploy.py) · [Compose service definitions](../compose.yaml) · [Proxy configuration](../docker/default.conf.template) · [Health, audit and recovery](operations.md)

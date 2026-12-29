@@ -7,6 +7,9 @@ permissions:
   contents: read
 jobs:
   smoke:
+    env:
+      COMPOSE_PROJECT_NAME: nightwatch-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      WORKER_CONCURRENCY: '2'
     if: github.event.deleted != true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -17,10 +20,13 @@ jobs:
       - run: python3 -m unittest discover -s tests -v
       - name: Validate the optional host recovery unit
         run: sudo systemd-analyze verify docker/opencve-recovery.service
+      - name: Set the start of the synthetic feed interval
+        run: echo "FIRST_RUN_DATE=$(date -u -d yesterday +%F)" >> "$GITHUB_ENV"
       - run: python3 deploy.py init
       - run: python3 deploy.py build
       - run: python3 deploy.py up
       - run: python3 deploy.py check
+      - run: python3 tests/verify_airflow_services.py
       - name: Compare checked-out and running web source
         run: |
           expected=$(python3 -I web/monitoring/build_identity.py)
@@ -29,13 +35,69 @@ jobs:
           test "$expected" = "$(docker compose exec -T webserver python -I monitoring/build_identity.py)"
           echo "Verified web source $expected"
       - name: Run Django regressions in a separate test database
-        run: docker compose run --rm --no-deps -T -e OPENCVE_WEB_BASE_URL=http://testserver webserver python manage.py test --noinput
+        run: docker compose run --rm --no-deps -T -v "$PWD/scheduler:/app/opencve/scheduler:ro" -e OPENCVE_WEB_BASE_URL=http://testserver webserver python manage.py test --noinput
       - name: Check automation with simulated deliveries
-        run: docker compose exec -T airflow-scheduler python - < tests/verify_scheduler_security.py
+        run: docker compose exec -T -e NIGHTWATCH_TEST_SCHEDULER_DB=1 airflow-scheduler python - < tests/verify_scheduler_security.py
       - run: docker compose exec -T webserver python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_private.py
+      - name: Exercise local Git feeds through the execution API and Celery worker
+        timeout-minutes: 12
+        run: python3 tests/verify_airflow_install.py
+      - name: Show filtered service diagnostics
+        if: failure()
+        run: |
+          docker compose logs --no-color --tail=100 airflow-init airflow-webserver airflow-scheduler airflow-worker airflow-dag-processor |
+            grep -Ei 'Traceback|[A-Za-z]+Error:|^.*exception:|permission denied|read-only file system|no such file|failed to import|invalid choice|unrecognized argument' |
+            grep -Eiv '://|password|token|key|secret|authorization|credential' | cut -c 1-300 | tail -60 || true
       - name: Show service states
         if: always()
         run: docker compose ps --all
       - name: Stop temporary runner services
         if: always()
+        run: docker compose down
+
+  upgrade:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: nightwatch-ci-upgrade-${{ github.run_id }}-${{ github.run_attempt }}
+      WORKER_CONCURRENCY: '2'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check out the published 1.0.1 baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 44445bbba1a203936371e97c032771052f4c8e03
+          path: baseline
+      - name: Initialize Airflow 2.10.4 with a test variable
+        working-directory: baseline
+        run: |
+          python3 deploy.py init
+          python3 deploy.py build
+          python3 deploy.py up
+          python3 deploy.py check
+          docker compose exec -T airflow-scheduler airflow variables set nightwatch_ci preserved
+          docker compose down
+          cp -p .env ../.env
+      - name: Retain the database and settings while upgrading
+        run: |
+          python3 deploy.py airflow-key
+          python3 deploy.py validate
+          python3 deploy.py build
+          python3 deploy.py up
+          python3 deploy.py check
+          docker compose exec -T airflow-scheduler airflow variables get nightwatch_ci | grep -Fx preserved
+          python3 tests/verify_airflow_services.py
+      - name: Show filtered migration errors
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail=100 airflow-init airflow-webserver airflow-scheduler airflow-worker airflow-dag-processor |
+            grep -Ei 'Traceback|[A-Za-z]+Error:|^.*exception:|permission denied|read-only file system|no such file|failed to import|invalid choice|unrecognized argument' |
+            grep -Eiv '://|password|token|key|secret|authorization|credential' | cut -c 1-300 | tail -60 || true
+      - name: Stop temporary upgrade services
+        if: always() && hashFiles('.env') != ''
         run: docker compose down

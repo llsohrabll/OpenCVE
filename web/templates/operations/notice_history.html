@@ -12,7 +12,7 @@
 </article>
 {% for job in deliveries %}
 <article class="op-box"><div class="op-line"><h3>{{ job.cve_id|default:job.kind }} · {{ job.channel.name }}</h3><b class="ai-status">{{ job.get_state_display }}</b></div>
-<p>{{ job.created_at|date:"Y-m-d H:i T" }} · {{ job.kind }}{% if job.route %} · {{ job.route.project.name }}{% endif %}{% if job.recipient %} · {{ job.recipient.alias }} {{ job.recipient.masked }}{% endif %}</p>
+<p>{{ job.created_at|date:"Y-m-d H:i T" }} · {% if job.kind == "auto_email" %}Automatic AI email{% else %}{{ job.kind }}{% endif %}{% if job.route %} · {{ job.route.project.name }}{% endif %}{% if job.recipient %} · {{ job.recipient.alias }} {{ job.recipient.masked }}{% endif %}</p>
 {% if job.decision %}<p>{{ job.decision.reason }} · {{ job.decision.get_action_label }}{% if job.decision.state == "fallback" %} · Factual fallback{% endif %}</p>{% endif %}
 <small>{{ job.note }} {% if job.state == "queued" %}Due {{ job.due|date:"Y-m-d H:i T" }}{% endif %}</small>
 <details><summary>Activity · {{ job.attempts }} attempt{{ job.attempts|pluralize }}</summary>

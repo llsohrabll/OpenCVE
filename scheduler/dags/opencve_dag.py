@@ -1,9 +1,7 @@
 import logging
 
 import pendulum
-from airflow.configuration import conf
-from airflow.decorators import dag
-from airflow.utils.task_group import TaskGroup
+from airflow.sdk import CronDataIntervalTimetable, TaskGroup, conf, dag
 from includes.operators.fetch_operator import GitFetchOperator
 from includes.operators.process_kb_operator import ProcessKbOperator
 from includes.tasks.automations import (
@@ -22,13 +20,13 @@ from includes.tasks.reports import collect_hourly_changes, resolve_subscriptions
 
 logger = logging.getLogger(__name__)
 
-# The catchup is set to True, so we allow the user to update his start_date
-# value to match the installation date of his own OpenCVE instance.
+# A bare cron expression in Airflow 3 can produce a zero-width interval.
+# Retain the full prior UTC hour, including each missed hour after downtime.
 start_date = pendulum.from_format(conf.get("opencve", "start_date"), "YYYY-MM-DD")
 
 
 @dag(
-    schedule="0 * * * *",
+    schedule=CronDataIntervalTimetable("0 * * * *", timezone="UTC"),
     start_date=start_date,
     catchup=True,
     max_active_runs=1,

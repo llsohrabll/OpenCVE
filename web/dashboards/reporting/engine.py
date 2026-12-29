@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from dashboards import selection
 from dashboards.ai import analysis, contract, jobs as ai
 from dashboards.ai.models import AIRun
-from dashboards.notify import jobs, smart
+from dashboards.notify import auto_email, jobs, smart
 from dashboards.notify.models import NoticeRoute, Dispatch
 from projects.models import Automation, Notification
 from . import queue
@@ -154,7 +154,7 @@ def forecast(ctx, report):
                                 continue
                             reusable = True
                             break
-                urgent = kind=="instant" and smart.urgent(SimpleNamespace(reason=reason))
+                urgent = kind in ("instant", auto_email.KIND) and smart.urgent(SimpleNamespace(reason=reason))
                 cutoff, timing = due(route,stamp,kind,urgent)
                 dest = destination(route)
                 provider = route.recipient.channel.provider if route.recipient_id else ctx["mode"]
@@ -227,7 +227,7 @@ def totals(rows, quota):
                 counters["Shared"] += 1
             r["generation"] = generation
             counters["eligible"] += 1
-            if not r["status"] and generation != "Deferred":
+            if r["kind"] != auto_email.KIND and not r["status"] and generation != "Deferred":
                 counters["reviews"] += 1
         if r["unique"] in seen or r["status"] not in ("","Approved","Queued"):
             r["outcome"] = r["status"] or "Duplicate"
@@ -241,7 +241,9 @@ def totals(rows, quota):
         r["included"] = True
         counters["digest" if r["digest"] else "instant"] += 1
         counters[r["timing"]] += 1
-        if r["draft"] and r["status"] != "Approved":
+        if r["kind"] == auto_email.KIND and not r["status"]:
+            r["outcome"] = "Automatic after validation"
+        elif r["draft"] and r["status"] != "Approved":
             r["outcome"] = "Needs approval"
         else:
             ready.append(r)

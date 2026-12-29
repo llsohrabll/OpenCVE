@@ -23,7 +23,7 @@ SOURCES = {
 }
 REPOS = Path("/app/repositories")
 NAMES = {**{k: v[0] for k, v in SOURCES.items()}, "public": "Public HTTPS",
-         "django": "Django", "nginx": "Nginx", "redis": "Redis", "airflow": "Airflow web"}
+         "django": "Django", "nginx": "Nginx", "redis": "Redis", "airflow": "Airflow API"}
 
 
 def local_head(slug):
@@ -55,6 +55,26 @@ def remote_head(slug):
     return {"ok": False, "detail": "Git reference unavailable"}
 
 
+def airflow_health(body):
+    """Health returns 200 even when jobs are down. Discard all host and bundle details."""
+    try:
+        payload = json.loads(body)
+        healthy = payload["metadatabase"]["status"] == "healthy"
+        components = {}
+        # There is no triggerer in this stack. Disabled optional components
+        # must not raise incidents for the two required scheduling services.
+        for key in ("scheduler", "dag_processor"):
+            item = payload[key]
+            if not isinstance(item, dict):
+                raise ValueError
+            status = item.get("detailed_status") or item.get("status")
+            components[key] = status if status in ("healthy", "degraded") else "down"
+    except (ValueError, KeyError, TypeError):
+        return {"ok": False, "detail": "Invalid Airflow health response"}
+    return {"ok": healthy, "detail": "Metadata reachable" if healthy else "Metadata unavailable",
+            "components": components}
+
+
 def http_probe(key):
     origin = urlsplit(os.environ["PUBLIC_URL"])
     headers = {"Host": origin.netloc}
@@ -68,7 +88,7 @@ def http_probe(key):
         conn = http.client.HTTPSConnection(origin.hostname, origin.port or 443, timeout=5)
     elif key == "airflow":
         conn = http.client.HTTPConnection("airflow-webserver", 8080, timeout=4)
-        path, headers, marker = "/health", {}, b"metadatabase"
+        path, headers = "/api/v2/monitor/health", {}
     else:
         conn = http.client.HTTPConnection("webserver" if key == "django" else "nginx",
                                           8000 if key == "django" else 80, timeout=4)
@@ -80,6 +100,8 @@ def http_probe(key):
             result["expires"] = int(ssl.cert_time_to_seconds(conn.sock.getpeercert()["notAfter"]))
         conn.request(method, path, headers=headers)
         response = conn.getresponse()
+        if key == "airflow" and response.status == 200:
+            return airflow_health(response.read(65536))
         valid = response.status == 200 and (method == "HEAD" or marker in response.read(65536))
         return dict(result, ok=valid, detail=f"HTTP {response.status}" +
                     (" · Unexpected response" if response.status == 200 and not valid else ""))

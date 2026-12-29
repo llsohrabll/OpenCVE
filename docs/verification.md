@@ -2,22 +2,25 @@
 
 [Handbook](README.md) · [Install](installation.md) · [System health](operations.md) · [Route directory](routes.md)
 
-This record covers the OpenCVE 3.1.0 distribution, the Nightwatch 1.0.0 interface and the 1.0.1 patch. The patch checks used synthetic data on an isolated PostgreSQL instance and a disposable Docker runner. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.
+This record covers Nightwatch 1.1.0 and the earlier 1.0.1 baseline. The release checks use synthetic data, an isolated PostgreSQL instance and disposable Docker runners. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.
 
 ## Review results
 
 | Area | Observed result | Boundary |
 | --- | --- | --- |
-| Package | 27 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version | Local package tests and a Compose binary. A complete Docker image build on a new host is a separate exercise. |
-| Web application | 144 tests passed against an isolated PostgreSQL test database. Django system checks passed. | Application fixtures, fake providers and isolated test data. |
-| Scheduler | Three tests passed inside the scheduler container for CVSS conditions, nested automation settings and project-bound notifications. | Mocked database and delivery objects. |
+| Package | 29 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version | Local package tests and a Compose binary. The Docker workflow builds both images independently. |
+| Web application | 156 tests passed against an isolated PostgreSQL test database. Django system checks passed. | Application fixtures, fake providers and isolated test data. |
+| Scheduler | Seven tests passed inside the Airflow 3.4.1 container, covering schedule intervals, PostgreSQL bindings, SMTP, the model adapter, severity conditions and project-bound actions. | Read-only database queries, simulated delivery and model calls. |
+| Automatic email | Checked the preset, two matching severities, an excluded Medium record, overlapping KEV events and withheld or canceled deliveries. A capture-only SMTP receiver accepted a Persian multipart message over STARTTLS without authentication. | The model used a simulated response. The temporary receiver used a local test certificate, a loopback address and an ephemeral port. No external delivery. |
 | Private workflow | Verified temporary operator login, onboarding, starter subscriptions, organization and project checks, staff permissions, incident actions, history and stale data. | Disposable database. The test confirmed rollback. |
-| Page and API survey | 153 local HTTP checks produced 104 completed responses, two queued reports, two expected queue limits and 45 redirects. Both limited requests succeeded on retry after the worker cleared the queue. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions. | Requests with synthetic accounts. The [281 registered route patterns](routes.md) include internal and framework actions. The directory lists patterns. Several actions can share one path, and the survey exercised a subset. |
-| Browser | 56 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly. | Widths of 1418 and 512 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage. |
+| Page and API survey | 155 local HTTP checks produced 105 completed responses, two queued reports, two expected queue limits and 46 redirects. Both limited requests succeeded on retry after the worker cleared the queue. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions. | Requests with synthetic accounts. The [281 registered route patterns](routes.md) include internal and framework actions. The directory lists patterns. Several actions can share one path, and the survey exercised a subset. |
+| Browser | 57 desktop and 11 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly. | Widths of 1418 and 512 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage. |
 | Inventory | Parsed and validated two CSV rows, two CycloneDX components and one SPDX package using the application's import and normalization functions. | Samples stayed outside live inventory. |
-| Running Docker stack | Web and collector passed health checks. Verified schema state, public pages, filters, account redirects, nginx configuration, database and Redis connections, and five registered Airflow workflows. | Point-in-time observations on an existing installation. Workflow registration alone cannot prove a successful import. |
+| Upgrade from 1.0.1 | Started the published 1.0.1 source with Airflow 2.10.4. Migrated the existing volumes to 3.4.1 and retrieved a previously stored Airflow variable. Verified the operator login, five workflows, collector, scheduler and DAG processor. | Disposable Linux x86-64 runner with an empty catalog. Rehearse on a copy of your own database to measure downtime. |
+| Clean Docker installation | Checked web and proxy responses, web source fingerprint, database schema, Redis connections, operator login, five registered workflows and collector status. | Disposable Linux x86-64 runner. The same dependency lock resolved for Linux ARM64, which needs its own runtime checks. |
+| Hourly CVE import | [Seeded five local Git repositories](../tests/verify_airflow_install.py) with one initial CVE and one subsequent publication. The scheduled Airflow run fetched the second CVE, recorded its change, updated statistics and cached subscription matches in Redis. | Synthetic test data. Full public feed downloads, the external weakness feed and production-scale throughput need separate testing. |
 
-The browser examples use training records. Counts in screenshots do not describe the number of CVEs in a production feed. No real email, Telegram, Bale or model requests were made for this review. A saved connection or successful worker heartbeat cannot establish that the intended person received a message.
+The browser examples use training records. Counts in screenshots do not describe the number of CVEs in a production feed. No email, Telegram, Bale or AI requests were sent to external providers for these tests. A saved connection or successful worker heartbeat cannot establish that the intended person received a message.
 
 ## What changed during the review
 
@@ -27,6 +30,8 @@ The browser examples use training records. Counts in screenshots do not describe
 | Sign out and open the interactive API reference or schema | Both return HTTP 403. An active session can open the reference. Data endpoints still require a scoped token. | [API reference checks](../web/projects/test_api_docs.py) |
 | Recreate PostgreSQL and Redis on a disposable runner | The database answers a query and a saved Redis JSON record survives recreation. Nginx accepts its configuration and systemd validates the recovery unit. | [Container settings](../tests/test_infra_hardening.py) |
 | Compare the web image with the source tree | The image fingerprint matches the release. System health only exposes it to authorized administrators. | [Build checks](../tests/test_build_identity.py) · [Access checks](../web/monitoring/test_build_identity.py) |
+| Select the High and Critical preset, then preview and explicitly authorize one verified SMTP recipient | Only eligible severity bands request summaries. The worker checks the latest policy and evidence before delivery. A failed model call, withheld draft, changed prompt, paused rule or revoked permission blocks automatic sending. | [Automatic email tests](../web/dashboards/test_auto_smtp.py) |
+| Check Airflow through System health | The collector distinguishes a healthy API from a failed scheduler or DAG processor. It excludes superseded attempts from current status. | [Airflow 3 checks](../web/monitoring/test_airflow.py) |
 | Open the public home, feed and bare CVE address as a guest | The chart defaults to 24 hourly intervals. Workspace and Ecosystems remain in the sidebar. The comparison, ecosystem and vendor charts remain on the page. A custom range resets to 24 hours with its filters intact. | [Feed regressions](../web/dashboards/tests.py) |
 | Start with no completed statistics import, or only some score series | Statistics displays its preparation state. Once all required series exist, charts load. | [Statistics regression](../web/cves/test_statistics.py) |
 | Sample a workflow before Airflow registers it | Workflow unavailable appears and the collector can continue checking the other services. | [Collector regression](../web/monitoring/tests.py) |
@@ -56,13 +61,13 @@ Use dedicated test destinations and an organization with fictional or approved r
 
 ## Run the checks again
 
-Use a disposable checkout, a dedicated test database role and a test configuration. The private checks create temporary data and expect a clean environment. Keep these separate from a live database. For a complete Docker rehearsal, the repository includes a manually started **Verify clean Docker install** workflow on GitHub Actions.
+Use a disposable checkout, a dedicated test database role and a test configuration. The private checks create temporary data and expect a clean environment. Keep these separate from a live database. For a complete Docker rehearsal, run **Verify clean Docker install** in GitHub Actions. The [workflow](../.github/workflows/verify.yml) also runs when a verification branch is pushed. It uses isolated test volumes for clean installation and upgrade checks.
 
 ```bash
 python3 -m unittest discover -s tests -v
 python3 deploy.py check
-docker compose exec -T airflow-scheduler python - < tests/verify_scheduler_security.py
-docker compose exec -T webserver python manage.py test --noinput
+docker compose exec -T -e NIGHTWATCH_TEST_SCHEDULER_DB=1 airflow-scheduler python - < tests/verify_scheduler_security.py
+docker compose run --rm --no-deps -T -v "$PWD/scheduler:/app/opencve/scheduler:ro" -e OPENCVE_WEB_BASE_URL=http://testserver webserver python manage.py test --noinput
 docker compose exec -T webserver python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_private.py
 ```
 

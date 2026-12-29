@@ -14,7 +14,7 @@
 .aim .ai-tabs [aria-current] {color:var(--focus);border-bottom:3px solid var(--focus);font-weight:650}
 .aim .ai-steps {margin:16px 0;padding:0;list-style:none}
 .aim .ai-steps li {display:flex;gap:15px;align-items:baseline;padding:12px 0;border-top:1px solid var(--line)}
-.aim .ai-steps li>span {font:13px monospace;color:var(--focus)}
+.aim .ai-steps li>span {flex:none;white-space:nowrap;font:13px monospace;color:var(--focus)}
 .aim .ai-actions {margin-bottom:20px}
 .aim .ai-note {border-left:3px solid var(--focus);padding:10px 14px;background:var(--raised)}
 .aim .ai-stats {display:flex;gap:18px 30px;flex-wrap:wrap;margin:15px 0}

@@ -1,6 +1,6 @@
 import logging
 
-from airflow.decorators import task
+from airflow.sdk import task
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 
 from includes.constants import WEAKNESS_UPSERT_PROCEDURE
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 def sync_weaknesses(**context):
     weaknesses = fetch_weaknesses()
     hook = PostgresHook(postgres_conn_id="opencve_postgres")
-    synced_at = context["logical_date"]
+    synced_at = context.get("logical_date") or context["dag_run"].run_after
 
     logger.info("Found %s weaknesses", len(weaknesses))
 

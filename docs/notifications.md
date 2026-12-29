@@ -12,6 +12,7 @@ Open **Settings → Notifications** in the correct organization. The address is 
 | Test a single address or chat | [Verify a recipient](#verify-a-recipient) |
 | Receive an immediate factual alert or daily digest | [Routing](#routing) |
 | Send critical alerts now and medium alerts weekly | [Automation](#automation) |
+| Send High and Critical summaries automatically | [Automatic AI email](#automatic-ai-email) |
 | Approve a Persian AI summary | [Review](#review) |
 | Check whether a message was accepted | [History](#history) |
 | Stop a send, change credentials or unsubscribe | [Pause, edit and revoke](#pause-edit-and-revoke) |
@@ -182,6 +183,23 @@ Changes to the selection policy require saving the route against the new policy.
 
 Open **Automation** at `?tab=automation`. This is the organization's intelligent automation builder. It applies the project's Smart CVE selection first, then decides which destination action to take for each event.
 
+### Automatic AI email
+
+![Automatic email rule with High and Critical assigned to AI and the other severity levels on the dashboard](images/smtp-preset.png)
+
+Use this opt-in rule for a project that should email a Persian AI summary for each new High or Critical CVE. You authorize one recipient up front. Existing rules keep their review requirements. No individual review is needed when all checks pass.
+
+1. **Project.** Subscribe to the vendors or products you monitor. Enable [Smart CVE selection](selection-ai.md#smart-cve-selection). Include publication events and, if needed, score changes. A CVE excluded by selection cannot reach this rule.
+2. **Email.** In [Channels](#channels), configure SMTP. For an [anonymous relay](#anonymous-smtp-relay), leave both username and password empty. Check the connection, [verify the recipient](#verify-a-recipient), authorize that project and enable the address.
+3. **AI.** Verify the destination, pass the detailed Persian sample and enable private previews. In [AI Manager → Projects](selection-ai.md#projects), select **Only generate drafts requested by active Notifications → Automation rules**, authorize the project and click **Start automatic drafts**. Pause and re-enroll an existing unrestricted project if you want to limit what it sends to AI.
+4. **Automation.** Choose **Use High + Critical AI email preset**, then select the project and SMTP recipient. Both severity rows use **AI · automatic email**. All other rows are **Dashboard only**. Patch alerts, updated daily analysis and fallback are off. Leave quiet hours blank for delivery as soon as the workers finish.
+5. **Authorize.** Choose **Preview last 7 days**. Check the project, address and estimated volume. Confirm both the automatic email permission and the recipient, then choose **Confirm and enable** within 15 minutes. This starts with new matches only.
+6. **Observe.** Follow the CVE in **Recent decisions**, AI Manager activity and **History**. The notification and AI workers scan independently every few minutes. Limits on daily AI requests and quiet hours can delay delivery. The SMTP relay's acceptance does not guarantee inbox delivery.
+
+For example, an eligible CVE scored 8.3 requests a Persian summary. A score of 9.7 follows the same path with a Critical header. A score of 6.4 stays on the dashboard. For a selected High or Critical severity, automatic email takes precedence over KEV, patch and update actions. A separate withdrawal correction can still apply to past recipients. Other routing rules and legacy notifications run independently.
+
+**When delivery stops.** Unattended mail requires a validated automatic draft with current evidence. A review flag, conflicting evidence, malformed output, a rejected draft for that evidence or a failed AI call prevents automatic delivery. There is no facts-only fallback for this action. Check **Recent decisions** for **Withheld** and inspect AI Manager. For human review use a separate **Approved AI summaries** route. Changes to project consent, subscriptions, the AI configuration or a destination can pause the rule. Verify the affected settings, re-enroll the project when needed and confirm a fresh preview.
+
 ### Run a local simulation
 
 1. In **Rule builder**, choose a project you manage. Leave **Recipient** blank to estimate volume without a connection. With no recipient the simulator cannot use that recipient's prior delivery history.
@@ -201,7 +219,7 @@ Open **Automation** at `?tab=automation`. This is the organization's intelligent
 | Low, above 0 and below 4.0 | Dashboard only | Record the decision locally. |
 | Unscored or zero | Dashboard only | Leave the item in the project for inspection. |
 
-Every row supports **Dashboard only**, **Immediate facts**, **Daily facts**, **Weekly facts**, **AI · after approval**, **AI · daily report** and **AI · weekly report**. AI actions always require approval. Approving after a report cutoff puts the item into the next applicable window.
+Every row supports **Dashboard only**, **Immediate facts**, **Daily facts**, **Weekly facts**, **AI · after approval**, **AI · daily report** and **AI · weekly report**. These AI actions require approval. High and Critical also offer [AI · automatic email](#automatic-ai-email) with separate authorization. Approving after a report cutoff puts the item into the next applicable window.
 
 **A factual-only pilot.** Keep KEV and Critical immediate, change High to **Daily facts**, keep Medium weekly and leave Low and unknown on the dashboard. Clear **Request updated daily analysis for previously notified material changes** as well. If it remains enabled, the form still requires an AI reviewer even when all severity rows are factual.
 
@@ -211,7 +229,7 @@ Every row supports **Dashboard only**, **Immediate facts**, **Daily facts**, **W
 | --- | --- | --- |
 | Send new patch references immediately to prior recipients | On | Uses an accepted delivery for the same project, destination and still-matching subscription within the retained history. A patch reference is a prompt to verify a fix. |
 | Request updated daily analysis for previously notified material changes | On | Requests an updated reviewed analysis for an eligible change such as affected scope or a score crossing. A crossing into Critical follows the Critical action. |
-| Assigned reviewer for AI summaries | Empty | Required for AI actions or updated analysis. The reviewer must be able to manage the project. |
+| Assigned reviewer for AI summaries | Empty | Required for reviewed AI actions or updated daily analysis. The reviewer must be able to manage the project. |
 | Backup reviewer | Empty | Optional, distinct authorized user. Either assigned reviewer can decide. One approval is sufficient. |
 | Allow facts only after a confirmed AI failure and a 30-minute wait | Off | A confirmed generation failure or qualifying recovery outage may permit facts only. Eligibility is checked again at send time. An absent configuration, budget exhaustion, a pending review or a held or rejected draft alone cannot authorize fallback. |
 | Allow immediate Critical and new KEV alerts during quiet hours | Off | Applies to qualifying immediate actions. Daily and weekly cutoffs still apply. |
@@ -222,12 +240,12 @@ The default time zone is `Asia/Tehran`, report time 08:30 and weekday Monday. Ch
 
 ### Confirm and monitor
 
-1. Choose the verified, enabled recipient. For AI actions, assign the reviewer and optional backup.
+1. Choose the verified, enabled recipient. For reviewed AI actions, assign the reviewer and optional backup.
 2. In [AI Manager → Projects](selection-ai.md#projects), enroll the project separately before live events arrive. Select **Only generate drafts requested by active Notifications → Automation rules** to exclude factual and dashboard-only items from new automatic drafting. The unrestricted project mode can generate drafts for all qualifying events.
-3. Preview again, inspect the next report times in local time and UTC, and resolve any activation blockers. If automatic drafting is off, the page warns that AI items will wait. A rule can be saved before drafting is enabled.
+3. Preview again, inspect the next report times in local time and UTC, and resolve any activation blockers. If automatic drafting is off, the page warns that AI items will wait. Automatic email requires an active AI enrollment before activation.
 4. Choose **Authorize this recipient for new events only**, then **Confirm and enable** within 15 minutes. If a setting, destination or permission changed, repeat the preview.
 5. Under **Saved rules**, check the state, time zone, last scan and reviewer. The worker generally checks active rules every few minutes after catalog import. Newly activated rules do not send historical messages.
-6. Inspect **Recent decisions** for the latest 40 entries. Each entry links the CVE, project and recipient to the chosen action and reason. A waiting AI item needs a matching draft and a human decision. A superseded item has a newer event. A duplicate may already be covered by an equivalent delivery.
+6. Inspect **Recent decisions** for the latest 40 entries. Each entry links the CVE, project and recipient to the chosen action and reason. A waiting AI item needs a matching draft. Reviewed actions also need a human decision. A superseded item has a newer event. A duplicate may already be covered by an equivalent delivery.
 
 A project and recipient pair has one intelligent automation rule. **Edit and preview** followed by confirmation replaces that rule, supersedes waiting decisions and cancels pending messages. Equivalent factual matches for the same destination can share a delivery. Different purposes, schedules and independently configured legacy actions can still produce multiple messages.
 

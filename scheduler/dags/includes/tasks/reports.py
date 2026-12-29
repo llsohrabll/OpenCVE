@@ -4,9 +4,8 @@ import json
 import time
 from copy import deepcopy
 
-from airflow.configuration import conf
-from airflow.decorators import task
-from airflow.exceptions import AirflowSkipException, AirflowConfigException
+from airflow.sdk import conf, task
+from airflow.sdk.exceptions import AirflowSkipException
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.providers.redis.hooks.redis import RedisHook
 from includes.constants import (
@@ -30,6 +29,7 @@ from includes.storage import (
 from includes.utils import (
     format_change_details,
     merge_project_subscriptions,
+    data_interval,
     get_dates_from_context,
     group_changes_by_vendor,
     call_llm,
@@ -154,21 +154,11 @@ def resolve_subscriptions(**context):
 
 def _get_llm_config():
     """Return (llm_api_key, llm_api_url, llm_model) or raise AirflowSkipException."""
-    try:
-        llm_api_key = conf.get("opencve", "llm_api_key")
-    except AirflowConfigException:
-        raise AirflowSkipException("LLM API key is not configured")
-
-    try:
-        llm_api_url = conf.get("opencve", "llm_api_url")
-    except AirflowConfigException:
-        raise AirflowSkipException("LLM API URL is not configured")
-
-    try:
-        llm_model = conf.get("opencve", "llm_model")
-    except AirflowConfigException:
-        llm_model = "Mistral-7B-Instruct-v0.3"
-
+    llm_api_key = conf.get("opencve", "llm_api_key", fallback="")
+    llm_api_url = conf.get("opencve", "llm_api_url", fallback="")
+    if not llm_api_key or not llm_api_url:
+        raise AirflowSkipException("Report LLM API key or URL is not configured")
+    llm_model = conf.get("opencve", "llm_model", fallback="Mistral-7B-Instruct-v0.3")
     return llm_api_key, llm_api_url, llm_model
 
 
@@ -226,7 +216,8 @@ def summarize_reports(**context):
     """
     llm_api_key, llm_api_url, llm_model = _get_llm_config()
 
-    last_day = str(context["data_interval_start"].date())
+    start, _ = data_interval(context)
+    last_day = str(start.date())
     logger.info("Retrieving daily reports for day %s", last_day)
 
     hook = PostgresHook(postgres_conn_id="opencve_postgres")
@@ -245,7 +236,7 @@ def summarize_weekly_reports(**context):
     """
     llm_api_key, llm_api_url, llm_model = _get_llm_config()
 
-    current_ts = context["data_interval_start"]
+    current_ts, _ = data_interval(context)
     logger.info("Retrieving completed weekly reports as of %s", current_ts)
 
     hook = PostgresHook(postgres_conn_id="opencve_postgres")

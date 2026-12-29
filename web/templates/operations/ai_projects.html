@@ -2,7 +2,7 @@
  <div class="ai-stack">
   <article class="op-box">
    <div class="op-line"><h2>Automatic Persian drafts</h2><a href="{% url 'selection' %}">Compare matches →</a></div>
-   <p>Enable projects individually. Only new events that pass Smart CVE selection can enter the queue. A reviewer approves delivery separately for each destination.</p>
+   <p>Enable projects individually. Only new events that pass Smart CVE selection can enter the queue. Delivery requires separate authorization in Notifications. High and Critical summaries can use an explicitly enabled automatic email rule.</p>
    {% if auto_ready %}<div class="ai-note">{{ ep.name }} · {{ ep.model }} · prompt v{{ ep.prompt_version }}<small>{{ available }} of {{ ep.daily_limit }} unique CVEs left today · resets at 00:00 UTC</small></div>
    {% else %}<p class="ai-note">To start, <a href="?tab=prompt">run a sample</a> with the detailed Persian prompt, then <a href="?tab=connection">enable private previews</a>. Projects stay off until you confirm them here.</p>{% endif %}
   </article>

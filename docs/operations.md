@@ -36,7 +36,7 @@ The last command checks for a sample less than 180 seconds old. It returns an ex
 
 ### Verify the installed web build
 
-On **Administration → System health**, expand **Nightwatch 1.0.1 · Web build** under the heading. The release identifies the Nightwatch package. The SHA-256 value identifies the web source used to build the running web image. Both appear even when the collector has yet to record a sample. An active staff superuser can read them.
+On **Administration → System health**, expand **Nightwatch 1.1.0 · Web build** under the heading. The release identifies the Nightwatch package. The SHA-256 value identifies the web source used to build the running web image. Both appear even when the collector has yet to record a sample. An active staff superuser can read them.
 
 1. Obtain the exact release ZIP or check out the approved tag. Keep the release asset checksum and the commit ID in your deployment record. For a Git checkout, record the output of `git rev-parse HEAD`. A ZIP installation works without a Git history.
 2. From the clean extracted `OpenCVE` directory or Git root, calculate the expected web source fingerprint. Use the same command after applying any approved branding changes.
@@ -128,12 +128,36 @@ Open `/admin/system-health/?tab=services`. Read the detail and timestamp alongsi
 | Public HTTPS · TLS certificate | Configured public login as seen by Docker, plus certificate expiry | Public proxy, DNS, access restrictions, trust chain and a second client network |
 | PostgreSQL | Readability, connection usage, latency and database size | Connection pool pressure. The collector flags at least 85% of connection capacity. |
 | Redis | PING, memory use, limit and the default queue on Redis database 1 | Review sustained queue growth or pressure above the configured memory budget. |
-| Airflow web · scheduler · worker | Web health response, scheduler heartbeat and Celery worker heartbeat file | Check the corresponding container. The scheduler expects a heartbeat under 90 seconds and worker under 150 seconds. |
+| Airflow API | Metadata database connectivity reported by the API | Check the API container and PostgreSQL. [Read the health response](#check-airflow-health). |
+| Airflow scheduler · DAG processor | Independent heartbeats and coverage as reported by Airflow | Check the matching service. A missing API response makes these checks unknown. |
+| Airflow worker | Age of the marker updated by successful Celery pings | Expect less than 150 seconds. Check Redis, the worker and the shared repositories volume. |
 | Airflow queue · Import telemetry | Oldest queued task and availability of task evidence | Investigate if queued work exceeds five minutes, especially beyond 15 minutes. |
 | Project notifications | Recent legacy automation executions grouped by an opaque channel ID | Review the matching project automation history. Up to three results per channel from the last 30 days are considered. |
 | Backup evidence | Time of the last recorded backup and restore test | Compare with the actual latest backup and drill in **Settings → Backup & recovery**. |
 
-Core probes run about every minute. Consecutive probe failures produce **Unknown** on the first observation, **Warning** on the second and **Critical** on the fifth. The collector also applies a streak counter to selected database, scheduler, queue and worker pressure readings. Review the raw details before interpreting the displayed level. Task history and legacy delivery evidence refresh roughly every five minutes. External feeds are probed about every 15 minutes.
+Core probes run about every minute. Consecutive probe failures produce **Unknown** on the first observation, **Warning** on the second and **Critical** on the fifth. The collector also applies a streak counter to selected database, scheduler, DAG processor, queue and worker readings. Review the raw details before interpreting the displayed level. Task history and legacy delivery evidence refresh roughly every five minutes. External feeds are probed about every 15 minutes.
+
+### Check Airflow health
+
+The `airflow-webserver` service runs Airflow 3.4.1's API server. It serves the private operator UI, while workers use the internal URL `http://airflow-webserver:8080/execution/` for task execution. A separate `airflow-dag-processor` service loads workflow definitions. Keep those internal endpoints behind the operator boundary.
+
+Run these checks from the active Compose directory. The second command reports only the component status values needed by the collector.
+
+```bash
+docker compose ps airflow-webserver airflow-scheduler airflow-dag-processor airflow-worker
+docker compose exec -T health-monitor python -m monitoring.probes airflow
+docker compose exec -T airflow-scheduler airflow version
+```
+
+Look for `"ok": true` and **healthy** for both `scheduler` and `dag_processor`. The API can return HTTP 200 while a required component is down. Check its JSON response and the worker marker separately. The optional triggerer is absent from this stack. [Apache explains the Airflow health fields](https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/logging-monitoring/check-health.html).
+
+| Observation | Action |
+| --- | --- |
+| API unavailable or metadata unavailable | Check that `airflow-init` exited successfully, inspect the API and PostgreSQL logs and confirm internal access to `/api/v2/monitor/health`. |
+| Scheduler healthy but workflow missing | Inspect the processor heartbeat and [DAG import errors](#scheduled-jobs). Verify that the processor and scheduler use the same release. |
+| Processor or scheduler degraded | Inspect the affected service for missing heartbeats or incomplete coverage. Wait for fresh samples after startup. |
+| Worker online but tasks fail to authenticate | Verify clock synchronization, the internal execution API URL and the shared `AIRFLOW_JWT_SECRET`. Recreate the Airflow services from the same protected environment after correcting configuration. Never print the secret. |
+| Queue grows while workers report healthy | Check capacity, broker connectivity and the earliest pending task. Nightwatch tracks the current attempts in Airflow's working set. |
 
 ### Notification availability
 
@@ -155,7 +179,7 @@ Open the [private Airflow console](installation.md#first-administrator) with its
 | `opencve` | Every hour on the hour, catch-up enabled | Fetch five Git sources, process KB changes, compute statistics, resolve subscriptions and process legacy project alerts and report actions. One active run at a time. |
 | `sync_weaknesses` | Monday 03:00 | Import the current MITRE weakness catalog. No historical catch-up. |
 | `clean_reports` | Daily 02:00 | Apply legacy report retention. The shipped Airflow configuration sets `reports_retention` to 12 months. |
-| `summarize_reports` | Daily 02:00, catch-up enabled | Legacy daily and completed weekly report summaries. Tasks skip when separate Airflow LLM settings are absent. **AI Manager** uses its own worker, credentials and review process. |
+| `summarize_reports` | Daily 02:00, catch-up enabled | Legacy daily and completed weekly report summaries. Tasks skip when separate Airflow LLM settings are absent. **AI Manager** and [automatic High and Critical email](notifications.md#automatic-ai-email) use separate Nightwatch workers. |
 | `check_smtp` | Manual only | Sends a real test email using legacy SMTP. Supply a single authorized test mailbox. |
 
 `deploy.py sync` unpauses the first four workflows after the initial catalog import. A fresh `build` and `up` alone leave the newly created workflows paused. The following commands inspect state without starting a DAG.
@@ -164,10 +188,14 @@ Open the [private Airflow console](installation.md#first-administrator) with its
 docker compose exec -T airflow-scheduler airflow dags list
 docker compose exec -T airflow-scheduler airflow dags list-import-errors
 docker compose exec -T airflow-scheduler python /opt/airflow/verify_dags.py
-docker compose logs --tail 60 airflow-scheduler airflow-worker
+docker compose logs --tail 60 airflow-dag-processor airflow-scheduler airflow-webserver airflow-worker
 ```
 
-The verification script checks imports and read-only connections. An actual scheduled task and current catalog evidence provide the separate end-to-end check. The [scheduler configuration](../scheduler/airflow.cfg) also controls legacy notification timeouts and report retention. Changes inside the scheduler build context require a reviewed image rebuild.
+The verification script checks the Airflow version, DAG imports, registration of all five workflows in PostgreSQL and the Redis connection. It waits up to a minute for registration. Check the latest successful scheduled interval and a matching CVE separately. **Draining** indicates the workflow is winding down. Check the operator's maintenance plan before changing its state.
+
+Scheduled workflows use UTC data intervals. Manual runs without a logical date can lack a data interval in Airflow 3. Nightwatch skips affected interval-based tasks when no window is available. Review pending work before replaying a dated interval because it can involve outbound actions. [Apache documents manual run behavior](https://airflow.apache.org/docs/apache-airflow/3.4.1/installation/upgrading_to_airflow3.html).
+
+The [scheduler configuration](../scheduler/airflow.cfg) also controls legacy notification timeouts and report retention. Changes inside the scheduler build context require a reviewed image rebuild.
 
 ## Incidents
 
@@ -318,7 +346,7 @@ These commands record timestamps only. They neither create an archive nor restor
 | Indicator | What to check |
 | --- | --- |
 | Public URL, HTTPS or TLS review | Confirm HTTPS, correct DNS from Docker and certificate validity. A local HTTP preview or disabled external probes can explain this result. |
-| Collector, Redis, scheduler service or sources review | Check **System health**. Readiness uses a snapshot under four minutes old, the Airflow web health result and a threshold of at least five healthy source observations. Inspect all six individual sources separately. |
+| Collector, Redis, Airflow or sources review | Check **System health**. Readiness uses a snapshot under four minutes old. It evaluates the [Airflow API, scheduler, DAG processor and worker](#check-airflow-health) individually. Check all six sources, even when the threshold of five healthy sources is met. |
 | AI key or notification key review | Restore the correct installation keys and verify credential readability. Never paste secrets into the journal or tickets. |
 | SMTP sender review | Requires a current available SMTP connection with a From address and a verified, enabled recipient. An unconfigured mail deployment normally shows **Review** here. |
 | Notification worker review | Check its heartbeat, worker logs and database access. |

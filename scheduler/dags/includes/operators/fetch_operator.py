@@ -1,7 +1,7 @@
 import pathlib
 
 import git
-from airflow.exceptions import AirflowException
+from airflow.sdk.exceptions import AirflowException
 from includes.operators import KindOperator
 
 

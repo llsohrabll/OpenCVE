@@ -1,12 +1,12 @@
-# Nightwatch 1.0.0
+# Nightwatch 1.1.0
 
-**[Download Nightwatch 1.0.1 (ZIP)][download]** · [Release notes](https://github.com/llsohrabll/OpenCVE/releases/latest) · [Install](#install) · [Illustrated handbook](docs/README.md)
+**[Download Nightwatch 1.1.0 (ZIP)][download]** · [Release notes](https://github.com/llsohrabll/OpenCVE/releases/latest) · [Install](#install) · [Illustrated handbook](docs/README.md)
 
 Nightwatch is a self-hosted vulnerability monitor for internal security teams, built on OpenCVE 3.1.0. Follow the vendors and products you use, compare affected versions with installed software, and assign each finding to an analyst. The public feed shows catalog data. Your subscriptions, inventory and decisions stay in the signed-in workspace.
 
-> **Latest patch · 1.0.1**
+> **New in 1.1.0**
 >
-> A dedicated worker prepares reports and exports in the background. Results are kept for five minutes. Sign in to view the interactive API documentation and OpenAPI schema.
+> Nightwatch now uses Apache Airflow 3.4.1 and can [email validated Persian summaries for High and Critical CVEs](docs/notifications.md#automatic-ai-email). Existing routes retain their current approval settings. Read the [upgrade procedure](SECURITY-UPGRADE.md) before applying the database changes.
 
 [![Nightwatch in dark mode. The 24-hour timeline shows hourly CVE counts by severity, with Windows, Linux and other ecosystem filters beside the selected record.](docs/images/overview.png)](docs/research.md)
 
@@ -21,7 +21,7 @@ Nightwatch is a self-hosted vulnerability monitor for internal security teams, b
 | [Select important changes](docs/selection-ai.md#smart-cve-selection) | Preview a rule against project subscriptions before enabling it. Track new matches, KEV additions, severity changes and patch references. |
 | [Review affected assets](docs/triage.md) | Import CSV, CycloneDX or SPDX. Check version evidence, assign an owner, set deadlines and record remediation or risk acceptance. |
 | [Prepare Persian summaries](docs/selection-ai.md#ai-manager) | Connect an approved OpenAI-compatible endpoint, edit the system prompt and choose which projects can send CVEs for summarization. Review drafts alongside the evidence. |
-| [Send notifications](docs/notifications.md) | Set up SMTP, Telegram or Bale. Verify destinations, preview routing rules, approve drafts and review delivery history. |
+| [Send notifications](docs/notifications.md) | Use SMTP, Telegram or Bale. Preview rules, approve drafts, automate High and Critical emails and check delivery history. |
 | [Report to your team](docs/reports.md) | Compare vendors, estimate alert volume and export a Persian PDF or an Excel workbook. |
 | [Operate and integrate](docs/operations.md) | Monitor resource use, feed imports and workers. Review audit logs, test recovery and connect scripts with [scoped API tokens](docs/api.md). |
 
@@ -192,6 +192,17 @@ For a company relay authorized by IP, open **Settings → Notifications → Chan
 
 Open **Notifications → Channels** or **Administration → Notifications**. The [setup guide](NOTIFICATIONS.md) includes the mail administrator checklist, an upgrade procedure, bot setup, verification steps and failure handling. Fresh installs start with no connections or rules. System health reports each provider and the notification worker separately.
 
+### Automatic High and Critical email
+
+Use this route to send a Persian summary when a new CVE matches a project. A score of 8.3 produces a High email. A 9.7 produces a Critical email. A 6.4 stays on the dashboard.
+
+1. Choose a subscribed project and enable its [selection policy](docs/selection-ai.md#smart-cve-selection).
+2. In **Notifications**, verify an SMTP channel and recipient, enable the address and authorize the project. An anonymous company relay can use [no account or password](docs/notifications.md#anonymous-smtp-relay).
+3. In **AI Manager**, verify the endpoint and pass a Persian sample. Enable private previews. Enroll the project with **Only generate drafts requested by active Notifications → Automation rules**.
+4. In **Notifications → Automation**, choose **Use High + Critical AI email preset**. Select the project and mailbox, preview seven days, then confirm both permissions.
+
+[Full walkthrough and delivery checks](docs/notifications.md#automatic-ai-email) · [AI project setup](docs/selection-ai.md#projects)
+
 ## Legacy email notifications
 
 The following Airflow settings apply to the existing project actions. Configure the new Notifications Center in the web interface.
@@ -225,7 +236,7 @@ Sign in with an active staff superuser account and choose **System health** in t
 | --- | --- |
 | Overview | Linux host CPU and I/O wait, available RAM, swap and paging, shared storage, free inodes and 1-hour, 24-hour or 7-day charts. The web container has a separate cgroup v2 reading. |
 | CVE sources | Compare remote reachability, remote and local Git HEADs, Airflow fetches, the last completed processing interval and the weekly MITRE CWE import. A quiet feed may still be healthy. |
-| Services | Django, Nginx, public HTTPS and TLS expiry, PostgreSQL, Redis, Airflow web, scheduler, worker and queue, delivery results and backup evidence. |
+| Services | Django, Nginx, public HTTPS and TLS expiry, PostgreSQL, Redis, Airflow API, DAG processor, scheduler, worker and queue, delivery results and backup evidence. |
 | Incidents | Acknowledge an issue, mute its notifications for one hour, resume early and review the last 100 events. Monitoring continues during a mute. |
 
 The non-root `health-monitor` container uses the web image and runs independently of Airflow. It has no published port, Docker socket or container-management commands. It reads four individual Linux host counter files, uses `/etc/os-release` to identify the OS filesystem, and checks the filesystems backing the repositories and health history. It groups shared devices and reads repository revisions without changing files. On Docker Desktop, host metrics describe the Linux VM. Storage outside those filesystems requires a separate host monitor.
@@ -277,7 +288,7 @@ The `report-worker` service prepares analytics and exports in the background. If
 | `python3 deploy.py up` | Start previously built images or apply runtime configuration |
 | `python3 deploy.py build` | Rebuild both images from this checkout |
 | `python3 deploy.py sync` | Finish the first import and enable updates |
-| `docker compose logs --tail 100 airflow-scheduler airflow-worker` | Investigate workflow failures |
+| `docker compose logs --tail 100 airflow-scheduler airflow-dag-processor airflow-webserver airflow-worker` | Investigate workflow failures |
 
 Airflow handles subsequent updates. The scheduler checks the feeds hourly. If a clone was interrupted, inspect the named `.partial` directory in the repositories volume before moving it aside. Rerun `sync`. Avoid concurrent installs or manual feed edits while workflows are running.
 
@@ -295,7 +306,7 @@ Test restores on an isolated host. Preserve the same Compose project name when r
 - Application and workflow sources are included here, based on [OpenCVE v3.1.0](https://github.com/opencve/opencve/tree/ac23bab8eca24c6bc5476c3e34f175a04c022b91). The original license is included in [LICENSE](LICENSE). Review its additional use grant before offering the service to third parties.
 - Each Docker base and infrastructure image uses a SHA-256 digest. The two `requirements.lock` files pin Linux Python 3.12 packages with hashes. The corresponding `requirements.txt` and `constraints.txt` files document resolver inputs. Keep the lock files synchronized when updating dependencies.
 - The application source and Python versions are pinned. Live CVE data, generated secrets, installation timestamps and Debian packages can vary, so image bytes may differ across builds.
-- Run `python3 -m unittest discover -s tests -v` for source, configuration, secret generation and Compose tests. The GitHub Actions workflow **Verify clean Docker install** runs on demand and on pushes to `verify/nightwatch-*` branches. It builds both images, compares the running web source with the checkout, checks a clean database and tests private pages using a rolled-back account. It skips full feed downloads and real email.
+- Run `python3 -m unittest discover -s tests -v` for source, configuration, secret generation and Compose tests. The GitHub Actions workflow **Verify clean Docker install** runs on demand and on pushes to `verify/nightwatch-*` branches. It tests a clean installation and an upgrade from 1.0.1. The clean run compares the web image with the checkout and exercises the hourly import with five local test repositories. It uses synthetic records and simulated mail delivery.
 - The [Inter font license](web/static/nightwatch/INTER-LICENSE.txt) and upstream attributions remain in this distribution.
 
-[download]: https://github.com/llsohrabll/OpenCVE/releases/latest/download/Nightwatch-1.0.1.zip
+[download]: https://github.com/llsohrabll/OpenCVE/releases/latest/download/Nightwatch-1.1.0.zip

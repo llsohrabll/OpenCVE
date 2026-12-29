@@ -21,11 +21,26 @@ class PackageTests(unittest.TestCase):
             a = self.generate(first)
             b = self.generate(second)
             for key in ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "FERNET_KEY",
-                        "AIRFLOW_SECRET_KEY", "AIRFLOW_ADMIN_PASSWORD"):
+                        "AIRFLOW_SECRET_KEY", "AIRFLOW_ADMIN_PASSWORD", "AIRFLOW_JWT_SECRET"):
                 self.assertNotEqual(a[key], b[key])
             self.assertEqual(len(base64.urlsafe_b64decode(a["FERNET_KEY"])), 32)
             with self.assertRaises(FileExistsError):
                 self.generate(first)
+
+    def test_airflow_upgrade_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / "runtime.env"
+            env.write_bytes(b"EXISTING=ok")
+            deploy.initialize_airflow(env)
+            first = env.read_bytes()
+            self.assertRegex(first, rb"^EXISTING=ok\nAIRFLOW_JWT_SECRET=[a-f0-9]{64}\n$")
+            deploy.initialize_airflow(env)
+            self.assertEqual(env.read_bytes(), first)
+            for bad in (b"AIRFLOW_JWT_SECRET=\n", first + first, b"AIRFLOW_JWT_SECRET=short\n"):
+                env.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    deploy.initialize_airflow(env)
+                self.assertEqual(env.read_bytes(), bad)
 
     def test_notification_key(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -65,7 +80,7 @@ class PackageTests(unittest.TestCase):
                 url, port = deploy.validate()
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
-                self.assertEqual(len(services), 14)
+                self.assertEqual(len(services), 15)
                 for name, service in services.items():
                     self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))
                     self.assertEqual("NOTIFY_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "notification-worker"))
@@ -81,7 +96,7 @@ class PackageTests(unittest.TestCase):
                 self.assertIn("web-init", report["depends_on"])
                 self.assertTrue(report["healthcheck"])
                 for service in ("web-init", "webserver", "ai-worker", "notification-worker", "inventory-worker", "report-worker", "airflow-init",
-                                "airflow-webserver", "airflow-worker", "airflow-scheduler"):
+                                "airflow-webserver", "airflow-worker", "airflow-scheduler", "airflow-dag-processor"):
                     app = services[service]
                     self.assertTrue(app["read_only"])
                     self.assertIn("ALL", app["cap_drop"])
@@ -99,10 +114,16 @@ class PackageTests(unittest.TestCase):
                         self.assertRegex(service["image"], r"@sha256:[0-9a-f]{64}$")
                     else:
                         self.assertTrue(service["image"].startswith("nightwatch-opencve/"))
-                for name in ("airflow-worker","airflow-scheduler","airflow-webserver"):
+                self.assertEqual(services["airflow-webserver"]["command"], ["api-server"])
+                self.assertEqual(services["airflow-dag-processor"]["command"], ["dag-processor"])
+                self.assertIn("AIRFLOW_ADMIN_PASSWORD", services["airflow-init"]["environment"])
+                for name in ("airflow-worker","airflow-scheduler","airflow-webserver","airflow-dag-processor"):
                     data = services[name]["environment"]
                     self.assertEqual(data["AIRFLOW__OPENCVE__WEB_BASE_URL"],url.geturl())
-                    self.assertNotIn("_AIRFLOW_WWW_USER_PASSWORD", data)
+                    self.assertNotIn("AIRFLOW_ADMIN_PASSWORD", data)
+                    self.assertRegex(data["AIRFLOW__API_AUTH__JWT_SECRET"], r"^[a-f0-9]{64}$")
+                    self.assertNotEqual(data["AIRFLOW__API_AUTH__JWT_SECRET"], data["AIRFLOW__API__SECRET_KEY"])
+                    self.assertEqual(data["AIRFLOW__CORE__EXECUTION_API_SERVER_URL"], "http://airflow-webserver:8080/execution/")
                 env.write_text(env.read_text().replace("FEED_STORAGE=full","FEED_STORAGE=packed"))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
                 for name in ("webserver","airflow-scheduler","airflow-worker"):

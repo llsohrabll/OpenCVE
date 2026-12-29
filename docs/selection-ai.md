@@ -13,6 +13,7 @@ Use this guide to answer three questions. Which events matter to my projects? Wh
 | Summarize future matches | [Projects](#projects) | Starts automatic model calls for the scope you approve. |
 | Compare an email with the evidence | [Persian intelligence](#persian-intelligence) | Opens private previews. |
 | See what failed or which prompt ran | [Activity](#activity) | Reads the organization's run history. |
+| Automate High and Critical email | [Notifications → Automation](notifications.md#automatic-ai-email) | Deliver validated AI summaries to a verified SMTP recipient with a dedicated rule. |
 | Approve a message | [Notifications → Review](notifications.md#review) | Approval can queue delivery to one specific recipient. |
 
 **For a first pilot**, pick one project with a narrow subscription. Run a seven-day preview, then a synthetic AI sample. Inspect one real record before enabling automatic drafts. Leave delivery rules off until you have a verified test recipient.
@@ -102,7 +103,7 @@ In **Preview only** or **Selected matches**, select one or more events. **Any se
 
 Find **AI Manager** in the sidebar under **Settings** or open `/admin/ai-manager/`. You need an active staff superuser account with an accepted owner or admin membership in the selected organization. If the entry appears but the page is unavailable, check both sets of permissions and the active organization.
 
-Each organization has its own endpoint, prompt versions, quota and history. The model connects through `ai-worker`. It can draft text. Delivery uses a separate worker, recipient authorization and, for AI text, human approval.
+Each organization has its own endpoint, prompt versions, quota and history. The model connects through `ai-worker`. It can draft text. A separate notification worker rechecks recipient authorization. AI text requires human approval unless you have explicitly enabled [automatic High and Critical email](notifications.md#automatic-ai-email).
 
 ### Connection
 
@@ -273,7 +274,7 @@ Open `/admin/ai-manager/?tab=activity`. Check the daily budget, queue, draft cou
 - [ ] The sample uses the synthetic record. The saved endpoint, model, prompt version and output are visible.
 - [ ] Inspecting a real record locally produces no AI job. A separately authorized preview creates an Activity entry.
 - [ ] A project enrolled for automation requests only has an active AI action and reviewer before the first live event.
-- [ ] Every AI delivery is reviewed for its specific destination. See [Notifications](notifications.md) for mailbox, bot and delivery checks.
+- [ ] Verify which destinations require individual review and which are authorized for [automatic AI email](notifications.md#automatic-ai-email). See [Notifications](notifications.md) for mailbox, bot and delivery checks.
 
 For isolated regression testing, run the following from `web/` with a disposable PostgreSQL test database. The test suites use synthetic records and mocked provider responses.
 

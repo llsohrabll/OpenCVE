@@ -27,6 +27,8 @@ def task_status(key, data, dag, ts, seeded):
     level = "healthy"
     if not dag or not dag["is_active"] or dag["has_import_errors"]:
         state, level = "Workflow unavailable", "critical"
+    elif dag["is_draining"]:
+        state, level = "Draining", "warning"
     elif dag["is_paused"]:
         state, level = ("Paused", "warning") if seeded else ("Initial setup", "disabled")
     elif not seeded and not weekly:
@@ -57,13 +59,16 @@ def task_status(key, data, dag, ts, seeded):
 
 
 def workflow(cursor, ts):
-    cursor.execute("""SELECT dag_id, is_paused, is_active, has_import_errors, next_dagrun_create_after
+    cursor.execute("""SELECT dag_id, is_paused, is_draining, NOT is_stale AS is_active,
+                             has_import_errors, next_dagrun_create_after
                       FROM dag WHERE dag_id IN ('opencve','sync_weaknesses')""")
     dags = {r["dag_id"]: dict(r, due=epoch(r["next_dagrun_create_after"])) for r in cursor.fetchall()}
     cursor.execute("""SELECT EXISTS(SELECT 1 FROM opencve_variables
                       WHERE right(name,15)='_initial_import' AND value->>'complete'='true')
                       OR EXISTS(SELECT 1 FROM opencve_cves) AS seeded""")
     seeded = cursor.fetchone()["seeded"]
+    # Airflow 3.4 stores every attempt in task_instance. Only the working
+    # set is current, including when a failed attempt is cleared for a retry.
     cursor.execute("""
         WITH runs AS (
           SELECT t.task_id,t.state,t.try_number,t.end_date,t.duration,d.data_interval_end,
@@ -71,7 +76,7 @@ def workflow(cursor, ts):
                  row_number() OVER (PARTITION BY t.task_id,t.state ORDER BY d.data_interval_end DESC) AS latest
           FROM task_instance t JOIN dag_run d USING(dag_id,run_id)
           WHERE t.dag_id IN ('opencve','sync_weaknesses') AND t.task_id=ANY(%s)
-          AND d.run_type='scheduled' AND d.data_interval_end IS NOT NULL)
+          AND t.working_set IS TRUE AND d.run_type='scheduled' AND d.data_interval_end IS NOT NULL)
         SELECT * FROM runs WHERE position=1 OR (state='success' AND latest=1)
     """, (list(TASKS),))
     tasks = {key: {} for key in TASKS.values()}
@@ -151,6 +156,16 @@ def deliveries(cursor, ts):
     return items
 
 
+def queue_status(cursor, ts):
+    cursor.execute("""SELECT min(queued_dttm) AS queued FROM task_instance
+                      WHERE state='queued' AND working_set IS TRUE""")
+    queued = epoch(cursor.fetchone()["queued"])
+    age = max(0, ts-queued) if queued else 0
+    return check("Airflow queue", "critical" if age > 900 else "warning" if age > 300 else "healthy",
+                 f"Oldest queued task {age} s" if queued else "No waiting jobs",
+                 "Check worker capacity and broker connectivity.", ts=ts)
+
+
 def inspect_database(dsn, ts, deep, with_coverage):
     start = time.monotonic()
     with closing(psycopg2.connect(dsn, connect_timeout=3, application_name="health-monitor",
@@ -169,18 +184,7 @@ def inspect_database(dsn, ts, deep, with_coverage):
             services = {"postgres": pg}
             result = {"services": services}
             try:
-                cur.execute("""SELECT (SELECT max(latest_heartbeat) FROM job WHERE job_type='SchedulerJob') AS beat,
-                              (SELECT min(queued_dttm) FROM task_instance WHERE state='queued') AS queued""")
-                row = cur.fetchone()
-                beat = epoch(row["beat"])
-                lag = max(0, ts-beat) if beat else None
-                queue = max(0, ts-epoch(row["queued"])) if row["queued"] else 0
-                services["scheduler"] = check("Airflow scheduler", "healthy" if lag is not None and lag < 90 else "critical",
-                                              f"Heartbeat {lag} s ago" if beat else "No heartbeat",
-                                              "Check scheduler logs and paused workflows.", ts=ts)
-                services["queue"] = check("Airflow queue", "critical" if queue > 900 else "warning" if queue > 300 else "healthy",
-                                          f"Oldest queued task {queue} s" if queue else "No waiting jobs",
-                                          "Check worker capacity and broker connectivity.", ts=ts)
+                services["queue"] = queue_status(cur, ts)
                 if deep:
                     result["tasks"] = workflow(cur, ts)
                     result["deliveries"] = deliveries(cur, ts)

@@ -164,8 +164,14 @@ def validate_config(blob):
         ensure(all(x.isfile() and x.size<=2**20 for x in archive))
         entries = archive.extractfile(".env").read().splitlines()
         keys={}
-        for key in ("DJANGO_SECRET_KEY","POSTGRES_PASSWORD","AI_SECRET_KEY","NOTIFY_SECRET_KEY",
-                    "FERNET_KEY","AIRFLOW_SECRET_KEY","PUBLIC_URL"):
+        required_keys = ["DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "AI_SECRET_KEY", "NOTIFY_SECRET_KEY",
+                         "FERNET_KEY", "AIRFLOW_SECRET_KEY", "PUBLIC_URL"]
+        # Retain compatibility with older Airflow 2 archives. The Airflow 3
+        # session signing key belongs to the archive, never the restore test.
+        compose = archive.extractfile("compose.yaml").read()
+        if b"AIRFLOW_JWT_SECRET" in compose or any(row.startswith(b"AIRFLOW_JWT_SECRET=") for row in entries):
+            required_keys.append("AIRFLOW_JWT_SECRET")
+        for key in required_keys:
             values=[row.partition(b"=")[2].strip() for row in entries if row.startswith(key.encode()+b"=")]
             ensure(len(values)==1 and values[0])
             if key in ("AI_SECRET_KEY","NOTIFY_SECRET_KEY","FERNET_KEY"):

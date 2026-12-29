@@ -1,4 +1,4 @@
-"""Assemble email and chat bodies from server-owned metadata and reviewed fields."""
+"""Assemble email and chat bodies from server-owned metadata and validated fields."""
 import re
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -119,6 +119,8 @@ def mail_card(data, draft):
         sections = []
     if data.get("notice") == "patch":
         summary = "مرجع جدیدی برای رفع این آسیب‌پذیری ثبت شده است. نسخهٔ اصلاحی را با اطلاعیهٔ سازنده تطبیق دهید. " + summary
+    if data.get("notice") == "auto_email":
+        sections.append(("نحوهٔ تهیه", "این خلاصه با هوش مصنوعی تهیه شده و بدون بازبینی انسانی ارسال شده است."))
     if data.get("notice") == "fallback":
         summary = "خلاصهٔ هوش مصنوعی در دسترس نیست. این پیام فقط حاوی اطلاعات ثبت‌شده است. " + summary
     subject = theme.marker + " " + theme.label + " | " + (heading if draft else cid)
@@ -133,7 +135,7 @@ def mail_card(data, draft):
 
 
 def build(target, items, *, preview=False, cadence=None):
-    """Items are (public record, approved draft or None) pairs."""
+    """Items are (public record, authorized draft or None) pairs."""
     c = target.channel
     is_digest = len(items) > 1
     plain, rich, chat = [], [], []

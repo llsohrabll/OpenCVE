@@ -7,7 +7,7 @@ import datetime
 import aiohttp
 import aiosmtplib
 import arrow
-from airflow.configuration import conf
+from airflow.sdk import conf
 
 from includes.constants import KB_LOCAL_REPO
 from includes.tasks.automations import get_report_period_window

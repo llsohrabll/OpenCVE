@@ -1,8 +1,7 @@
 from datetime import timedelta
 
 import pendulum
-from airflow.configuration import conf
-from airflow import DAG
+from airflow.sdk import DAG, CronDataIntervalTimetable, conf
 
 from includes.tasks.reports import summarize_reports, summarize_weekly_reports
 
@@ -20,7 +19,7 @@ start_date = pendulum.from_format(
 
 with DAG(
     "summarize_reports",
-    schedule="0 2 * * *",  # 2am UTC every day
+    schedule=CronDataIntervalTimetable("0 2 * * *", timezone="UTC"),  # 2am UTC every day
     start_date=start_date,
     catchup=True,
     max_active_runs=1,

@@ -1,20 +1,16 @@
 import json
 import re
 
-from airflow.models.baseoperator import BaseOperator
+from airflow.sdk import BaseOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from git.objects.commit import Commit
 
 from includes.constants import CVE_UPSERT_PROCEDURE, KB_LOCAL_REPO
 from includes.handler import DiffHandler
-from includes.utils import list_commits
+from includes.utils import data_interval, list_commits
 
 
 class ProcessKbOperator(BaseOperator):
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
-        self.hook = PostgresHook(postgres_conn_id="opencve_postgres")
-
     def process_diff(self, diff, commit_hash):
         handler = DiffHandler(diff, commit_hash)
         self.log.info("Checking file %s (%s)", handler.path, handler.diff.change_type)
@@ -31,7 +27,7 @@ class ProcessKbOperator(BaseOperator):
 
         return handler.format_cve()
 
-    def process_commit(self, commit: Commit):
+    def process_commit(self, commit: Commit, hook):
         commit_hash = commit.hexsha
         writes = 0
 
@@ -41,17 +37,15 @@ class ProcessKbOperator(BaseOperator):
                 continue
 
             self.log.info("Inserting %s data", cve_payload["cve"])
-            self.hook.run(sql=CVE_UPSERT_PROCEDURE, parameters=cve_payload)
+            hook.run(sql=CVE_UPSERT_PROCEDURE, parameters=cve_payload)
             writes += 1
         return writes
 
     def execute(self, context):
-        commits = list_commits(
-            logger=self.log,
-            start=context.get("data_interval_start"),
-            end=context.get("data_interval_end"),
-        )
+        start, end = data_interval(context)
+        commits = list_commits(logger=self.log, start=start, end=end)
 
+        hook = PostgresHook(postgres_conn_id="opencve_postgres")
         writes = 0
         revision = "unchanged"
         for commit in commits:
@@ -75,7 +69,7 @@ class ProcessKbOperator(BaseOperator):
             if not commit.parents:
                 return
 
-            writes += self.process_commit(commit)
+            writes += self.process_commit(commit, hook)
             revision = commit.hexsha[:12]
 
         # A health snapshot must never turn a completed import into a failed task.
@@ -83,7 +77,7 @@ class ProcessKbOperator(BaseOperator):
             path = KB_LOCAL_REPO.parent / ".kb-processed.json"
             temp = path.with_suffix(".tmp")
             temp.write_text(json.dumps({
-                "interval": int(context["data_interval_end"].timestamp()),
+                "interval": int(end.timestamp()),
                 "revision": revision, "writes": writes,
             }), encoding="utf-8")
             temp.replace(path)

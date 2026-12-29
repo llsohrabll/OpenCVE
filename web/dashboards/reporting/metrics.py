@@ -6,6 +6,7 @@ from math import ceil
 from statistics import median
 from django.db.models import Q
 from dashboards.ai.models import AIRun, AIDraftMatch
+from dashboards.notify import auto_email
 from dashboards.notify.models import Dispatch, AutomationMatch, NoticeReview
 from dashboards.operations import Finding, Event
 from dashboards.triage import CLOSED
@@ -127,7 +128,7 @@ def reviews(ctx):
     scope = dict(route__project__in=ctx["selected"],route__recipient__channel__organization=ctx["org"])
     span = dict(created_at__gte=ctx["start"], created_at__lt=ctx["end"])
     queue = AutomationMatch.objects.filter(**scope, state="waiting",action__startswith="ai_", route__active=True
-        ).select_related("route__project","route__reviewer","route__backup","route__recipient__channel").order_by("created_at")
+        ).exclude(action=auto_email.ACTION).select_related("route__project","route__reviewer","route__backup","route__recipient__channel").order_by("created_at")
     waiting = [[m.cve_id, m.route.project.name, label(m.route.reviewer),label(m.route.backup) if m.route.backup_id else "",
                 destination(m.route), m.created_at, m.action] for m in bounded(queue) if m.revision==m.route.revision]
     table(ctx,"waiting","Open review queue","CVE|Project|Reviewer|Backup|Destination|Waiting since|Action",waiting)

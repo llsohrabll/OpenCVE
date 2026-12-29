@@ -3,8 +3,7 @@ import asyncio
 import datetime
 
 import aiosmtplib
-from airflow.configuration import conf
-from airflow.decorators import task
+from airflow.sdk import conf, task
 
 from includes.utils import get_smtp_conf, get_smtp_message
 
@@ -29,15 +28,13 @@ async def send_email(smtp_conf, email):
 
 
 @task
-def run(params: dict, **context):
-    email_to = params["email"]
+def run(**context):
+    email_to = context["params"]["email"]
     smtp_conf = get_smtp_conf()
 
     logger.info("Sending an email to %s", email_to)
     # The settings dictionary may contain relay credentials. Keep it out of task logs.
 
-    loop = asyncio.get_event_loop()
-    loop.run_until_complete(send_email(smtp_conf, email_to))
-    loop.close()
+    asyncio.run(send_email(smtp_conf, email_to))
 
     logger.info("Email sent")

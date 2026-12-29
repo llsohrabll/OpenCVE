@@ -1,5 +1,15 @@
 # Nightwatch security upgrade
 
+## Nightwatch 1.1.0
+
+This release upgrades the bundled scheduler from Airflow 2.10.4 to [Apache Airflow 3.4.1](https://airflow.apache.org/docs/apache-airflow/3.4.1/release_notes.html). It changes the Airflow metadata schema, worker communication and workflow processing. Follow the [upgrade and rollback checklist](docs/installation.md#safe-upgrade-and-rollback) and [Apache's migration guidance](https://airflow.apache.org/docs/apache-airflow/3.4.1/installation/upgrading_to_airflow3.html).
+
+- **Rehearse the database change.** Test on an isolated copy with external delivery blocked. During cutover, drain active tasks and stop all old services before taking the final snapshot. Keep Airflow 2 and Airflow 3 off each other's queues and databases. Roll back with the original database, configuration, source and images.
+- **Preserve secrets.** Keep the original `.env` and `FERNET_KEY`. From the new checkout run `python3 deploy.py airflow-key` before `python3 deploy.py validate` to append the missing `AIRFLOW_JWT_SECRET`. Back up the revised file. Treat this signing secret like an administrator credential.
+- **Restrict API access.** The `airflow-webserver` service runs the API server for the private UI and worker execution. Keep its published port on loopback. Keep the existing FAB account and verify operator access after migration.
+- **Check the new processor.** Confirm [Airflow API, DAG processor, scheduler and worker health](docs/operations.md#check-airflow-health) and inspect the next scheduled import. Review any catch-up work before restoring delivery.
+- **Authorize automation separately.** Existing rules keep their review settings. [Automatic AI email](docs/notifications.md#automatic-ai-email) requires explicit enrollment for an approved project and SMTP recipient. Use a controlled mailbox for the first authorized delivery.
+
 ## Nightwatch 1.0.1
 
 This patch retains OpenCVE 3.1.0 as its base. Schedule a maintenance window for container replacement and the database migration. Use the [upgrade and rollback checklist](docs/installation.md#safe-upgrade-and-rollback) with the original Compose project name, volumes and secrets.
@@ -12,8 +22,8 @@ This patch retains OpenCVE 3.1.0 as its base. Schedule a maintenance window for 
 
 ## Before an upgrade
 
-1. Save the current release and image IDs. Back up the private environment file, database and repositories as described in the [installation guide](README.md#operations). Keep backups encrypted or restricted to the operator.
-2. Allow running workflows to finish. Test on a database copy first. Rebuild both application images with `python3 deploy.py build`. Apply the update with `python3 deploy.py up`, then run `python3 deploy.py check`. Keep the Compose project and data volumes unchanged.
+1. Record the current release, images and Compose project. Verify an [isolated restore](docs/operations.md#backup-and-recovery). Store backups and key material securely.
+2. Follow the [cutover sequence](docs/installation.md#switch-the-existing-installation) with existing volumes and configuration. On a populated system, `deploy.py install` and `deploy.py sync` can unpause workflows and restart authorized deliveries.
 3. Migration `projects.0013` normalizes supported legacy condition shapes to an OR of AND groups. It does not undo that rewrite on downgrade. Review custom automations and schedule settings before enabling them. To recover the original records, use the pre-upgrade backup.
 4. Review the active organization tokens and choose the narrowest scopes for each integration. New UI tokens require explicit scopes. Existing empty scope lists retain the original all-scopes behavior within their access mode. The API only manages ordinary members. Use the authorized organization interface for privileged role changes.
 5. Check pending email destinations. New and changed addresses require confirmation. Notifications with pending confirmations are skipped at delivery. Audit records omit new notification configuration values. Protect and review historic logs and backups separately.
@@ -24,8 +34,7 @@ This patch retains OpenCVE 3.1.0 as its base. Schedule a maintenance window for 
 - Set `TRUSTED_PROXY_IP` in the protected environment to the **single IP** that Nginx sees for that proxy. With a host proxy and Docker bridge this may be the Docker gateway. Verify it from the deployment topology. Recheck after network changes. By default only 127.0.0.1 is trusted. Without a trusted forwarding peer, clients may share a rate limit.
 - Login submissions, overview reads, analytics and API requests have separate limits. Excess requests return HTTP 429. Overview refresh contention returns 503 with a short retry interval. Clients should back off.
 - HTTPS enables one year of HSTS for this hostname. Subdomain coverage and preload are intentionally excluded. The app allows local scripts and response-specific nonces. Legacy CSS still uses inline styles. Templates must never copy the nonce onto user-provided HTML.
-- The scheduler UI is for operators on loopback only. Never publish it through the public proxy. The web and Airflow processes use a read-only root, dedicated writable paths and no added Linux capabilities. The per-container memory ceilings default to 2 GiB and 4 GiB. Adjust `WEB_MEMORY_LIMIT` and `AIRFLOW_MEMORY_LIMIT` after measuring the import workload.
-- Plan a separate Airflow 3 migration. [Airflow 2 has reached end of life](https://airflow.apache.org/docs/apache-airflow/stable/installation/supported-versions.html). The current package retains Airflow 2.10.4 with refreshed compatible dependencies. Rehearse database and DAG migration, worker changes, access control, monitoring, notification delivery and rollback on a full-size test host before switching production.
+- The web and Airflow processes use a read-only root, dedicated writable paths and no added Linux capabilities. The per-container memory ceilings default to 2 GiB and 4 GiB. Adjust `WEB_MEMORY_LIMIT` and `AIRFLOW_MEMORY_LIMIT` after measuring the import workload.
 
 ## Verification
 
@@ -33,11 +42,17 @@ Run the following checks from the checkout. The Django tests require an isolated
 
 ```sh
 python3 -m unittest discover -s tests
-(cd web && python manage.py test projects.test_security projects.test_api_docs dashboards.test_operations dashboards.test_console dashboards.test_reporting dashboards.test_report_queue monitoring.test_build_identity)
+(cd web && python manage.py test projects.test_security projects.test_api_docs dashboards.test_operations dashboards.test_console dashboards.test_reporting dashboards.test_report_queue dashboards.test_auto_smtp monitoring.test_build_identity monitoring.test_airflow)
 docker compose run --rm --no-deps -T airflow-scheduler python - < tests/verify_scheduler_security.py
 ```
 
-The scheduler checks use fake delivery and database objects. The Django suite also executes the scheduler SQL against temporary tables when run from the source checkout. Verify login, overview, Statistics, project reviews, local API documentation, monitoring and scheduled imports after deployment.
+The scheduler checks simulate provider calls. To include read-only SQL checks against a running disposable stack with migrations applied, use the following command.
+
+```sh
+docker compose exec -T -e NIGHTWATCH_TEST_SCHEDULER_DB=1 airflow-scheduler python - < tests/verify_scheduler_security.py
+```
+
+The Django suite also executes the scheduler SQL against temporary tables when run from the source checkout. Verify login, overview, Statistics, project reviews, local API documentation, monitoring and scheduled imports after deployment.
 
 ## Credential handling and operator recovery
 

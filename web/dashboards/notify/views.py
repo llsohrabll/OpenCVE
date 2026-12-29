@@ -25,7 +25,7 @@ from dashboards.governance.audit import log as journal
 from organizations.models import Membership, Organization
 from projects.models import Automation, Notification
 from users.models import User
-from . import automation_ui, forms, jobs, providers
+from . import auto_email, automation_ui, forms, jobs, providers
 from .models import Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, Suppression, NoticePulse, PROVIDERS, STATES
 
 TABS = {"channels":"Channels", "routing":"Routing", "automation":"Automation", "review":"Review", "history":"History"}
@@ -333,7 +333,7 @@ def reviews(ctx, user, params):
                                     state="ok").order_by("-created_at")
         if r.mode == "smart":
             from django.db.models import Exists, OuterRef
-            runs = runs.filter(Exists(r.decisions.filter(state="waiting", revision=r.revision,
+            runs = runs.filter(Exists(r.decisions.exclude(action=auto_email.ACTION).filter(state="waiting", revision=r.revision,
                 cve_id=OuterRef("cve_id"), evidence=OuterRef("evidence_hash"), event__gte=r.starts)))
         if params.get("run"):
             runs = runs.filter(pk=uid(params["run"]))

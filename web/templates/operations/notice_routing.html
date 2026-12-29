@@ -2,7 +2,7 @@
 <div class="ai-layout">
  <div class="ai-stack">
   <article class="op-box"><h2>Project routing</h2>
-  <p>Only CVEs that pass <a href="{% url 'selection' %}">Smart CVE selection</a> qualify. Immediate alerts and daily digests use catalog facts. AI summaries require an assigned reviewer for each destination.</p>
+  <p>Only CVEs that pass <a href="{% url 'selection' %}">Smart CVE selection</a> qualify. Immediate alerts and daily digests use catalog facts. AI summaries in Routing require a reviewer. To email validated High and Critical summaries automatically, <a href="?tab=automation&amp;preset=high-email">use the Automation preset</a>.</p>
   <small>Critical means CVSS 9.0 or higher. KEV means listed by CISA. Quiet hours delay all three modes. Factual rules include withdrawal corrections for prior recipients when the project tracks withdrawals.</small>
   {% if site_admin %}<a href="{% url 'ai_manager' %}?tab=projects">View project policies in AI Manager →</a>{% endif %}</article>
   {% for r in routes %}
