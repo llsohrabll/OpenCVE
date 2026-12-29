@@ -27,6 +27,22 @@ sudo systemctl show opencve-recovery.service -p Result -p ExecMainStatus
 3. Escrow a protected copy of `/etc/opencve-recovery/vault.key` separately from the archives. Restrict its file to root, mode 0600. Both directories should be mode 0700. Losing the key makes the archives unusable. Never commit it, paste it into a ticket or store it with the copied vault.
 4. Open **Backup & recovery**. Refresh until **Connected** appears. The timer checks for work roughly once per minute. Automatic backups start off. For trouble, check `sudo journalctl -u opencve-recovery.service -n 20`, storage, the health volume and the status of the web and database services.
 
+### Host permissions and upgrades
+
+The supplied unit explicitly uses `User=root` and `Group=root`. The agent checks that its effective user owns the vault and key, reads the protected application configuration, and controls the local Docker daemon to run backups and isolated restore checks. A service user with unrestricted Docker socket access would still have host-level authority. [Docker documents this privilege](https://docs.docker.com/engine/install/linux-postinstall/). Keep the agent on the trusted Docker host. If policy requires separation of duties, leave the timer disabled until a restricted Docker broker and separate key custody are available.
+
+The unit selects `unix:///var/run/docker.sock` and restricts new sockets to Unix domain sockets. It uses private devices and temporary files, blocks namespace creation and selected privileged system calls, and protects kernel settings and control groups. Only the vault is writable on the ordinary persistent filesystem. These restrictions apply to the agent process. The Docker daemon operates outside the unit and still has its own privileges. See [systemd execution controls](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html).
+
+To upgrade an existing agent, wait for the current capture or drill to finish. Review the installed paths and any `--full` setting. Reapply the intended values to the new unit, run the following from the checkout, and check its result before enabling scheduled work. Keep the existing key and archive directory. A missing success heartbeat calls for checking the journal and the local Docker socket first.
+
+```bash
+sudo systemd-analyze verify docker/opencve-recovery.service
+sudo install -m 0644 docker/opencve-recovery.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start opencve-recovery.service
+sudo systemctl show opencve-recovery.service -p User -p Group -p Result -p ExecMainStatus
+```
+
 ### Choose coverage and test recovery
 
 | Profile | Included | Dependencies during recovery |

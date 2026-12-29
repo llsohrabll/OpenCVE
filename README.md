@@ -1,30 +1,109 @@
-# Nightwatch
+# Nightwatch 1.0.0
 
-**[Open the illustrated handbook](docs/README.md)** for setup, analyst workflows and troubleshooting. Choose a [screen or route](docs/routes.md), [connect a mail relay or bot](docs/notifications.md), [configure AI](docs/selection-ai.md), or check [what was tested](docs/verification.md).
+**[Download Nightwatch 1.0.1 (ZIP)][download]** · [Release notes](https://github.com/llsohrabll/OpenCVE/releases/latest) · [Install](#install) · [Illustrated handbook](docs/README.md)
 
-For full-text search across the handbook, extract the repository ZIP and open `docs/index.html` in your browser. Keep the `images` and `examples` folders alongside it. GitHub shows the HTML source in its file viewer.
+Nightwatch is a self-hosted vulnerability monitor for internal security teams, built on OpenCVE 3.1.0. Follow the vendors and products you use, compare affected versions with installed software, and assign each finding to an analyst. The public feed shows catalog data. Your subscriptions, inventory and decisions stay in the signed-in workspace.
 
-See the [security upgrade guide](SECURITY-UPGRADE.md) for deployment changes, token scopes, backup and recovery steps, and the Airflow support status.
+> **Latest patch · 1.0.1**
+>
+> A dedicated worker prepares reports and exports in the background. Results are kept for five minutes. Sign in to view the interactive API documentation and OpenAPI schema.
 
-A self-hosted OpenCVE **3.1.0** distribution for an internal security team. This checkout contains the customized Django application, the Airflow workflows, Docker build files and an installer. A new host builds its own images. It does not need an existing OpenCVE server, a parent image from another installation or a key to another private repository.
+[![Nightwatch in dark mode. The 24-hour timeline shows hourly CVE counts by severity, with Windows, Linux and other ecosystem filters beside the selected record.](docs/images/overview.png)](docs/research.md)
 
-| Feature | Where to find it |
+*The feed opens on the last 24 hours. Select a bar to inspect its CVEs, or switch to seven days, 30 days or a custom window. All screenshots use training data.*
+
+## Features
+
+| Task | What you can do |
 | --- | --- |
-| Public CVE overview | `/overview/` with 24 hours selected by default, 7-day and 30-day presets, rolling windows and UTC dates up to 90 days |
-| Search and charts | Filter by ecosystem, vendor, product, title or CVE ID. Open a time interval, severity, CWE or EPSS band to inspect records. |
-| Analytics & reporting | [Compare projects, forecast workload and download Persian PDF or Excel reports](ANALYTICS.md) at `/analytics/` |
-| Company analytics | `/company/`, `/company/compare/` and `/company/kev/` after creating an organization and an accessible project |
-| Needs attention | `/attention/` opens after ordinary sign-in. Dashboard remains available in the sidebar. |
-| AI Manager | [Configure and verify an organization’s AI endpoint](AI-MANAGER.md) at `/admin/ai-manager/`. Review Persian samples and individual project CVEs. |
-| Persian intelligence | [Enable automatic drafts for selected projects](AI-MANAGER.md#automatic-persian-drafts) at `/admin/ai-manager/?tab=projects`. Inspect evidence, Persian analysis and message previews in `?tab=intelligence`. |
-| Backup & recovery | [Set up the host agent and test an isolated restore](RECOVERY.md) under **Settings → Backup & recovery**. Scheduled backups start off. |
-| Audit logs | [Inspect organization activity, export a filtered CSV and manage retention](RECOVERY.md#audit-logs) under **Settings → Audit logs**. |
-| Notifications | [Connect SMTP, Telegram and Bale](NOTIFICATIONS.md) in the sidebar. Verify recipients, route project events, review Persian drafts and track deliveries. |
-| Smart CVE selection | [Compare project matches and review selection rules](#smart-cve-selection) at `/selection/` |
-| Asset inventory | `/inventory/` with organization-managed imports and project access |
-| Account | `/login/`, signed-in password changes and MFA. Public signup and self-service password recovery are disabled. |
-| Appearance | Nightwatch branding, responsive navigation and a light or dark theme saved in the browser |
-| System health | Active staff superusers can review hardware, imports and incidents at [Administration → System health](#administrator-system-health). |
+| [Research a CVE](docs/research.md) | Search by vendor, product, title or CVE ID. Compare severity (CVSS), exploitation probability (EPSS) and known exploitation (CISA KEV). Review provider records and change history. |
+| [Monitor a project](docs/workspace.md#projects-and-subscriptions) | Start with the editable **Vendors** and **Products** projects. Create custom dashboards, save searches, tag results and manage project access. |
+| [Select important changes](docs/selection-ai.md#smart-cve-selection) | Preview a rule against project subscriptions before enabling it. Track new matches, KEV additions, severity changes and patch references. |
+| [Review affected assets](docs/triage.md) | Import CSV, CycloneDX or SPDX. Check version evidence, assign an owner, set deadlines and record remediation or risk acceptance. |
+| [Prepare Persian summaries](docs/selection-ai.md#ai-manager) | Connect an approved OpenAI-compatible endpoint, edit the system prompt and choose which projects can send CVEs for summarization. Review drafts alongside the evidence. |
+| [Send notifications](docs/notifications.md) | Set up SMTP, Telegram or Bale. Verify destinations, preview routing rules, approve drafts and review delivery history. |
+| [Report to your team](docs/reports.md) | Compare vendors, estimate alert volume and export a Persian PDF or an Excel workbook. |
+| [Operate and integrate](docs/operations.md) | Monitor resource use, feed imports and workers. Review audit logs, test recovery and connect scripts with [scoped API tokens](docs/api.md). |
+
+## Screenshots
+
+| [Compare vendors](docs/reports.md#compare-vendors) | [Review an asset](docs/triage.md#review-one-finding) |
+| --- | --- |
+| [![Microsoft and Cisco compared over 28 days, with a product breakdown and KEV counts](docs/images/compare.png)](docs/images/compare.png) | [![Asset review showing installed version, matching evidence, owner and due date](docs/images/finding.png)](docs/images/finding.png) |
+| **[Configure delivery](docs/notifications.md#channels)** | **[Build a monitoring report](docs/reports.md#build-a-weekly-monitoring-report)** |
+| [![Notification settings with separate email, Telegram and Bale connections](docs/images/channels.png)](docs/images/channels.png) | [![Monitoring report with project filters, coverage totals, critical CVEs and new KEV listings](docs/images/analytics.png)](docs/images/analytics.png) |
+
+## Install
+
+The ZIP includes the application, Airflow workflows, Docker build files, installer and offline handbook. The host builds the images and downloads the CVE feeds. You can run the catalog and triage workflows without configuring AI or outbound messaging.
+
+**Upgrading an existing instance?** Follow the [upgrade and rollback guide](docs/installation.md#safe-upgrade-and-rollback) and [security upgrade notes](SECURITY-UPGRADE.md) before changing files. The steps below assume a fresh host.
+
+### Prepare the host
+
+- Use Linux x86-64 or ARM64 with Docker Engine, Docker Compose v2.24 or newer, Git and Python 3.10 or newer.
+- Plan for roughly 8 CPU cores, 16 GB of RAM and 150–250 GB of expandable SSD storage for the full feeds. Actual usage depends on feed growth, logs and backups. Compare [full and packed storage](#choose-a-feed-storage-mode) before initialization.
+- Allow outbound HTTPS for Docker images, Debian and Python packages, GitHub and MITRE. For a disconnected network, arrange internal sources for these dependencies and feeds.
+
+[Download the release ZIP][download] and extract it into an empty directory. Open the extracted `OpenCVE` folder containing `deploy.py` and `compose.yaml` in a terminal. Choose [company deployment](#company-deployment) for a populated instance or [local preview](#local-preview-before-downloading-feeds) to inspect the interface before importing feeds.
+
+### Company deployment
+
+Configure [DNS and HTTPS](docs/installation.md#dns-and-https) first. Use a same-host reverse proxy to forward the original Host header to `127.0.0.1:8000`. Restrict access to your intended network. Anyone who reaches the site can view the feed and catalog without signing in.
+
+Replace `https://cve.example.org` with your own HTTPS origin, without a trailing slash.
+
+```bash
+python3 deploy.py init --url https://cve.example.org
+python3 deploy.py validate
+python3 deploy.py install
+python3 deploy.py admin
+```
+
+1. **Initialize.** `init` generates unique secrets and the first sync date in `.env`. Keep a protected backup outside the checkout. The installer preserves an existing file.
+2. **Verify and import.** `install` builds and starts the services, initializes Airflow, applies Django migrations, collects static files and checks the stack. It then imports the feeds and enables scheduled updates. The first import can take time. If a feed download stops, resolve the cause and run `python3 deploy.py sync` to resume.
+3. **Create your account.** `admin` prompts for the first application administrator. There is no shared application password. Open `https://cve.example.org/login/` on your domain and create the organization and first project. Review the [starter subscriptions](#default-monitoring-projects) before enabling alerts.
+
+Use `python3 deploy.py status` to inspect services and `python3 deploy.py check` to repeat the checks. The installer prints **Stack checks passed** when those checks succeed. Confirm **Initial catalog imported and update workflows enabled** separately for the data import. See [installation troubleshooting](docs/installation.md#installation-troubleshooting) if either step fails.
+
+### Local preview before downloading feeds
+
+For a new local installation, use the defaults. This preview starts the same stack with an empty database. It is also a useful deployment check before a large import.
+
+```bash
+python3 deploy.py init
+python3 deploy.py build
+python3 deploy.py up
+python3 deploy.py check
+```
+
+Browse to [the local overview](http://localhost:8000/overview/). Continue with `python3 deploy.py sync` and `python3 deploy.py admin`. For alternative ports, pass `--web-port 18000 --airflow-port 18080` to `init`.
+
+## Documentation
+
+Open the [illustrated handbook](docs/README.md) for examples or find a specific [page and route](docs/routes.md). For offline search, open `docs/index.html` in the extracted package, press **/** and type a phrase such as `anonymous SMTP`, `bot token` or `backup test`. Keep the `images` and `examples` folders alongside the HTML file.
+
+| For | Start here |
+| --- | --- |
+| Analysts | [Public overview](#public-overview) · [Selection rules](#smart-cve-selection) · [Inventory and triage](#asset-inventory-and-review) · [Sample imports](docs/README.md#files-to-practice-with) |
+| Team leads | [Company insights](docs/reports.md#company-overview) · [PDF and Excel exports](ANALYTICS.md) · [Audit logs](RECOVERY.md#audit-logs) |
+| Administrators | [Accounts and MFA](docs/workspace.md#sign-in-and-manage-an-account) · [AI Manager](AI-MANAGER.md) · [Notifications Center](#notifications-center) · [Legacy email](#legacy-email-notifications) |
+| Operators | [Network and access](#network-and-access) · [System health](#administrator-system-health) · [Maintenance commands](#operations) · [Backup and recovery](RECOVERY.md) · [Verification record](docs/verification.md) |
+
+## Default monitoring projects
+
+New organizations get two editable projects alongside the project you configure during onboarding.
+
+| Project | What it tracks |
+| --- | --- |
+| **Vendors** | All catalog products for 32 vendors, including Microsoft, Linux, Cisco, Fortinet, VMware and Red Hat. |
+| **Products** | 89 vendor and product pairs, including Microsoft IIS, React and its server packages, PHP, Linux kernel, OpenSSL, Windows Server, NGINX, PostgreSQL and Kubernetes. |
+
+The product list includes alternate catalog names so entries such as `facebook / react` and `react / react` both match. A CVE may appear in both projects. A match means the catalog lists a subscribed technology. Check the affected versions against your inventory.
+
+After upgrading an existing deployment, open **Projects** as an organization owner or admin and choose **Add Vendors and Products with subscriptions**. The button lists only missing projects. A project with a matching name, including a different capitalization, keeps its settings. You can edit subscriptions under each project's **Subscriptions** tab. To receive alerts, configure a notification and an automation for the desired project.
+
+The [default subscription lists](web/projects/services/defaults.py) use catalog identifiers. Subscriptions begin matching as the CVE import runs. Changes to the lists apply to newly created projects.
 
 ## Smart CVE selection
 
@@ -70,53 +149,13 @@ Expand **9 more ecosystems** for additional groups. Active staff superusers can 
 
 The inventory upgrade adds six tables and a concurrent index for the KEV timeline during web initialization. Preserve PostgreSQL, including imported asset data and decisions, in protected backups. No sample assets or new recipients are configured. To exercise the integration suite in an isolated test stack, run `python manage.py test dashboards.test_operations` with a disposable PostgreSQL service and permission to create a test database.
 
-## Install
-
-Use a fresh **Linux x86-64 or ARM64** host with Docker Engine, Docker Compose v2.24 or newer, Git and Python 3.10 or newer. Keep all commands in the repository root. Allow space for five full data repositories, PostgreSQL, images, working files and backups. For planning, start with 8 CPU cores, 16 GB RAM and 150–250 GB of expandable SSD storage. Capacity depends on feed growth and retention.
-
-The first build needs outbound HTTPS for the official Docker images, Debian packages and Python downloads. Synchronization needs GitHub and MITRE. This is a standalone source package with online builds and live feeds. Fully disconnected installations need an internal source for images, packages and data.
-
-### Company deployment
-
-Create an internal DNS name and arrange for a TLS reverse proxy on the same host. Replace the illustrative hostname with your own. Clone with an identity that has read access, or extract an archive of the repository.
-
-```bash
-git clone git@github.com:llsohrabll/OpenCVE.git
-cd OpenCVE
-python3 deploy.py init --url https://cve.example.org
-python3 deploy.py validate
-python3 deploy.py install
-python3 deploy.py admin
-```
-
-`init` writes unique secrets and the first sync date to the ignored `.env`. It refuses to overwrite an existing file. Store a protected backup. SMTP values in `.env` serve legacy Airflow actions and incident alerts. Configure Notifications Center connections in the admin interface after installation. For another host, generate a fresh environment unless restoring a backup.
-
-`install` builds both custom images, starts the Compose services, initializes Airflow, migrates Django, collects static files and checks the web, proxy, database, cache and workflow imports. It then clones the full data feeds, imports the catalog and enables the four scheduled workflows. Leave time for the first import. The feeds are large. Repeating `sync` after a failed download or import is supported. A completed import is marked in PostgreSQL.
-
-`admin` interactively creates a verified OpenCVE administrator. It never writes the chosen password into this repository. Open `https://cve.example.org/login/`, create the organization and first project during onboarding, and subscribe to the products you manage. This is a clean deployment. Users, subscriptions, project data, dashboards saved by users, and existing credentials are not copied from an earlier installation.
-
-### Default monitoring projects
-
-New organizations get two editable projects alongside the project you configure during onboarding.
-
-| Project | What it tracks |
-| --- | --- |
-| **Vendors** | All catalog products for 32 vendors, including Microsoft, Linux, Cisco, Fortinet, VMware and Red Hat. |
-| **Products** | 89 vendor and product pairs, including Microsoft IIS, React and its server packages, PHP, Linux kernel, OpenSSL, Windows Server, NGINX, PostgreSQL and Kubernetes. |
-
-The product list includes alternate catalog names so entries such as `facebook / react` and `react / react` both match. A CVE may appear in both projects. A match means the catalog lists a subscribed technology. Check the affected versions against your inventory.
-
-After upgrading an existing deployment, open **Projects** as an organization owner or admin and choose **Add Vendors and Products with subscriptions**. The button lists only missing projects. A project with a matching name, including a different capitalization, keeps its settings. You can edit subscriptions under each project's **Subscriptions** tab. To receive alerts, configure a notification and an automation for the desired project.
-
-The [default subscription lists](web/projects/services/defaults.py) use catalog identifiers. Subscriptions begin matching as the CVE import runs. Changes to the lists apply to newly created projects.
-
-### Upgrade an existing deployment
+## Upgrade an existing deployment
 
 New installations use the Compose project name `nightwatch-opencve`. Before replacing an older checkout, run `docker compose ls` and note the existing project name. Preserve the existing `.env` and set `COMPOSE_PROJECT_NAME` in it to that exact name so Compose reuses the original volumes. Keep the existing feed storage mode. Back up the data before upgrading, then run `python3 deploy.py build`, `python3 deploy.py up` and `python3 deploy.py check`.
 
-### Choose a feed storage mode
+## Choose a feed storage mode
 
-The default `full` mode uses Git checkouts with upstream history. If the disk cannot hold a duplicate working tree for every vendor, choose `packed` during initialization. Use this command in place of the previous `init` command, then run `validate`, `install` and `admin` as usual.
+The default `full` mode uses Git checkouts with upstream history. If the disk cannot hold a duplicate working tree for every vendor, choose `packed` during initialization. Use this command in place of the [company deployment](#company-deployment) initialization step, then run `validate`, `install` and `admin` as usual.
 
 ```bash
 python3 deploy.py init --url https://cve.example.org --feed-storage packed
@@ -125,19 +164,6 @@ python3 deploy.py init --url https://cve.example.org --feed-storage packed
 Packed mode runs the same services and imports the current catalog from all publication years. It checks out the full current OpenCVE KB with the latest 96 commits. It downloads the current NVD, MITRE, Red Hat and Vulnrichment snapshots as Git objects. The CVE detail page reads these JSON records locally with `git cat-file`. Hourly updates advance each provider branch without unpacking a second copy of the files.
 
 Keep `FEED_STORAGE` unchanged for the lifetime of the repositories volume. The initial local history is shorter in packed mode. Both modes accumulate Git history, Airflow logs and database records over time. Monitor free space and inodes with `df -h` and `df -i`. The installer checks a minimum amount of free space before each clone. Actual download sizes vary. Use expandable storage in production.
-
-### Local preview before downloading feeds
-
-On a different, fresh checkout, use the local defaults. This preview starts the same stack with an empty database. It is also a useful deployment check before a large import.
-
-```bash
-python3 deploy.py init
-python3 deploy.py build
-python3 deploy.py up
-python3 deploy.py check
-```
-
-Browse to [the local overview](http://localhost:8000/overview/). Continue with `python3 deploy.py sync` and `python3 deploy.py admin`. For alternative ports, pass `--web-port 18000 --airflow-port 18080` to `init`.
 
 ## Network and access
 
@@ -189,7 +215,7 @@ For implicit TLS on port 465 use `SMTP_STARTTLS=false` and `SMTP_IMPLICIT_TLS=tr
 3. In the OpenCVE project, configure subscriptions and an email notification. Confirm the recipient if prompted.
 4. In **Automations**, attach the notification as an action to an alert or scheduled report. Try a high-severity alert and a daily summary first.
 
-Mail is unconfigured until a relay is provided. Password recovery stays disabled. AI report summaries have no provider credentials configured. The normal CVE pipeline runs without an LLM.
+Mail is unconfigured until a relay is provided. Password recovery stays disabled. AI report summaries have no provider credentials configured. The catalog continues to update without a language model.
 
 ## Administrator system health
 
@@ -241,6 +267,8 @@ To stop telemetry without losing the volume, run `docker compose stop health-mon
 
 ## Operations
 
+The `report-worker` service prepares analytics and exports in the background. If a report stays queued, check `docker compose logs --tail 100 report-worker` and the [report troubleshooting guide](docs/reports.md#troubleshooting-reports).
+
 | Command | Purpose |
 | --- | --- |
 | `python3 deploy.py status` | List running services |
@@ -260,12 +288,14 @@ umask 077
 docker compose exec -T postgres pg_dump -U opencve -Fc opencve > "../opencve-$(date -u +%Y%m%dT%H%M%SZ).dump"
 ```
 
-Test restores on an isolated host. Preserve the same Compose project name when reusing volumes. `docker compose down -v` destroys the volumes. Avoid using it for an upgrade. To update the customized app, test a new release on a separate host, then run `build`, `up` and `check`. The upstream installer can replace custom images and is not part of this package.
+Test restores on an isolated host. Preserve the same Compose project name when reusing volumes. `docker compose down -v` destroys the volumes. Avoid using it for an upgrade. To update the customized app, test a new release on a separate host, then run `build`, `up` and `check`. Use the bundled `deploy.py` for this distribution. Running the upstream installer can replace the customized images.
 
 ## Reproducibility and validation
 
 - Application and workflow sources are included here, based on [OpenCVE v3.1.0](https://github.com/opencve/opencve/tree/ac23bab8eca24c6bc5476c3e34f175a04c022b91). The original license is included in [LICENSE](LICENSE). Review its additional use grant before offering the service to third parties.
 - Each Docker base and infrastructure image uses a SHA-256 digest. The two `requirements.lock` files pin Linux Python 3.12 packages with hashes. The corresponding `requirements.txt` and `constraints.txt` files document resolver inputs. Keep the lock files synchronized when updating dependencies.
 - The application source and Python versions are pinned. Live CVE data, generated secrets, installation timestamps and Debian packages can vary, so image bytes may differ across builds.
-- Run `python3 -m unittest discover -s tests -v` for source, configuration, secret generation and Compose tests. The GitHub Actions workflow **Verify clean Docker install** runs on demand. It builds both images, checks a clean database and tests private pages using a rolled-back account. It skips full feed downloads and real email.
+- Run `python3 -m unittest discover -s tests -v` for source, configuration, secret generation and Compose tests. The GitHub Actions workflow **Verify clean Docker install** runs on demand and on pushes to `verify/nightwatch-*` branches. It builds both images, compares the running web source with the checkout, checks a clean database and tests private pages using a rolled-back account. It skips full feed downloads and real email.
 - The [Inter font license](web/static/nightwatch/INTER-LICENSE.txt) and upstream attributions remain in this distribution.
+
+[download]: https://github.com/llsohrabll/OpenCVE/releases/latest/download/Nightwatch-1.0.1.zip

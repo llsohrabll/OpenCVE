@@ -22,6 +22,9 @@ class Command(BaseCommand):
             ("/login/", 200, b"nw-login"),
             ("/settings/login/", 200, b"nw-login"),
             ("/company/", 302, b""),
+            ("/api/v2/docs/", 403, b""),
+            ("/api/v2/docs/?script=", 403, b""),
+            ("/api/v2/schema/", 403, b""),
         ]
         for path, code, marker in checks:
             response = client.get(path, secure=True)

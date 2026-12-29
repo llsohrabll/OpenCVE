@@ -129,7 +129,12 @@ class Controls(TestCase):
     def test_report_and_ai_audited(self):
         prompt="پیش نویس محرمانه برای آزمون " * 8
         self.client.post(reverse("ai_manager"),dict(org=self.org.pk,revision=0,action="prompt",text=prompt,reason="private reason"))
-        result=self.client.get(reverse("reporting"),dict(project=self.project.pk,org=self.org.pk,format="xlsx"))
+        from dashboards.reporting.queue import run_next
+        params = dict(project=self.project.pk,org=self.org.pk,format="xlsx")
+        for _ in range(2):
+            self.assertEqual(self.client.get(reverse("reporting"),params).status_code,202)
+            self.assertTrue(run_next())
+        result=self.client.get(reverse("reporting"),params)
         self.assertEqual(result.status_code,200)
         entries=audit.journal(self.org)
         self.assertTrue(entries.filter(additional_data__code="prompt").exists())

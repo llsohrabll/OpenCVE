@@ -21,6 +21,7 @@ from authorization.querysets import accessible_projects
 from cves.constants import PRODUCT_SEPARATOR as SEP
 from cves.models import Cve
 from dashboards import inventory
+from dashboards.selection import SelectionLimit
 from dashboards.ecosystems import ECOSYSTEMS
 from dashboards.evidence import RESULTS
 from dashboards.operations import Asset, Finding, ImportBatch, Policy, RuleSet
@@ -47,8 +48,11 @@ def private(view):
         if request.method=="POST" and request.POST.get("org")!=str(org.pk):
             return HttpResponse("Organization changed. Reload before saving.",status=409)
         projects=accessible_projects(request.user,org).filter(active=True)
-        return view(request,dict(org=org,admin=is_org_admin_or_owner(membership),projects=projects,
-                                 today=now().date()),*args,**kwargs)
+        try:
+            return view(request,dict(org=org,admin=is_org_admin_or_owner(membership),projects=projects,
+                                     today=now().date()),*args,**kwargs)
+        except SelectionLimit:
+            return HttpResponse("Preview too large. Choose a shorter period or a smaller project.", status=422)
     return inner
 
 

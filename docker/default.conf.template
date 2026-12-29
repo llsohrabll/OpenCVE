@@ -12,6 +12,7 @@ map $uri $overview_key {
     / $binary_remote_addr;
     ~^/(overview|cve)/?$ $binary_remote_addr;
 }
+map $uri $report_key { default ""; ~^/(analytics|selection)(/|$) $binary_remote_addr; }
 map $uri $api_key { default ""; ~^/api/ $binary_remote_addr; }
 map "$request_method:$uri" $login_key {
     default "";
@@ -19,6 +20,7 @@ map "$request_method:$uri" $login_key {
 }
 limit_req_zone $login_key zone=login:2m rate=10r/m;
 limit_req_zone $overview_key zone=overview:4m rate=2r/s;
+limit_req_zone $report_key zone=reports:2m rate=2r/s;
 limit_req_zone $api_key zone=api:4m rate=10r/s;
 # Keep confirmation, invitation and unsubscribe tokens out of proxy logs.
 map $uri $log_path {
@@ -62,6 +64,7 @@ server {
     location / {
         limit_req zone=login burst=6 nodelay;
         limit_req zone=overview burst=10 nodelay;
+        limit_req zone=reports burst=12 nodelay;
         limit_req zone=api burst=40 nodelay;
         resolver 127.0.0.11 valid=10s ipv6=off;
         set $backend webserver:8000;

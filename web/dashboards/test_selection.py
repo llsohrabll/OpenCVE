@@ -52,6 +52,13 @@ class SmartSelectionTests(TestCase):
         return self.client.post(self.url, {"org": self.org.pk, "confirm": response.context["confirm"],
                                 "project": [p.pk for p in response.context["reviewing"]]})
 
+    def test_preview_budget_does_not_silently_truncate_or_change_rules(self):
+        with patch("dashboards.selection.PREVIEW_LIMIT", 1):
+            response = self.client.get(self.url, {"project": [self.product.pk, self.vendor.pk]})
+            self.assertContains(response, "Preview too large", status_code=422)
+            self.assertEqual(self.client.get(self.url, {"project": self.vendor.pk}).status_code, 200)
+        self.assertFalse(SelectionPolicy.objects.exists())
+
     def test_comparison_has_no_side_effects_and_escapes_catalog(self):
         Project.objects.create(organization=self.org, name="Empty")
         Project.objects.create(organization=self.org, name="Paused", active=False)

@@ -11,6 +11,7 @@ from dashboards.ai.models import AIRun
 from dashboards.notify import jobs, smart
 from dashboards.notify.models import NoticeRoute, Dispatch
 from projects.models import Automation, Notification
+from . import queue
 
 
 def band(row):
@@ -72,9 +73,9 @@ def scopes(ctx):
     for model in (Notification, Automation):
         enabled.update(model.objects.filter(project__in=projects, is_enabled=True).values_list("project_id",flat=True))
     if ctx["mode"] == "saved":
-        for r in NoticeRoute.objects.filter(project__in=projects, mode="smart",
+        for r in queue.bounded(NoticeRoute.objects.filter(project__in=projects, mode="smart",
                 recipient__channel__organization=ctx["org"]).select_related("project__selection_policy",
-                "recipient__channel__operator","reviewer","backup","owner").order_by("pk"):
+                "recipient__channel__operator","reviewer","backup","owner").order_by("pk")):
             blocker = ""
             try:
                 jobs.eligible(r, jobs.assignee(r))
@@ -109,13 +110,13 @@ def forecast(ctx, report):
     if ep and ctx["admin"]:
         runs = AIRun.objects.filter(endpoint=ep, project__in=ctx["selected"], kind="preview", cve_id__in=ids)
         today = stamp.replace(hour=0,minute=0,second=0,microsecond=0)
-        attempts.update(runs.filter(created_at__gte=today).exclude(origin="shared").values_list("cve_id",flat=True))
-        for run in runs.filter(revision=ep.revision, prompt_version=ep.prompt_version, signature=ep.verified,
-                state="ok", draft__has_key="analysis_fa").only("cve_id","draft","evidence_hash","material_hash"):
+        attempts.update(queue.bounded(runs.filter(created_at__gte=today).exclude(origin="shared").values_list("cve_id",flat=True)))
+        for run in queue.bounded(runs.filter(revision=ep.revision, prompt_version=ep.prompt_version, signature=ep.verified,
+                state="ok", draft__has_key="analysis_fa").only("cve_id","draft","evidence_hash","material_hash")):
             prior[run.cve_id].append(run)
     if ctx["mode"]=="saved":
-        for d in Dispatch.objects.filter(route__project__in=ctx["selected"],channel__organization=ctx["org"],
-                cve_id__in=ids).exclude(unique_key=None).select_related("review"):
+        for d in queue.bounded(Dispatch.objects.filter(route__project__in=ctx["selected"],channel__organization=ctx["org"],
+                cve_id__in=ids).exclude(unique_key=None).select_related("review")):
             existing[d.unique_key] = d
     ctx["quota"] = ai.budget(ep) if ep and ctx["admin"] else None
     results = []
@@ -130,6 +131,8 @@ def forecast(ctx, report):
             local = replace(row, matches=[match], latest=max(match["event_times"].values()))
             keys = {k for k in selection.strings(row.cve.vendors) if selection.label(k) in match["keys"]}
             for route, blocked in routes[p.pk]:
+                if len(results) >= queue.MAX_ROWS:
+                    raise queue.TooLarge
                 action, reason = smart.decide(route, local, data, keys)
                 if blocked:
                     action, reason = "off", blocked

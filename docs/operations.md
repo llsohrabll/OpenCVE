@@ -6,6 +6,7 @@ Start here if CVEs stopped arriving, an alert did not reach its recipient, or yo
 
 | Question | Where to start | Access in the shipped roles |
 | --- | --- | --- |
+| Which web release is running? | [Web build](#verify-the-installed-web-build) | Active staff superuser |
 | Is the host running out of RAM or storage? | [System health → Overview](#system-health) | Active staff superuser |
 | Can the server reach each CVE feed? | [CVE sources](#cve-sources) | Active staff superuser |
 | Are the scheduler and workers keeping up? | [Services](#services) · [Scheduled jobs](#scheduled-jobs) | Staff superuser for health, separate Airflow operator account for task details |
@@ -32,6 +33,30 @@ docker compose exec -T health-monitor python -m monitoring.runner check
 ```
 
 The last command checks for a sample less than 180 seconds old. It returns an exit status and performs no additional probes. If there is no first sample, check `health-monitor`, the shared volume, available bytes and inodes, and the Linux counter mounts. Keep one collector per installation.
+
+### Verify the installed web build
+
+On **Administration → System health**, expand **Nightwatch 1.0.1 · Web build** under the heading. The release identifies the Nightwatch package. The SHA-256 value identifies the web source used to build the running web image. Both appear even when the collector has yet to record a sample. An active staff superuser can read them.
+
+1. Obtain the exact release ZIP or check out the approved tag. Keep the release asset checksum and the commit ID in your deployment record. For a Git checkout, record the output of `git rev-parse HEAD`. A ZIP installation works without a Git history.
+2. From the clean extracted `OpenCVE` directory or Git root, calculate the expected web source fingerprint. Use the same command after applying any approved branding changes.
+3. From the active Compose directory, compare that expected fingerprint with the stamped value and the one on System health. Also record the running Docker image ID and its version label.
+
+```bash
+# Reviewed source directory
+python3 -I web/monitoring/build_identity.py
+
+# Running deployment directory
+docker compose exec -T webserver cat /app/opencve/web-source.sha256
+docker inspect --format '{{.Image}}' "$(docker compose ps -q webserver)"
+docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(docker compose ps -q webserver)"
+```
+
+The two fingerprint commands should print the same 64 hexadecimal characters. The Docker image ID and the ZIP checksum identify different objects and will differ. **Build fingerprint unavailable** means the image has no valid stamp. Check the image version and rebuild from the reviewed source. Do not copy a fingerprint from another installation.
+
+The image build hashes the sorted relative paths and exact bytes of web source files, templates, prompts, packaged assets and dependency lists. Line endings affect this comparison. The fingerprint excludes the scheduler, Compose configuration, host environment, feed records and database. It records build inputs. It cannot authenticate the release publisher or detect changes to a running container after the build.
+
+**Keeping a private brand.** Store local templates, styles and logos as reviewed changes in a private branch or versioned patch set. Record the base commit, the overlay revision and the expected fingerprint of the combined source. Keep credentials and internal deployment settings outside the patch. Reapply the same overlay to the next release in a clean checkout, review conflicts, rebuild and verify the image before switching traffic. Keep the previous image ID and matching overlay for rollback.
 
 ### Reading the overview
 

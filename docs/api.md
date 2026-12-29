@@ -29,6 +29,10 @@ Start with the exact external URL of your installation, for example `https://cve
 | Current REST endpoints | `/api/v2/…` | Organization Bearer tokens, resource scopes, JSON data and structured errors. |
 | Legacy REST endpoints | `/api/…` | Read-only compatibility interface. [See the route differences](#legacy-api-v1). |
 
+Sign in to Nightwatch with an active account. Follow **API documentation** in the footer of a signed-in catalog page or open the Swagger URL in the same browser. The UI, its initialization script and the schema require your web session. An organization token by itself cannot open these pages. Anonymous requests return **403**. Reauthenticate after your session expires.
+
+For an offline client generator, open `/api/v2/schema/?format=json` while signed in and save the response as a local file. Keep the saved schema within your team. Use **Authorize** in Swagger with a scoped organization token when calling data endpoints. Signing in to read the documentation grants no API data access by itself.
+
 The two documentation URLs end with a slash. Most **data endpoints omit the trailing slash**. The schema declares `/api/v2` as its server path. If your client generator already includes that prefix, use `/cves` as the operation path.
 
 The API covers the native catalog, organization, project, subscription, tracker, notification, automation, execution, audit and report resources below. Use the web console for [Smart CVE selection and AI Manager](selection-ai.md), asset reviews, organization-wide notification channels, analytics exports and backup requests. Their HTML forms have a different session and permission model.
@@ -360,7 +364,7 @@ V2 usually returns an `error` object with a machine-readable `code` and explanat
 
 ### Swagger UI loads a blank page
 
-Check `/api/v2/schema/` directly with `Accept: application/json`. An HTML response from `/api/v2/docs/` proves that the page shell was served. Rendering the controls also needs its static assets and JavaScript initializer. A browser content security policy can block that initializer. Check the browser console and network panel for blocked scripts or missing assets. Keep the policy in place and use the schema and terminal examples while diagnosing rendering.
+Check `/api/v2/schema/?format=json` in the same signed-in browser. If you see 403, sign in again and check that the reverse proxy forwards session cookies on these routes. Keep all three documentation responses out of shared caches. An HTML response from `/api/v2/docs/` proves that the page shell was served. Rendering the controls also needs its static assets and JavaScript initializer. A browser content security policy can block that initializer. Check the browser console and network panel for blocked scripts or missing assets. Keep the policy in place and use the schema and terminal examples while diagnosing rendering.
 
 Swagger authorization is configured without persistence. Reloading can clear it. Avoid entering privileged tokens in shared browser sessions or external schema viewers. For a support ticket, record the method, sanitized path, timestamp, status and error code. Remove credentials, recipient addresses and private configuration before sharing.
 

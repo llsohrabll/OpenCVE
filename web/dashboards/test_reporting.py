@@ -11,7 +11,7 @@ from dashboards.ai.models import AIRun
 from dashboards.models import SelectionPolicy
 from dashboards.notify import jobs, providers
 from dashboards.notify.models import NoticeRoute, Dispatch
-from dashboards.reporting import engine, tracking
+from dashboards.reporting import engine, tracking, queue
 from dashboards.reporting.models import DeliveryDay, ReviewAssignment
 from projects.models import Project
 from users.models import User
@@ -30,7 +30,13 @@ class Reports(TestCase):
     run_for = fx.AutomationTests.run_for
 
     def get(self,**params):
-        return self.client.get(reverse("reporting"), {"org":self.org.pk,**params})
+        # Exercise the same two-stage request and worker path used by a browser.
+        for _ in range(3):
+            response = self.client.get(reverse("reporting"), {"org":self.org.pk,**params})
+            if response.status_code != 202:
+                return response
+            self.assertTrue(queue.run_next())
+        self.fail("Report did not complete")
 
     def second(self):
         other = Project.objects.create(organization=self.org, name="Vendors",

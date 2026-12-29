@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.urls import include, path
+from django.views.decorators.cache import never_cache
 from opencve.api.v2.openapi import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework_nested import routers
 
@@ -84,10 +85,10 @@ urlpatterns = [
     path("api/", include(weaknesses_router.urls)),
     # API v2 routes
     path("api/v2/", include("opencve.api.v2.urls")),
-    path("api/v2/schema/", SpectacularAPIView.as_view(), name="api-v2-schema"),
+    path("api/v2/schema/", never_cache(SpectacularAPIView.as_view()), name="api-v2-schema"),
     path(
         "api/v2/docs/",
-        SpectacularSwaggerView.as_view(url_name="api-v2-schema"),
+        never_cache(SpectacularSwaggerView.as_view(url_name="api-v2-schema")),
         name="api-v2-docs",
     ),
 ]

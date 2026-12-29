@@ -42,11 +42,11 @@
 @media(max-width:850px){.ar .ar-split{display:block}.ar .ar-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ar .ar-kpis strong{font-size:24px}.ar .ar-kpis a{padding-left:8px}.ar .ar-filters>*{min-width:0}.ar .checks{flex-basis:100%}}
 </style>
 <section class="content ops ar">
-{% if not selected %}<h2>No reportable projects</h2><p>Select an organization with an active project and permission to view project notifications.</p>
+{% if not selected and not status_text %}<h2>No reportable projects</h2><p>Select an organization with an active project and permission to view project notifications.</p>
 {% else %}
 <header>
 <div class="ar-flex"><div><span class="num">{{ org.name }} / Security operations</span><h2>Monitoring report</h2></div>
-<nav><a href="?{{ query }}&amp;format=pdf" class="op-btn">PDF · فارسی</a><a href="?{{ query }}&amp;format=xlsx" class="op-btn">Excel ↓</a></nav></div>
+{% if not status_text %}<nav><a href="?{{ query }}&amp;format=pdf" class="op-btn">PDF · فارسی</a><a href="?{{ query }}&amp;format=xlsx" class="op-btn">Excel ↓</a></nav>{% endif %}</div>
 <form class="ar-filters" method="get">
 <input type="hidden" name="org" value="{{ org.pk }}"><input type="hidden" name="apply" value="1">
 <div class="checks"><span class="num">Projects</span><div class="ar-flex" style="justify-content:flex-start">{% for p in available %}<label><input type="checkbox" name="project" value="{{ p.pk }}"{% if p in selected %} checked{% endif %}>{{ p.name }}</label>{% endfor %}</div></div>
@@ -54,7 +54,44 @@
 <label>Time zone<select name="tz">{% for value in zones %}<option{% if value == tz %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
 <label>Forecast<select name="mode">{% for value,text in modes.items %}<option value="{{ value }}"{% if value == mode %} selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
 <button class="op-btn">Apply</button></form>
-<div class="ar-flex"><small>{{ period_label }} · {{ tz }}<br>Prior {{ prior_label }}</small><small>Last successful import · {{ sync|date:"d M Y H:i"|default:"Unknown" }}<br>History gaps · {{ missing }} current / {{ earlier_missing }} prior</small></div>
+{% if status_text %}
+</header>
+<article role="status" aria-live="polite">
+<h3>{{ status_text }}</h3>
+{% if waiting_for %}
+<p id="report-progress">You can keep working while this runs. This page checks progress automatically.</p>
+<a class="op-btn" href="{{ request.get_full_path }}">Check now</a>
+<script nonce="{{ request.csp_nonce }}">
+(() => {
+  const url = new URL(location.href);
+  url.searchParams.set("poll", "{{ waiting_for|escapejs }}");
+  const hint = document.getElementById("report-progress");
+  let remaining = 120;
+  async function check() {
+    try {
+      const result = await fetch(url, {cache: "no-store", credentials: "same-origin", redirect: "error"});
+      if (result.status === 204 || result.status === 409) {
+        hint.textContent = "Loading the result. If your download has started, you can return to the report.";
+        {% if request.method == 'POST' %}location.replace(location.pathname + location.search);
+        {% else %}location.reload();{% endif %}
+        return;
+      }
+      if (result.status === 202 && --remaining > 0) {
+        setTimeout(check, 5000);
+        return;
+      }
+    } catch (error) {}
+    hint.textContent = "Automatic checks stopped. Choose Check now to resume, or ask your administrator to check the reporting worker.";
+  }
+  setTimeout(check, 2000);
+})();
+</script>
+{% endif %}
+{% if form.errors %}{{ form.errors }}{% endif %}
+<a class="op-btn" href="{% url 'reporting' %}?{{ query }}">Return to report</a>
+</article>
+{% else %}
+<div class="ar-flex"><small>{{ period_label }}  · {{ tz }}<br>Prior {{ prior_label }}</small><small>Last successful import · {{ sync|date:"d M Y H:i"|default:"Unknown" }}<br>History gaps · {{ missing }} current / {{ earlier_missing }} prior</small></div>
 <nav class="jump"><a href="#work">Workload</a><a href="#delivery">Delivery</a><a href="#exposure">Risk &amp; decisions</a><a href="#records">Source records</a></nav>
 </header>
 <article>
@@ -126,6 +163,7 @@
 <nav>{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}#records">← Previous</a>{% endif %}Page {{ page.number }} of {{ page.paginator.num_pages }}{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}#records">Next →</a>{% endif %}</nav>
 <small>Downloads include all source sheets for the applied projects and period. The source search only filters this table.</small>
 </article>
+{% endif %}
 {% endif %}
 </section>
 {% endblock %}

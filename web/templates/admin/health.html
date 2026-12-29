@@ -8,6 +8,11 @@
 <div class="ops">
  <header class="between">
   <div><h1>System health</h1>
+   <details>
+    <summary>Nightwatch {{ web_release }} · Web build</summary>
+    {% if web_fingerprint %}<p>Web source SHA-256 <code>{{ web_fingerprint }}</code></p>
+    {% else %}<p>Build fingerprint unavailable. Check the web image build.</p>{% endif %}
+   </details>
    <p>{% if ts %}Sampled {{ ts }} UTC · {{ age }} · {{ unknown }} unknown check{{ unknown|pluralize }}{% else %}No recent sample{% endif %}</p>
   </div>
   <div class="row"><span class="status {{ level|default:'unknown' }}">{{ level|default:"unknown"|capfirst }}</span>

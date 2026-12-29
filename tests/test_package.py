@@ -65,7 +65,7 @@ class PackageTests(unittest.TestCase):
                 url, port = deploy.validate()
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
-                self.assertEqual(len(services), 13)
+                self.assertEqual(len(services), 14)
                 for name, service in services.items():
                     self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))
                     self.assertEqual("NOTIFY_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "notification-worker"))
@@ -74,7 +74,13 @@ class PackageTests(unittest.TestCase):
                 self.assertFalse(services["ai-worker"].get("ports"))
                 self.assertNotIn("SMTP_PASSWORD", services["ai-worker"]["environment"])
                 self.assertEqual(services["inventory-worker"]["command"][-2:], ["review_assets","--watch"])
-                for service in ("web-init", "webserver", "ai-worker", "notification-worker", "inventory-worker", "airflow-init",
+                report = services["report-worker"]
+                self.assertEqual(report["command"][-2:], ["run_reports", "--watch"])
+                self.assertFalse(report.get("ports"))
+                self.assertFalse(report["environment"]["SMTP_PASSWORD"])
+                self.assertIn("web-init", report["depends_on"])
+                self.assertTrue(report["healthcheck"])
+                for service in ("web-init", "webserver", "ai-worker", "notification-worker", "inventory-worker", "report-worker", "airflow-init",
                                 "airflow-webserver", "airflow-worker", "airflow-scheduler"):
                     app = services[service]
                     self.assertTrue(app["read_only"])

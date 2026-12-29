@@ -12,7 +12,7 @@ Sign in, switch to the organization you want to review and open **Company insigh
 | How many alerts and reviews should we plan for? | [Workload forecast](#forecast-alerts-and-review-work) · `/analytics/#work` | Read-only simulation for the selected projects |
 | Did our providers accept the messages? How much did AI cost? | [Recorded outcomes](#measure-delivery-and-model-usage) · `/analytics/#delivery` | Recorded delivery and model activity |
 | Who owns the outstanding work? | [Risk and decisions](#review-findings-and-analyst-decisions) · `/analytics/#exposure` | Current findings and review history |
-| How do I share a weekly management summary? | [PDF and Excel](#export-a-persian-pdf-or-excel-workbook) · `/analytics/` | A fresh report for the applied projects and period |
+| How do I share a weekly management summary? | [PDF and Excel](#export-a-persian-pdf-or-excel-workbook) · `/analytics/` | A private snapshot for the applied projects and period |
 
 The first three pages use active projects you can access. **Analytics & reports** additionally requires permission to view project notifications for each included project. The **Reports** tab inside an individual project covers that project's executions. See [Workspace](workspace.md) for that history.
 
@@ -76,13 +76,19 @@ For example, consider a CVE first published last year and listed in KEV yesterda
 ![Analytics and reports with project selection, reporting period, forecast and coverage totals](images/analytics.png)
 
 1. Open **Company insights → Analytics & reports**. Select the projects under review, for example **Products** and **Vendors**.
-2. Choose **Last complete week** and **Asia/Tehran** or **UTC**. The last complete week runs from the preceding Monday at midnight to the start of this Monday in the selected zone. The alternative **24 hours**, **7 days** and **30 days** are rolling periods ending at generation time.
+2. Choose **Last complete week** and **Asia/Tehran** or **UTC**. The last complete week runs from the preceding Monday at midnight to the start of this Monday in the selected zone. The alternative **24 hours**, **7 days** and **30 days** are rolling periods ending when the report request enters the queue.
 3. Set **Forecast → Simulate email** and choose **Apply**. Check the current and prior date ranges, last successful import and history gaps. An unavailable import time can occur when the scheduler keeps its metadata in a separate database.
 4. Open **Rules & scope**. Record the policy revision, update time, subscription count and scope ID. The ID summarizes the subscribed keys. A policy edit can change the revision while the subscription set stays the same.
 5. Read **Subscription coverage**. Select **Multi-project CVEs** to see where work overlaps, then open **excluded matches** for the reasons records dropped out. **All trends** exposes groups beyond the five displayed for each subscription type.
 6. Review workload, recorded outcomes and current findings. Export the report after confirming the organization and projects.
 
 The initial view uses seven rolling days, Asia/Tehran and simulated email. Both periods replay today's subscriptions and selection rules. Preview can include a project with an inactive selection policy. Missing change details can reduce coverage. A zero result with history gaps warrants an import check.
+
+### Wait for a report
+
+Select up to 20 projects. **Preparing your report in the background** means the reporting worker has a request to process. Keep the tab open to see the result automatically. If automatic checks stop, choose **Check now**. Returning with the same filters while a report runs reuses your request.
+
+A completed report stays available to you for five minutes. Searching and changing source tables use that snapshot. A new import or a change in project access or selection rules can trigger a new report sooner. Check the dates and coverage before comparing totals.
 
 ### Reconcile the totals
 
@@ -146,7 +152,7 @@ Open **Asset findings** for the owner, due date, evidence, status and finding ID
 - **PDF · فارسی** creates a single A4 page with embedded Vazir, a Persian summary calculated locally from report data, up to five priorities, available ownership and deadlines, delivery counts and coverage caveats. This feature works without a configured model.
 - **Excel** creates an XLSX workbook. Start on **Report** for the applied filters, then use the filterable source sheets to reconcile figures. Times follow the selected zone unless the column specifies UTC.
 
-Choose **Apply** before downloading. Exports are generated on demand, so a rolling report can change between downloads. Each download rechecks the organization and project grants. Save the files in an approved internal location because they can contain operational data, assignments and findings.
+Choose **Apply** before downloading. The worker prepares each file from your report snapshot. Leave the tab open until the download starts, then choose **Return to report**. Each download rechecks the organization and project grants. Both files expire with their snapshot. If it expires between downloads, compare the report dates and generate both files again from the same report. Save the files in an approved internal location because they can contain operational data, assignments and findings.
 
 ### Trace one CVE before sharing
 
@@ -164,4 +170,18 @@ The search only narrows the on-screen table. The workbook still includes the ful
 | A chart link expired or a filter returns 400 | Reopen the base page. Use each company filter once and choose a current chart entry. |
 | The forecast has matches but no deliveries | Check the scenario, route state, review queue, cutoff and selected event. A simulation by itself creates no dispatch records. |
 | Totals changed after a policy update | Compare the selection revision, scope ID, date boundaries and history gaps. Preserve dated exports when an exact historical comparison is needed. |
+| Preparing a report or download (202) | Wait for the automatic check. If progress stalls, choose **Check now**. An operator can check the worker below. |
+| Report too large (422) | Try one project and 24 hours. Limits apply to records examined in both periods and the size of the snapshot or file. The result can exceed a limit even when only a few matches are visible. |
+| Report capacity is busy (429) | Wait a minute before retrying. Keep at most two pending requests per account, including downloads. Ask the operator to check the proxy address if many users see this together. |
+| Report unavailable (503) | Confirm your access, wait a minute and reopen the report. Ask an operator to check for worker failures if it persists. |
 | A saved export link stopped working | Reopen **Analytics & reports** in the intended organization, reselect the authorized projects and generate a new link. |
+
+From the active Compose directory, an operator can check the background process and the last startup migration.
+
+```bash
+docker compose ps --all report-worker web-init
+docker compose logs --tail 50 report-worker
+docker compose exec -T webserver python manage.py migrate --check
+```
+
+Expect a healthy worker, a successful exit from `web-init` and no unapplied migrations. Follow the [upgrade procedure](installation.md#safe-upgrade-and-rollback) if the service or schema is missing. See [processing limits](../ANALYTICS.md#background-processing-and-limits) for queue capacity and timeouts.

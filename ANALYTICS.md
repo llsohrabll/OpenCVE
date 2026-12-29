@@ -1,6 +1,6 @@
 # Analytics and reporting
 
-Sign in and open **Company insights → Analytics & reports** at `/analytics/`. A project must be active, accessible and grant permission to view project notifications. Reports are generated on demand. The application rechecks the organization and all selected projects on every download. A revoked grant invalidates an old export URL.
+Sign in and open **Company insights → Analytics & reports** at `/analytics/`. A project must be active, accessible and grant permission to view project notifications. The dedicated `report-worker` prepares each report in the background. The browser checks progress automatically. The application rechecks the organization and all selected projects on every download. A revoked grant invalidates an old export URL.
 
 ## Weekly review
 
@@ -9,6 +9,14 @@ Sign in and open **Company insights → Analytics & reports** at `/analytics/`. 
 3. Review the coverage gaps, policy dates, subscription counts and scope IDs. An ID changes when the set of subscriptions changes. Both periods use today's rules. Missing history can depress either total. Some installations keep Airflow data separately and cannot report the last successful import.
 4. Open an individual number or **Source records**. Use **Independent projects** for the separate estimates and **Route decisions** for the combined forecast. The source search only affects the screen.
 5. Use **PDF** for a one-page management report with a deterministic Persian summary, five priorities and available owner and due date information. Use **Excel** for the corresponding totals and filterable source sheets. Both downloads reflect the applied project and period filters. They contain internal information. Store them accordingly.
+
+## Background processing and limits
+
+- Select up to 20 projects. The worker processes one job at a time. Reopening the same report while it runs reuses the pending job.
+- For five minutes after completion, drill-downs, PDF and Excel use a private snapshot for that user and scope. An export may need its own preparation step and expires with its source. Check the reporting interval after a new import or a change in access or settings.
+- Each selection window allows up to 50,000 change records, 10,000 candidate CVEs and 10,000 project matches. Other bounded queries allow 10,000 rows each. Each snapshot or file has an 8 MiB limit before encryption. If the report exceeds a limit, shorten the period or reduce the number of projects.
+- The queue allows two pending or running jobs per user, eight per organization and 24 overall. Including unexpired results, the limits are 12 jobs per user and 80 overall. The worker removes expired records from PostgreSQL. Database backups may retain encrypted snapshots. Protect them together with the application secrets.
+- The Compose worker sets a 90-second SQL statement timeout and a five-minute job alarm. See [report troubleshooting](docs/reports.md#troubleshooting-reports) for status messages and operator checks.
 
 ## How to interpret the figures
 
@@ -30,6 +38,6 @@ A shared draft can need multiple decisions. An AI approval applies only to its o
 
 ## Deployment and verification
 
-Back up the database and application configuration. Rebuild the web and worker image with the updated locked dependencies. Apply Django migrations through `dashboards.0010_analytics_reporting` and restart the web, AI and notification workers. Existing routes and credentials are preserved. The PDF embeds Vazir under its bundled SIL Open Font License.
+Follow the [upgrade procedure](docs/installation.md#safe-upgrade-and-rollback). The web initialization job applies `dashboards.0011_report_job`. Confirm that `docker compose ps report-worker` shows a healthy service. Open a one-project report, inspect its source records and download both file formats. The PDF embeds Vazir under its bundled SIL Open Font License.
 
-Use an isolated PostgreSQL test database for `python manage.py test dashboards.test_reporting dashboards.test_automation`. Fixtures cover overlapping subscriptions, late approvals, retry accounting, permissions, backup assignment, measured cost, formula-safe exports and zero-volume reporting. Two project matches for the same High CVE at one equivalent destination should yield one new draft, two decisions, zero ready batches and one possible batch. A compatible digest of 21 email items needs two batches. Seven chat items need three.
+Use an isolated PostgreSQL test database for `python manage.py test dashboards.test_reporting dashboards.test_report_queue dashboards.test_automation`. Fixtures cover overlapping subscriptions, late approvals, retry accounting, permissions, backup assignment, measured cost, formula-safe exports and zero-volume reporting. Two project matches for the same High CVE at one equivalent destination should yield one new draft, two decisions, zero ready batches and one possible batch. A compatible digest of 21 email items needs two batches. Seven chat items need three.

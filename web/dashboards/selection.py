@@ -219,7 +219,14 @@ def reasons(signals, keys, rule, since):
     return events
 
 
-def select(projects, start, end, *, preview=False, overrides=None, cve_id=None):
+PREVIEW_LIMIT = 2500
+
+
+class SelectionLimit(Exception):
+    """The selected time window exceeds the caller's processing budget."""
+
+
+def select(projects, start, end, *, preview=False, overrides=None, cve_id=None, limit=None):
     """One result per organization/CVE, with a reproducible key per material revision.
 
     Pass an already authorized, fresh project queryset. Only previews may simulate
@@ -229,6 +236,8 @@ def select(projects, start, end, *, preview=False, overrides=None, cve_id=None):
         raise ValueError("Choose a positive interval of up to 30 days.")
     if overrides and not preview:
         raise ValueError("Overrides are preview-only.")
+    if preview and limit is None:
+        limit = PREVIEW_LIMIT
     output = Result()
     scopes = defaultdict(set)
     configs = {}
@@ -262,16 +271,24 @@ def select(projects, start, end, *, preview=False, overrides=None, cve_id=None):
         base = base.filter(cve_id=cve_id)
         changes = changes.filter(cve__cve_id=cve_id)
     history = defaultdict(list)
-    for cid, when, uid, kinds in changes.filter(cve__vendors__has_any_keys=list(scopes)).values_list(
+    scoped_changes = changes.filter(cve__vendors__has_any_keys=list(scopes)).values_list(
         "cve_id", "created_at", "id", "types"
-    ).iterator():
+    )
+    if limit:
+        scoped_changes = scoped_changes[:limit * 5 + 1]
+    for index, (cid, when, uid, kinds) in enumerate(scoped_changes.iterator()):
+        if limit and index >= limit * 5:
+            raise SelectionLimit
         history[cid].append((when, uid, kinds))
     # Reuse the already scoped change IDs instead of repeating a large change join.
     # Run the two indexed time scans separately from the wide subscription search.
     recent = base.filter(published).values_list("pk", flat=True).union(
         with_day(base).filter(days, added__isnull=False).values_list("pk", flat=True)
     )
-    ids = set(history).union(recent)
+    ids = set(history).union(recent[:limit + 1] if limit else recent)
+    if limit and len(ids) > limit:
+        raise SelectionLimit
+    processed = 0
     candidates = Cve.objects.filter(pk__in=ids, created_at__lt=end).only(
         "cve_id", "title", "description", "vendors", "metrics", "created_at", "updated_at"
     )
@@ -307,6 +324,9 @@ def select(projects, start, end, *, preview=False, overrides=None, cve_id=None):
         for key in strings(cve.vendors):
             for pid in scopes.get(key, ()):
                 matched[pid].add(key)
+        processed += len(matched)
+        if limit and processed > limit:
+            raise SelectionLimit
         for pid, keys in matched.items():
             project, rule, since = configs[pid]
             if rule["scope"]:

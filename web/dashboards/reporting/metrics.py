@@ -11,6 +11,7 @@ from dashboards.operations import Finding, Event
 from dashboards.triage import CLOSED
 from .models import DeliveryDay, ReviewAssignment
 from .tracking import batches
+from .queue import bounded
 from .engine import label, destination
 
 
@@ -27,11 +28,11 @@ def percentiles(values):
 
 
 def table(ctx, key, title, columns, rows):
-    ctx["tables"][key] = dict(key=key,title=title,headers=columns.split("|"),rows=list(rows))
+    ctx["tables"][key] = dict(key=key,title=title,headers=columns.split("|"),rows=bounded(rows))
 
 
 def providers(ctx):
-    ds = list(Dispatch.objects.filter(route__project__in=ctx["selected"],channel__organization=ctx["org"],
+    ds = bounded(Dispatch.objects.filter(route__project__in=ctx["selected"],channel__organization=ctx["org"],
         created_at__gte=ctx["start"],created_at__lt=ctx["end"]).exclude(cve_id="").select_related(
         "route__project","channel","review").order_by("-created_at"))
     states = ["accepted","failed","uncertain","held","canceled","queued","working"]
@@ -66,7 +67,7 @@ def providers(ctx):
     archive = DeliveryDay.objects.filter(project__in=ctx["selected"]).select_related("project").order_by("-day")
     table(ctx,"archive","Retained totals","UTC completion day|Project|Provider|Accepted|Failed|Canceled|Accepted batches|Terminal|Attempts",
         ([d.day,d.project.name,d.provider,*[d.totals.get(k,0) for k in
-            ("accepted","failed","canceled","accepted_batches","terminal","attempts")]] for d in archive))
+            ("accepted","failed","canceled","accepted_batches","terminal","attempts")]] for d in archive.iterator()))
 
 
 def generation(ctx):
@@ -76,10 +77,10 @@ def generation(ctx):
         scope |= Q(project=None, kind="sample")
     runs = AIRun.objects.filter(scope, endpoint__organization=org,
         created_at__gte=ctx["start"],created_at__lt=ctx["end"]).select_related("project").order_by("-created_at")
-    rates = list(ep.modelrate_set.order_by("-effective")) if ep and ctx["admin"] else []
+    rates = bounded(ep.modelrate_set.order_by("-effective")) if ep and ctx["admin"] else []
     totals, amounts = Counter(), Counter()
     rows, elapsed_ms, ids = [],[],set()
-    for r in runs:
+    for r in bounded(runs):
         model = r.usage.get("model")
         calls = r.usage.get("calls",[])
         total_in = total_out = cost = currency = effective = None
@@ -112,7 +113,7 @@ def generation(ctx):
     deferred = AIDraftMatch.objects.filter(rule__project__in=ps, rule__endpoint__organization=org,
         state="waiting",deferred_until__isnull=False,event__gte=ctx["start"],event__lt=ctx["end"]).select_related("rule__project")
     table(ctx,"deferred","Deferred requests","CVE|Project|Event|Deferred until",
-          ([m.cve_id,m.rule.project.name,m.event,m.deferred_until] for m in deferred))
+          ([m.cve_id,m.rule.project.name,m.event,m.deferred_until] for m in deferred.iterator()))
     totals.update(distinct=len(ids),deferred=len(ctx["tables"]["deferred"]["rows"]))
     ctx["activity"] = totals
     ctx["cost"] = ", ".join(f"{n:.6f} {k}" for k,n in sorted(amounts.items())) if amounts else "Unknown"
@@ -120,7 +121,6 @@ def generation(ctx):
         [[*[totals[k] for k in ("distinct","attempts","retries","unknown","ok","held","failed","shared","deferred")],
          totals["samples"] if ctx["admin"] and ctx["full"] else None,*percentiles(elapsed_ms),ctx["cost"],totals["unpriced"]]])
     table(ctx,"runs","AI requests","CVE|Project|Created|Origin|State|Endpoint rev|Prompt rev|Elapsed ms|Attempts|Input tokens|Output tokens|Estimate|Currency|Rate date UTC",rows)
-    ctx["rates"] = [r for r in rates if r.model==ep.model][:8]
 
 
 def reviews(ctx):
@@ -129,14 +129,14 @@ def reviews(ctx):
     queue = AutomationMatch.objects.filter(**scope, state="waiting",action__startswith="ai_", route__active=True
         ).select_related("route__project","route__reviewer","route__backup","route__recipient__channel").order_by("created_at")
     waiting = [[m.cve_id, m.route.project.name, label(m.route.reviewer),label(m.route.backup) if m.route.backup_id else "",
-                destination(m.route), m.created_at, m.action] for m in queue if m.revision==m.route.revision]
+                destination(m.route), m.created_at, m.action] for m in bounded(queue) if m.revision==m.route.revision]
     table(ctx,"waiting","Open review queue","CVE|Project|Reviewer|Backup|Destination|Waiting since|Action",waiting)
     ctx["waiting"] = len(waiting)
     ctx["oldest"] = waiting[0][5] if waiting else None
     events = NoticeReview.objects.filter(**scope, **span,run__project__in=ctx["selected"],
         run__endpoint__organization=ctx["org"]).select_related("run","route__project","author","route__recipient__channel")
     raw, counts, delays = [], Counter(), []
-    for r in events:
+    for r in bounded(events):
         decision = "approved" if r.state=="queued" else r.state
         counts[decision] += 1
         delay = elapsed(r.run.finished_at,r.created_at) if r.version==1 else None
@@ -148,17 +148,17 @@ def reviews(ctx):
     if ctx["admin"]:
         changes = ReviewAssignment.objects.filter(**scope, **span).select_related("route__project","actor","reviewer","backup")
         table(ctx,"assignments","Assignment log","Project|Revision|Date|Assigned by|Reviewer|Backup",
-            ([a.route.project.name,a.revision,a.created_at,label(a.actor),label(a.reviewer),label(a.backup)] for a in changes))
+            ([a.route.project.name,a.revision,a.created_at,label(a.actor),label(a.reviewer),label(a.backup)] for a in changes.iterator()))
 
 
 def findings(ctx):
     today = ctx["stamp"].astimezone(ctx["zone"]).date()
     base = Finding.objects.filter(active=True, asset__organization=ctx["org"], asset__project__in=ctx["selected"],
             asset__active=True).select_related("asset__project","owner","cve").order_by("priority","due","pk")
-    changes = Counter(Event.objects.filter(finding__in=base, action="Reopened",created_at__gte=ctx["start"],
-                            created_at__lt=ctx["end"]).values_list("finding_id",flat=True))
+    changes = Counter(bounded(Event.objects.filter(finding__in=base, action="Reopened",created_at__gte=ctx["start"],
+                            created_at__lt=ctx["end"]).values_list("finding_id",flat=True)))
     counts, records, owners, fixes = Counter(), [], {}, []
-    for f in base:
+    for f in bounded(base):
         active = f.status not in CLOSED
         counts["confirmed"] += active and f.certainty=="confirmed"
         counts["suspected"] += active and f.certainty in ("review","unknown")

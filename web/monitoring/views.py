@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from .build_identity import RELEASE, installed_fingerprint
 from .probes import SOURCES
 from .runner import collector_status
 from .store import DAY, SEVERITY, database, previous, update_incident
@@ -182,7 +183,8 @@ def health(request):
     if tab not in TABS or span not in RANGES:
         return HttpResponseBadRequest("Unknown health view")
     context = {**admin.site.each_context(request), "title": "System health", "tab": tab,
-               "tabs": TABS, "span": span, "ranges": RANGES}
+               "tabs": TABS, "span": span, "ranges": RANGES,
+               "web_release": RELEASE, "web_fingerprint": installed_fingerprint()}
     now = int(time.time())
     try:
         with database() as db:

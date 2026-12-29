@@ -36,10 +36,10 @@ df -h
 df -i
 ```
 
-Clone with your own authorized GitHub identity or extract the release ZIP and enter its `OpenCVE` directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.
+Clone the release tag or extract the [Nightwatch 1.0.1 ZIP](https://github.com/llsohrabll/OpenCVE/releases/download/v1.0.1/Nightwatch-1.0.1.zip) and enter its `OpenCVE` directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.
 
 ```bash
-git clone git@github.com:llsohrabll/OpenCVE.git
+git clone --branch v1.0.1 --depth 1 https://github.com/llsohrabll/OpenCVE.git
 cd OpenCVE
 git rev-parse HEAD
 python3 deploy.py --help
@@ -171,6 +171,10 @@ Edit the existing protected `.env` locally. Avoid copying resolved `docker compo
 | `FEED_STORAGE` | `full` | Select `full` or `packed` before seeding. |
 | `WORKER_CONCURRENCY` | `4` | Airflow Celery concurrency. Reduce after measuring memory pressure or thrashing. This does not change the dedicated notification or AI workers. |
 | `WEB_MEMORY_LIMIT` · `AIRFLOW_MEMORY_LIMIT` | `2g` · `4g` | Per-container limits for services inheriting the web or Airflow settings. The health collector has a separate `240m` cap. |
+| `REPORT_MEMORY_LIMIT` / `REPORT_CPUS` | `1g` / `1` | Dedicated analytics and export worker. [Report size and queue limits](../ANALYTICS.md#background-processing-and-limits) remain in effect. |
+| `POSTGRES_MEMORY_LIMIT` / `POSTGRES_CPUS` | `3g` / `2` | Watch database latency and memory use during feed imports. |
+| `REDIS_MEMORY_LIMIT` / `REDIS_CPUS` | `2g` / `1` | Check queue size, persistence and available memory. |
+| `NGINX_MEMORY_LIMIT` / `NGINX_CPUS` | `256m` / `1` | Adjust for proxy traffic after reviewing request rates and response sizes. |
 | `HEALTH_*` | See [Health configuration](operations.md#health-configuration) | Set monitoring visibility, probes, retention, disk thresholds and incident destinations independently. |
 
 ### Generated secrets and trust
@@ -178,7 +182,7 @@ Edit the existing protected `.env` locally. Avoid copying resolved `docker compo
 | Setting | Used by | Upgrade rule |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | PostgreSQL, Django, Airflow and services reading PostgreSQL | Preserve the generated 64-character hexadecimal value. Changing a file alone does not reset the password inside an initialized database. |
-| `DJANGO_SECRET_KEY` | Web and dedicated workers | Keep it with the database backup. Signed application links depend on it. |
+| `DJANGO_SECRET_KEY` | Web and dedicated workers | Keep it with the database backup. Signed application links and temporary report encryption depend on it. |
 | `AIRFLOW_SECRET_KEY` · `FERNET_KEY` | Airflow sessions and encrypted metadata | Preserve both across rebuilds and recovery. |
 | `AIRFLOW_ADMIN_PASSWORD` | Initial creation of the Airflow operator | Handle later changes through the authorized Airflow account procedure. |
 | `AI_SECRET_KEY` · `NOTIFY_SECRET_KEY` | Database encryption of AI and notification credentials | Keep both originals with protected recovery material. Fresh keys cannot read existing encrypted records. |
@@ -219,6 +223,7 @@ Use a single approved test mailbox first. Airflow's manual `check_smtp` task sen
 | `airflow-init` · `web-init` | One-time setup jobs for Airflow, Django migrations and static collection | Check exit codes with `docker compose ps --all`. Successful jobs exit with code zero. |
 | `webserver` · `nginx` | Django application and internal HTTP proxy serving static files | Open `/login/` through the corporate proxy. Compare with `deploy.py check`. |
 | `airflow-scheduler` · `airflow-webserver` · `airflow-worker` | Plan tasks, show the operator interface and execute scheduled work | Open [Scheduled jobs](operations.md#scheduled-jobs). Distinguish a paused workflow from a stopped worker. |
+| `report-worker` | Processes queued analytics, PDF and Excel jobs one at a time and removes expired results | Check `docker compose ps report-worker` and [report troubleshooting](reports.md#troubleshooting-reports). |
 | `inventory-worker` | Rechecks active assets and escalations. Removes unapplied import previews older than a day. | Look for a running process and recent inventory results. There is no dedicated Compose health check. |
 | `ai-worker` | Runs approved connectivity checks, previews and enrolled drafts | Inspect **AI Manager → Activity** and worker status. |
 | `notification-worker` | Checks connections, processes delivery work and runs operations journal cleanup | Check **Notifications → History** and worker heartbeat under **System health**. |
@@ -252,8 +257,9 @@ docker compose exec -T webserver python manage.py migrate --check
 docker compose ps --all
 ```
 
-6. Recheck the public URL, private pages, latest catalog interval, inventory and queue state. Validate the notification worker before enabling any test delivery. The optional **Add Vendors and Products with subscriptions** button on **Projects** creates only missing starter projects.
-7. For rollback, stop new work first. If schema and data remain compatible, return to the previous reviewed source and images. If a data transformation is incompatible, restore the matching pre-upgrade snapshot in isolation and validate before directing traffic to it. The automation normalization in `projects.0013` cannot reconstruct original values on downgrade.
+6. For 1.0.1, confirm that `web-init` exited successfully, `report-worker` is healthy and a small report and both downloads complete. [Compare the web build fingerprint](operations.md#verify-the-installed-web-build). If the optional recovery agent is installed, [reinstall its systemd unit](../RECOVERY.md#host-permissions-and-upgrades) with the existing paths and coverage options.
+7. Recheck the public URL, private pages, latest catalog interval, inventory and queue state. Validate the notification worker before enabling any test delivery. The optional **Add Vendors and Products with subscriptions** button on **Projects** creates only missing starter projects.
+8. For rollback, stop new work first. If schema and data remain compatible, return to the previous reviewed source and images. If a data transformation is incompatible, restore the matching pre-upgrade snapshot in isolation and validate before directing traffic to it. The automation normalization in `projects.0013` cannot reconstruct original values on downgrade.
 
 `python3 deploy.py status` reports service state. `python3 deploy.py stop` stops the Compose stack and leaves its volumes in place. Resume with `python3 deploy.py up` after verifying the intended environment. A separately enabled systemd recovery timer remains active during a Compose stop. Coordinate it with extended maintenance. **Avoid `docker compose down -v` during maintenance. It removes the named volumes.**
 

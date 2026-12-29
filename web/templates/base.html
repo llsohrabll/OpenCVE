@@ -29,7 +29,9 @@
     </main>
     <footer class="nw-footer">
       <span>Nightwatch</span>
+      {% if user.is_authenticated and user.is_active %}
       <a href="{% url 'api-v2-docs' %}" target="_blank" rel="noopener noreferrer">API documentation <span aria-hidden="true">↗</span></a>
+      {% endif %}
     </footer>
   </div>
   {% include 'scripts.html' %}

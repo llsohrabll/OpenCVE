@@ -17,7 +17,7 @@ from dashboards.governance.audit import log as journal
 from dashboards.ai import jobs
 from dashboards.ai.models import AIEndpoint
 from dashboards.selection_views import sync_time
-from . import engine, metrics
+from . import engine, metrics, queue
 from .metrics import table
 from .models import ModelRate
 
@@ -40,8 +40,8 @@ def range_label(ctx, a,b):
 
 def report(ctx):
     ps, start,end = ctx["selected"],ctx["start"],ctx["end"]
-    current = selection.select(ps,start,end,preview=True)
-    previous = selection.select(ps,start-(end-start),start,preview=True)
+    current = selection.select(ps,start,end,preview=True,limit=queue.MAX_ROWS)
+    previous = selection.select(ps,start-(end-start),start,preview=True,limit=queue.MAX_ROWS)
     c, old = map(engine.coverage,(current,previous))
     ctx.update(counts=c, prior=old, missing=current.incomplete, earlier_missing=previous.incomplete,
         sync=sync_time(), tables={}, projects_label=", ".join(p.name for p in ps))
@@ -131,61 +131,117 @@ def report(ctx):
         ["Quota",ctx["quota"]],["Routing","Immediate KEV and Critical, daily AI High, weekly Medium, otherwise dashboard. Simulations assume one recipient." if ctx["mode"]!="saved" else "Current smart routes replayed with authorization checks."]]
 
 
+def authorized_context(user, org, params):
+    """Revalidate current permissions before each request and again inside the worker."""
+    from authorization.policies import get_active_membership, is_org_admin_or_owner
+    from authorization.querysets import accessible_projects
+    membership = get_active_membership(user, org)
+    if not user.is_active or not membership or str(org.pk) != params["org"]:
+        raise Http404
+    projects = accessible_projects(user, org).filter(active=True)
+    available = [p for p in projects.select_related("selection_policy").order_by("name", "pk")
+                 if PROJECT_NOTIFICATIONS_VIEW in get_project_permissions(user, org, p)]
+    ids = set(params["project"])
+    selected = [p for p in available if not ids or str(p.pk) in ids]
+    if ids and len(ids) != len(selected):
+        raise Http404
+    endpoint = AIEndpoint.objects.filter(organization=org).first()
+    return dict(org=org, admin=is_org_admin_or_owner(membership), available=available, selected=selected,
+                full=len(selected) == len(available), period=params["period"], tz=params["tz"],
+                zone=ZoneInfo(params["tz"]), mode=params["mode"], endpoint=endpoint,
+                periods=WINDOWS, modes=MODES, zones=ZONES)
+
+
+def set_period(ctx, stamp):
+    period, zone = ctx["period"], ctx["zone"]
+    end = stamp
+    if period == "week":
+        day = stamp.astimezone(zone).date()
+        end = datetime.combine(day - timedelta(days=day.weekday()), time(), zone).astimezone(UTC)
+    span = timedelta(days={"24h": 1, "7d": 7, "week": 7, "30d": 30}[period])
+    start = end - span
+    ctx.update(stamp=stamp, start=start, end=end, period_label=range_label(ctx, start, end),
+               prior_label=range_label(ctx, start - span, start))
+
+
+def status_page(request, ctx, message, status, *, job=None):
+    ctx.update(status_text=message, waiting_for=job and str(job.pk))
+    response = render(request, "operations/analytics.html", ctx, status=status)
+    if status in (202, 429, 503):
+        response["Retry-After"] = "5" if status == 202 else "60"
+    return response
+
+
 @private
 def analytics(request, ctx):
-    org, q, stamp = ctx["org"],request.GET,now()
-    period, tz, mode = q.get("period","7d"),q.get("tz",ZONES[0]),q.get("mode","smtp")
-    fmt = q.get("format","html")
-    if (period not in WINDOWS or tz not in ZONES or mode not in MODES or fmt not in ("html","pdf","xlsx")
-            or q.get("org",str(org.pk))!=str(org.pk)):
+    org, q, stamp = ctx["org"], request.GET, now()
+    period, tz, mode = q.get("period", "7d"), q.get("tz", ZONES[0]), q.get("mode", "smtp")
+    fmt = q.get("format", "html")
+    ids = q.getlist("project")
+    if (period not in WINDOWS or tz not in ZONES or mode not in MODES or fmt not in ("html", "pdf", "xlsx")
+            or q.get("org", str(org.pk)) != str(org.pk) or (fmt != "html" and (not ids or not q.get("org")))):
         raise Http404
-    available = [p for p in ctx["projects"].select_related("selection_policy").order_by("name")
-                 if PROJECT_NOTIFICATIONS_VIEW in get_project_permissions(request.user,org,p)]
-    ids = set(q.getlist("project"))
-    selected = [p for p in available if not ids or str(p.pk) in ids]
-    if (q.get("apply") and not ids):
-        return HttpResponse("Choose at least one project.",status=400)
-    if (ids and len(ids)!=len(selected)) or (fmt!="html" and (not ids or not q.get("org"))):
-        raise Http404
+    if q.get("apply") and not ids:
+        return HttpResponse("Choose at least one project.", status=400)
+    if len(ids) > queue.MAX_PROJECTS:
+        return HttpResponse(f"Choose up to {queue.MAX_PROJECTS} projects.", status=400)
+    params = dict(org=str(org.pk), project=ids, tz=tz, period=period, mode=mode)
+    ctx.update(authorized_context(request.user, org, params))
+    selected, ep = ctx["selected"], ctx["endpoint"]
     if not selected:
-        return render(request,"operations/analytics.html",ctx)
-    ep = AIEndpoint.objects.filter(organization=org).first()
-    can_price = bool(ep and jobs.manager(request.user,org))
-    form = PriceForm(request.POST if request.method=="POST" else None,initial={"effective":stamp.date()})
-    if request.method=="POST":
-        if not can_price or request.POST.get("revision")!=str(ep.revision) or fmt!="html":
+        return render(request, "operations/analytics.html", ctx)
+    if len(selected) > queue.MAX_PROJECTS:
+        ctx["selected"] = []
+        return status_page(request, ctx, f"Choose up to {queue.MAX_PROJECTS} projects to build a report.", 200)
+    params["project"] = [str(p.pk) for p in selected]
+    can_price = bool(ep and jobs.manager(request.user, org))
+    form = PriceForm(request.POST if request.method == "POST" else None, initial={"effective": stamp.date()})
+    if request.method == "POST":
+        if not can_price or request.POST.get("revision") != str(ep.revision) or fmt != "html":
             raise Http404
         if form.is_valid():
-            _,created = ModelRate.objects.get_or_create(endpoint=ep,model=ep.model,effective=form.cleaned_data["effective"],
-                defaults={**form.cleaned_data,"editor":request.user})
+            _, created = ModelRate.objects.get_or_create(endpoint=ep, model=ep.model, effective=form.cleaned_data["effective"],
+                defaults={**form.cleaned_data, "editor": request.user})
             if created:
-                journal(org,request.user,"ai","price",ep,revision=ep.revision)
+                journal(org, request.user, "ai", "price", ep, revision=ep.revision)
                 return redirect(request.get_full_path())
-            form.add_error("effective","A rate for this model and date is already recorded.")
-    zone = ZoneInfo(tz)
-    end = stamp
-    if period=="week":
-        day = stamp.astimezone(zone).date()
-        end = datetime.combine(day-timedelta(days=day.weekday()),time(),zone).astimezone(UTC)
-    span = timedelta(days={"24h":1,"7d":7,"week":7,"30d":30}[period])
-    start = end-span
-    params = dict(org=str(org.pk),project=[str(p.pk) for p in selected],tz=tz,period=period,mode=mode)
-    ctx.update(selected=selected,available=available,full=len(available)==len(selected),stamp=stamp,
-        period=period,tz=tz,zone=zone,mode=mode,periods=WINDOWS,modes=MODES,zones=ZONES,endpoint=ep,
-        can_price=can_price,form=form,query=urlencode(params,doseq=True),start=start,end=end)
-    ctx.update(period_label=range_label(ctx,start,end),prior_label=range_label(ctx,start-span,start))
-    with override(zone):
-        report(ctx)
-        if fmt!="html":
-            from .exports import pdf, excel
-            data = pdf(ctx) if fmt=="pdf" else excel(ctx)
-            mime = "application/pdf" if fmt=="pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            response = HttpResponse(data,content_type=mime)
-            response["Content-Disposition"] = f'attachment; filename="OpenCVE-{period}-{start.date()}.{fmt}"'
-            if request.method=="GET":
-                journal(org,request.user,"exports",fmt,count=ctx["counts"]["distinct"],mode=period,
-                        details=dict(projects=len(selected)))
-            return response
+            form.add_error("effective", "A rate for this model and date is already recorded.")
+    ctx.update(can_price=can_price, form=form, query=urlencode(params, doseq=True))
+    if request.method == "HEAD":
+        return HttpResponse(status=200)
+    if "poll" in q:
+        # A status poll never issues new work, downloads a file or writes audit events.
+        job = queue.lookup(request.user, ctx, params, fmt, create=False)
+        if not job or str(job.pk) != q["poll"]:
+            return HttpResponse(status=409)
+        return HttpResponse(status=202 if job.state in queue.ACTIVE else 204)
+    try:
+        job = queue.lookup(request.user, ctx, params, fmt)
+    except queue.Busy:
+        return status_page(request, ctx, "Report capacity is busy. Please retry in a minute.", 429)
+    if job.state in queue.ACTIVE:
+        label = "report" if job.kind == "html" else job.kind.upper() + " download"
+        return status_page(request, ctx, f"Preparing your {label} in the background.", 202, job=job)
+    if job.state == "limit":
+        return status_page(request, ctx, "Report too large. Select fewer projects or a shorter period.", 422)
+    if job.state != "ready":
+        return status_page(request, ctx, "Report unavailable. Check your project access and retry in a minute.", 503)
+    try:
+        data = queue.read(job)
+        if fmt != "html":
+            set_period(ctx, job.source.created_at)
+    except (queue.Busy, queue.ReportJob.DoesNotExist):
+        return status_page(request, ctx, "Report expired. Reload to prepare a new copy.", 503)
+    if fmt != "html":
+        from .exports import MIME_TYPES
+        response = HttpResponse(data, content_type=MIME_TYPES[fmt])
+        response["Content-Disposition"] = f'attachment; filename="OpenCVE-{period}-{ctx["start"].date()}.{fmt}"'
+        journal(org, request.user, "exports", fmt, count=job.count, mode=period, details=dict(projects=len(selected)))
+        return response
+    ctx.update(data)
+    if can_price:
+        ctx["rates"] = ep.modelrate_set.filter(model=ep.model).order_by("-effective")[:8]
+    with override(ctx["zone"]):
         tables = ctx["tables"]
         key = q.get("detail","records")
         if key not in tables:

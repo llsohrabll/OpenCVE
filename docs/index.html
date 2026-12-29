@@ -334,8 +334,8 @@ docker info --format '{{.DockerRootDir}}'
 df -h
 df -i
 </code></pre>
-<p>Clone with your own authorized GitHub identity or extract the release ZIP and enter its <code>OpenCVE</code> directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.</p>
-<pre><code class="language-bash">git clone git@github.com:llsohrabll/OpenCVE.git
+<p>Clone the release tag or extract the <a href="https://github.com/llsohrabll/OpenCVE/releases/download/v1.0.1/Nightwatch-1.0.1.zip">Nightwatch 1.0.1 ZIP</a> and enter its <code>OpenCVE</code> directory. Keep the checkout and its generated configuration writable only by trusted operators. A host running the optional recovery service executes code from this directory with Docker privileges.</p>
+<pre><code class="language-bash">git clone --branch v1.0.1 --depth 1 https://github.com/llsohrabll/OpenCVE.git
 cd OpenCVE
 git rev-parse HEAD
 python3 deploy.py --help
@@ -524,6 +524,26 @@ curl -fsSI https://cve.example.org/static/mailfonts/v16.1.0/Vazir.woff2
 <td>Per-container limits for services inheriting the web or Airflow settings. The health collector has a separate <code>240m</code> cap.</td>
 </tr>
 <tr>
+<td><code>REPORT_MEMORY_LIMIT</code> / <code>REPORT_CPUS</code></td>
+<td><code>1g</code> / <code>1</code></td>
+<td>Dedicated analytics and export worker. <a href="https://github.com/llsohrabll/OpenCVE/blob/main/ANALYTICS.md#background-processing-and-limits">Report size and queue limits</a> remain in effect.</td>
+</tr>
+<tr>
+<td><code>POSTGRES_MEMORY_LIMIT</code> / <code>POSTGRES_CPUS</code></td>
+<td><code>3g</code> / <code>2</code></td>
+<td>Watch database latency and memory use during feed imports.</td>
+</tr>
+<tr>
+<td><code>REDIS_MEMORY_LIMIT</code> / <code>REDIS_CPUS</code></td>
+<td><code>2g</code> / <code>1</code></td>
+<td>Check queue size, persistence and available memory.</td>
+</tr>
+<tr>
+<td><code>NGINX_MEMORY_LIMIT</code> / <code>NGINX_CPUS</code></td>
+<td><code>256m</code> / <code>1</code></td>
+<td>Adjust for proxy traffic after reviewing request rates and response sizes.</td>
+</tr>
+<tr>
 <td><code>HEALTH_*</code></td>
 <td>See <a href="#operations--health-configuration">Health configuration</a></td>
 <td>Set monitoring visibility, probes, retention, disk thresholds and incident destinations independently.</td>
@@ -548,7 +568,7 @@ curl -fsSI https://cve.example.org/static/mailfonts/v16.1.0/Vazir.woff2
 <tr>
 <td><code>DJANGO_SECRET_KEY</code></td>
 <td>Web and dedicated workers</td>
-<td>Keep it with the database backup. Signed application links depend on it.</td>
+<td>Keep it with the database backup. Signed application links and temporary report encryption depend on it.</td>
 </tr>
 <tr>
 <td><code>AIRFLOW_SECRET_KEY</code> · <code>FERNET_KEY</code></td>
@@ -643,6 +663,11 @@ SMTP_IMPLICIT_TLS=false
 <td>Open <a href="#operations--scheduled-jobs">Scheduled jobs</a>. Distinguish a paused workflow from a stopped worker.</td>
 </tr>
 <tr>
+<td><code>report-worker</code></td>
+<td>Processes queued analytics, PDF and Excel jobs one at a time and removes expired results</td>
+<td>Check <code>docker compose ps report-worker</code> and <a href="#reports--troubleshooting-reports">report troubleshooting</a>.</td>
+</tr>
+<tr>
 <td><code>inventory-worker</code></td>
 <td>Rechecks active assets and escalations. Removes unapplied import previews older than a day.</td>
 <td>Look for a running process and recent inventory results. There is no dedicated Compose health check.</td>
@@ -722,6 +747,7 @@ docker compose exec -T webserver python manage.py migrate --check
 docker compose ps --all
 </code></pre>
 <ol start="6">
+<li>For 1.0.1, confirm that <code>web-init</code> exited successfully, <code>report-worker</code> is healthy and a small report and both downloads complete. <a href="#operations--verify-the-installed-web-build">Compare the web build fingerprint</a>. If the optional recovery agent is installed, <a href="https://github.com/llsohrabll/OpenCVE/blob/main/RECOVERY.md#host-permissions-and-upgrades">reinstall its systemd unit</a> with the existing paths and coverage options.</li>
 <li>Recheck the public URL, private pages, latest catalog interval, inventory and queue state. Validate the notification worker before enabling any test delivery. The optional <strong>Add Vendors and Products with subscriptions</strong> button on <strong>Projects</strong> creates only missing starter projects.</li>
 <li>For rollback, stop new work first. If schema and data remain compatible, return to the previous reviewed source and images. If a data transformation is incompatible, restore the matching pre-upgrade snapshot in isolation and validate before directing traffic to it. The automation normalization in <code>projects.0013</code> cannot reconstruct original values on downgrade.</li>
 </ol>
@@ -2188,7 +2214,7 @@ LAB-WEB-HTTP,,,,,,,remove
 <p>A critical CVE on an internal asset without a KEV date therefore receives <strong>High</strong> priority. An internet-facing, high-importance asset with the same CVE receives <strong>Urgent</strong>. Assessment and work priority answer different questions. Review both before deciding.</p>
 <p>Owners and admins can open <strong>Organization deadlines</strong> and choose <strong>Save deadlines</strong>. Use whole days from 1 to 365, with Urgent ≤ High ≤ Routine. Saving this policy preserves existing due dates. New and reopened reviews use the current policy. A priority increase can shorten an existing deadline. A decrease alone does not extend it. Overdue work and expired exceptions are escalated by the inventory worker.</p>
 <h2 id="triage--review-one-finding">Review one finding</h2>
-<p class="shot"><a href="images/finding.png" target="_blank" rel="noopener"><img src="images/finding.png" alt="Asset review showing the evidence, service context, analyst controls and decision history" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/finding.png" target="_blank" rel="noopener"><img src="images/finding.png" alt="Asset review showing the evidence, service context, analyst controls and decision history" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <ol>
 <li>Select the CVE and asset link in <strong>Needs attention</strong>. Check <strong>Source record</strong>, installed version, <strong>Imported evidence</strong>, exposure and <strong>Project context</strong>. The page lists other accessible projects subscribed to this technology.</li>
 <li>Choose an active <strong>Accountable analyst</strong>. Editing and assignment require the project permissions to assign, change tracker status and comment. A viewer can read the evidence.</li>
@@ -2349,6 +2375,7 @@ docker compose logs --tail=80 inventory-worker
 </table></div>
 <p><strong>For a first pilot</strong>, pick one project with a narrow subscription. Run a seven-day preview, then a synthetic AI sample. Inspect one real record before enabling automatic drafts. Leave delivery rules off until you have a verified test recipient.</p>
 <h2 id="selection-ai--smart-cve-selection">Smart CVE selection</h2>
+<p>Interactive previews stop if they exceed 2,500 candidate CVEs or project matches, or 12,500 change records. If you see <strong>Preview too large</strong>, shorten the window or select fewer projects. Scheduled processing uses its own rules.</p>
 <p class="shot"><a href="images/selection.png" target="_blank" rel="noopener"><img src="images/selection.png" alt="Project selection overview and estimated workload" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
 <p><strong>Workspace → Smart CVE selection</strong> opens <code>/selection/</code>. Start in the intended organization. The page lists projects you can access. Saving changes requires permission to manage project automations. A disabled project or one with no vendor or product subscriptions shows a paused reason.</p>
 <p>A subscription identifies the vendor or product you follow. A selection rule decides which changes qualify. An AI enrollment permits model calls. A notification rule controls delivery. These are separate decisions. For example, an enabled selection works with factual alerts even if no AI connection exists.</p>
@@ -2937,7 +2964,7 @@ docker compose ps webserver ai-worker
 </code></pre>
 <p>Include <code>ai-worker</code> when testing AI drafts. Run one notification worker per installation. An internet connection on an administrator's laptop cannot substitute for a network route from the worker.</p>
 <h2 id="notifications--channels">Channels</h2>
-<p class="shot"><a href="images/channels.png" target="_blank" rel="noopener"><img src="images/channels.png" alt="Notification connections and destinations" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/channels.png" target="_blank" rel="noopener"><img src="images/channels.png" alt="Notification connections and destinations" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>Channels</strong> at <code>?tab=channels</code>. An administrator sees a worker indicator, a count of queued jobs, jobs needing attention, available providers and existing connections. Regular project users see an explanation of who manages connections.</p>
 <ol>
 <li>Choose <strong>+ Add connection</strong> next to <strong>Email · SMTP</strong>, <strong>Telegram</strong> or <strong>Bale · بله</strong>. For IP-authorized mail choose <strong>+ Anonymous relay</strong>.</li>
@@ -3564,7 +3591,7 @@ docker compose ps webserver ai-worker
 <tr>
 <td>How do I share a weekly management summary?</td>
 <td><a href="#reports--export-a-persian-pdf-or-excel-workbook">PDF and Excel</a> · <code>/analytics/</code></td>
-<td>A fresh report for the applied projects and period</td>
+<td>A private snapshot for the applied projects and period</td>
 </tr>
 </tbody>
 </table></div>
@@ -3625,7 +3652,7 @@ docker compose ps webserver ai-worker
 <li><strong>Newly added to CISA KEV</strong> uses the listing date. Open <strong>Counts by date</strong> to inspect a time bucket. A CVE published years ago may appear here even if it falls outside the Created window.</li>
 </ul>
 <h2 id="reports--compare-vendors">Compare vendors</h2>
-<p class="shot"><a href="images/compare.png" target="_blank" rel="noopener"><img src="images/compare.png" alt="Compare vendors showing the two vendor selectors and product counts on a common scale" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/compare.png" target="_blank" rel="noopener"><img src="images/compare.png" alt="Compare vendors showing the two vendor selectors and product counts on a common scale" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>Company insights → Compare vendors</strong>. Choose two different subscribed vendors, for example Microsoft and Cisco. If only one is available, choose <strong>All accessible projects</strong> and apply again. Set the same date field, period, vector and privilege criteria for both sides.</p>
 <p>The product bars share a scale. The count above each side is the distinct total for that vendor. A record affecting several products can appear in several bars. A vendor-only record can contribute to the total without a named product. Open a bar to isolate one product or a <strong>Severity by vendor</strong> cell to isolate one side and rating. The general <strong>Severity</strong> chart covers the combined selection.</p>
 <p>Check the breadth of your subscriptions before comparing the totals. A vendor-wide subscription and a single product subscription cover different populations. Use this comparison to decide where to spend review time. Confirm local exposure against the asset inventory.</p>
@@ -3635,16 +3662,19 @@ docker compose ps webserver ai-worker
 <p>For a weekly review, open <strong>Newly added to CISA KEV → Counts by date</strong>. On this page the timeline covers the last 30 UTC dates. Use the date rows for your review window. Return to the full records to check older entries that may still matter.</p>
 <p>For example, consider a CVE first published last year and listed in KEV yesterday. A seven-day <strong>Created</strong> report can omit it from the headline total. The KEV additions chart can still show it yesterday. Check the affected version, deployed build and remediation evidence before raising a finding.</p>
 <h2 id="reports--build-a-weekly-monitoring-report">Build a weekly monitoring report</h2>
-<p class="shot"><a href="images/analytics.png" target="_blank" rel="noopener"><img src="images/analytics.png" alt="Analytics and reports with project selection, reporting period, forecast and coverage totals" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/analytics.png" target="_blank" rel="noopener"><img src="images/analytics.png" alt="Analytics and reports with project selection, reporting period, forecast and coverage totals" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <ol>
 <li>Open <strong>Company insights → Analytics &amp; reports</strong>. Select the projects under review, for example <strong>Products</strong> and <strong>Vendors</strong>.</li>
-<li>Choose <strong>Last complete week</strong> and <strong>Asia/Tehran</strong> or <strong>UTC</strong>. The last complete week runs from the preceding Monday at midnight to the start of this Monday in the selected zone. The alternative <strong>24 hours</strong>, <strong>7 days</strong> and <strong>30 days</strong> are rolling periods ending at generation time.</li>
+<li>Choose <strong>Last complete week</strong> and <strong>Asia/Tehran</strong> or <strong>UTC</strong>. The last complete week runs from the preceding Monday at midnight to the start of this Monday in the selected zone. The alternative <strong>24 hours</strong>, <strong>7 days</strong> and <strong>30 days</strong> are rolling periods ending when the report request enters the queue.</li>
 <li>Set <strong>Forecast → Simulate email</strong> and choose <strong>Apply</strong>. Check the current and prior date ranges, last successful import and history gaps. An unavailable import time can occur when the scheduler keeps its metadata in a separate database.</li>
 <li>Open <strong>Rules &amp; scope</strong>. Record the policy revision, update time, subscription count and scope ID. The ID summarizes the subscribed keys. A policy edit can change the revision while the subscription set stays the same.</li>
 <li>Read <strong>Subscription coverage</strong>. Select <strong>Multi-project CVEs</strong> to see where work overlaps, then open <strong>excluded matches</strong> for the reasons records dropped out. <strong>All trends</strong> exposes groups beyond the five displayed for each subscription type.</li>
 <li>Review workload, recorded outcomes and current findings. Export the report after confirming the organization and projects.</li>
 </ol>
 <p>The initial view uses seven rolling days, Asia/Tehran and simulated email. Both periods replay today's subscriptions and selection rules. Preview can include a project with an inactive selection policy. Missing change details can reduce coverage. A zero result with history gaps warrants an import check.</p>
+<h3 id="reports--wait-for-a-report">Wait for a report</h3>
+<p>Select up to 20 projects. <strong>Preparing your report in the background</strong> means the reporting worker has a request to process. Keep the tab open to see the result automatically. If automatic checks stop, choose <strong>Check now</strong>. Returning with the same filters while a report runs reuses your request.</p>
+<p>A completed report stays available to you for five minutes. Searching and changing source tables use that snapshot. A new import or a change in project access or selection rules can trigger a new report sooner. Check the dates and coverage before comparing totals.</p>
 <h3 id="reports--reconcile-the-totals">Reconcile the totals</h3>
 <p>Suppose one CVE matches Products and Vendors, and a second CVE matches only Vendors. <strong>Selection totals</strong> shows three matches, two distinct CVEs and one overlapping CVE. Each matching project contributes one row per CVE even when several of its subscriptions match.</p>
 <p><strong>Company Overview</strong> counts catalog records in its date window. <strong>Analytics &amp; reports</strong> checks qualifying events against project rules. An old CVE may enter the report after a new KEV listing. A recently updated CVE may be excluded when the selected events did not occur. For routing, zero and missing scores are grouped as Unknown.</p>
@@ -3701,7 +3731,7 @@ docker compose ps webserver ai-worker
 <li><strong>PDF · فارسی</strong> creates a single A4 page with embedded Vazir, a Persian summary calculated locally from report data, up to five priorities, available ownership and deadlines, delivery counts and coverage caveats. This feature works without a configured model.</li>
 <li><strong>Excel</strong> creates an XLSX workbook. Start on <strong>Report</strong> for the applied filters, then use the filterable source sheets to reconcile figures. Times follow the selected zone unless the column specifies UTC.</li>
 </ul>
-<p>Choose <strong>Apply</strong> before downloading. Exports are generated on demand, so a rolling report can change between downloads. Each download rechecks the organization and project grants. Save the files in an approved internal location because they can contain operational data, assignments and findings.</p>
+<p>Choose <strong>Apply</strong> before downloading. The worker prepares each file from your report snapshot. Leave the tab open until the download starts, then choose <strong>Return to report</strong>. Each download rechecks the organization and project grants. Both files expire with their snapshot. If it expires between downloads, compare the report dates and generate both files again from the same report. Save the files in an approved internal location because they can contain operational data, assignments and findings.</p>
 <h3 id="reports--trace-one-cve-before-sharing">Trace one CVE before sharing</h3>
 <p>Open <strong>Source records</strong>. Choose <strong>CVE matches</strong> under <strong>Source</strong>, enter the ID in <strong>Find within source</strong> and choose <strong>Search</strong>. Repeat with <strong>Route decisions</strong>, <strong>Delivery items</strong>, <strong>Review history</strong> and <strong>Asset findings</strong>. Search matches text across the selected table, ignores case and accepts up to 130 characters. Tables show 40 rows per page. <strong>Clear</strong> restores that source.</p>
 <p>The search only narrows the on-screen table. The workbook still includes the full authorized source sheets for the applied scope. To exclude a project from a download, deselect it at the top and apply again.</p>
@@ -3739,11 +3769,33 @@ docker compose ps webserver ai-worker
 <td>Compare the selection revision, scope ID, date boundaries and history gaps. Preserve dated exports when an exact historical comparison is needed.</td>
 </tr>
 <tr>
+<td>Preparing a report or download (202)</td>
+<td>Wait for the automatic check. If progress stalls, choose <strong>Check now</strong>. An operator can check the worker below.</td>
+</tr>
+<tr>
+<td>Report too large (422)</td>
+<td>Try one project and 24 hours. Limits apply to records examined in both periods and the size of the snapshot or file. The result can exceed a limit even when only a few matches are visible.</td>
+</tr>
+<tr>
+<td>Report capacity is busy (429)</td>
+<td>Wait a minute before retrying. Keep at most two pending requests per account, including downloads. Ask the operator to check the proxy address if many users see this together.</td>
+</tr>
+<tr>
+<td>Report unavailable (503)</td>
+<td>Confirm your access, wait a minute and reopen the report. Ask an operator to check for worker failures if it persists.</td>
+</tr>
+<tr>
 <td>A saved export link stopped working</td>
 <td>Reopen <strong>Analytics &amp; reports</strong> in the intended organization, reselect the authorized projects and generate a new link.</td>
 </tr>
 </tbody>
 </table></div>
+<p>From the active Compose directory, an operator can check the background process and the last startup migration.</p>
+<pre><code class="language-bash">docker compose ps --all report-worker web-init
+docker compose logs --tail 50 report-worker
+docker compose exec -T webserver python manage.py migrate --check
+</code></pre>
+<p>Expect a healthy worker, a successful exit from <code>web-init</code> and no unapplied migrations. Follow the <a href="#installation--safe-upgrade-and-rollback">upgrade procedure</a> if the service or schema is missing. See <a href="https://github.com/llsohrabll/OpenCVE/blob/main/ANALYTICS.md#background-processing-and-limits">processing limits</a> for queue capacity and timeouts.</p>
 </article>
 <article id="operations"><h1 id="operations--system-health-jobs-incidents-audit-and-recovery">System health, jobs, incidents, audit and recovery</h1>
 <p><a href="#README">Documentation home</a> · <a href="#installation">Install and upgrade</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/RECOVERY.md">Host recovery procedure</a></p>
@@ -3757,6 +3809,11 @@ docker compose ps webserver ai-worker
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>Which web release is running?</td>
+<td><a href="#operations--verify-the-installed-web-build">Web build</a></td>
+<td>Active staff superuser</td>
+</tr>
 <tr>
 <td>Is the host running out of RAM or storage?</td>
 <td><a href="#operations--system-health">System health → Overview</a></td>
@@ -3805,7 +3862,7 @@ docker compose ps webserver ai-worker
 </tbody>
 </table></div>
 <h2 id="operations--system-health">System health</h2>
-<p class="shot"><a href="images/health-overview.png" target="_blank" rel="noopener"><img src="images/health-overview.png" alt="Host readings and sample age" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/health-overview.png" target="_blank" rel="noopener"><img src="images/health-overview.png" alt="Host readings and sample age" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p><strong>Administration → System health</strong> opens <code>/admin/system-health/</code>. The page reads saved measurements from the independent collector. <strong>Refresh</strong> rereads the snapshot. It does not start a network operation, import CVEs, send a message or process queued work. The separate notification panel reads the selected organization's delivery state.</p>
 <p>Start with <strong>Sampled</strong> and the age at the top. A sample older than two minutes is stale. Treat measurements below the red banner as historical. The collector stores local SQLite history at <code>/app/health/health.sqlite3</code> on the shared <code>health-history</code> volume. PostgreSQL downtime can itself stop the private page from opening. Use the host checks below in that case.</p>
 <pre><code class="language-bash">python3 deploy.py status
@@ -3814,6 +3871,24 @@ docker compose logs --tail 60 health-monitor
 docker compose exec -T health-monitor python -m monitoring.runner check
 </code></pre>
 <p>The last command checks for a sample less than 180 seconds old. It returns an exit status and performs no additional probes. If there is no first sample, check <code>health-monitor</code>, the shared volume, available bytes and inodes, and the Linux counter mounts. Keep one collector per installation.</p>
+<h3 id="operations--verify-the-installed-web-build">Verify the installed web build</h3>
+<p>On <strong>Administration → System health</strong>, expand <strong>Nightwatch 1.0.1 · Web build</strong> under the heading. The release identifies the Nightwatch package. The SHA-256 value identifies the web source used to build the running web image. Both appear even when the collector has yet to record a sample. An active staff superuser can read them.</p>
+<ol>
+<li>Obtain the exact release ZIP or check out the approved tag. Keep the release asset checksum and the commit ID in your deployment record. For a Git checkout, record the output of <code>git rev-parse HEAD</code>. A ZIP installation works without a Git history.</li>
+<li>From the clean extracted <code>OpenCVE</code> directory or Git root, calculate the expected web source fingerprint. Use the same command after applying any approved branding changes.</li>
+<li>From the active Compose directory, compare that expected fingerprint with the stamped value and the one on System health. Also record the running Docker image ID and its version label.</li>
+</ol>
+<pre><code class="language-bash"># Reviewed source directory
+python3 -I web/monitoring/build_identity.py
+
+# Running deployment directory
+docker compose exec -T webserver cat /app/opencve/web-source.sha256
+docker inspect --format '{{.Image}}' &quot;$(docker compose ps -q webserver)&quot;
+docker inspect --format '{{index .Config.Labels &quot;org.opencontainers.image.version&quot;}}' &quot;$(docker compose ps -q webserver)&quot;
+</code></pre>
+<p>The two fingerprint commands should print the same 64 hexadecimal characters. The Docker image ID and the ZIP checksum identify different objects and will differ. <strong>Build fingerprint unavailable</strong> means the image has no valid stamp. Check the image version and rebuild from the reviewed source. Do not copy a fingerprint from another installation.</p>
+<p>The image build hashes the sorted relative paths and exact bytes of web source files, templates, prompts, packaged assets and dependency lists. Line endings affect this comparison. The fingerprint excludes the scheduler, Compose configuration, host environment, feed records and database. It records build inputs. It cannot authenticate the release publisher or detect changes to a running container after the build.</p>
+<p><strong>Keeping a private brand.</strong> Store local templates, styles and logos as reviewed changes in a private branch or versioned patch set. Record the base commit, the overlay revision and the expected fingerprint of the combined source. Keep credentials and internal deployment settings outside the patch. Reapply the same overlay to the next release in a clean checkout, review conflicts, rebuild and verify the image before switching traffic. Keep the previous image ID and matching overlay for rollback.</p>
 <h3 id="operations--reading-the-overview">Reading the overview</h3>
 <ol>
 <li>Select the <strong>CPU busy</strong>, <strong>RAM available</strong>, <strong>Storage free</strong> or <strong>Swap used</strong> card to navigate to <strong>Resource history</strong>.</li>
@@ -3918,7 +3993,7 @@ docker compose exec -T health-monitor python -m monitoring.runner check
 </tbody>
 </table></div>
 <h2 id="operations--cve-sources">CVE sources</h2>
-<p class="shot"><a href="images/health-sources.png" target="_blank" rel="noopener"><img src="images/health-sources.png" alt="Reachability results by feed" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/health-sources.png" target="_blank" rel="noopener"><img src="images/health-sources.png" alt="Reachability results by feed" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/system-health/?tab=sources</code>. Each row answers two different questions. <strong>Reachability</strong> tests access from the collector. <strong>Fetch</strong> or <strong>Import</strong> describes scheduled work in Airflow. Check <strong>Knowledge base processing</strong> below the rows before declaring the catalog current.</p>
 <div class="scroll"><table>
 <thead>
@@ -3971,7 +4046,7 @@ docker compose exec -T health-monitor python -m monitoring.runner check
 </ol>
 <p><strong>Catalog coverage</strong> counts records published in the last seven days that contain a CVSS score, EPSS score, product or numbered CWE. The KEV count and latest addition cover the full local catalog. EPSS and KEV are imported fields. There is no separate connectivity test for each one. The coverage snapshot updates about hourly.</p>
 <h2 id="operations--services">Services</h2>
-<p class="shot"><a href="images/health-services.png" target="_blank" rel="noopener"><img src="images/health-services.png" alt="Service checks and recent observations" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/health-services.png" target="_blank" rel="noopener"><img src="images/health-services.png" alt="Service checks and recent observations" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/system-health/?tab=services</code>. Read the detail and timestamp alongside the status. A check can be <strong>Unknown</strong> during initialization, after a first failed probe or when old readings have expired. <strong>Disabled</strong> indicates a check is off or inapplicable. The headline also reflects open incidents, so it can remain elevated while recovery readings accumulate.</p>
 <div class="scroll"><table>
 <thead>
@@ -4080,7 +4155,7 @@ docker compose logs --tail 60 airflow-scheduler airflow-worker
 </code></pre>
 <p>The verification script checks imports and read-only connections. An actual scheduled task and current catalog evidence provide the separate end-to-end check. The <a href="https://github.com/llsohrabll/OpenCVE/blob/main/scheduler/airflow.cfg">scheduler configuration</a> also controls legacy notification timeouts and report retention. Changes inside the scheduler build context require a reviewed image rebuild.</p>
 <h2 id="operations--incidents">Incidents</h2>
-<p class="shot"><a href="images/health-incidents.png" target="_blank" rel="noopener"><img src="images/health-incidents.png" alt="Incident status and available actions" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/health-incidents.png" target="_blank" rel="noopener"><img src="images/health-incidents.png" alt="Incident status and available actions" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/system-health/?tab=incidents</code>. The collector keeps one active incident per condition. Several failed Git probes can share a <strong>GitHub feeds</strong> incident. Inspect <strong>CVE sources</strong> to identify the individual feeds.</p>
 <ol>
 <li>Read the incident number, opening time, current severity, detail and proposed next step. Start with the oldest failed dependency when several services report trouble.</li>
@@ -4411,7 +4486,7 @@ docker compose exec -T health-monitor python -m monitoring.runner restore
 </tbody>
 </table></div>
 <h2 id="api--where-to-connect">Where to connect</h2>
-<p class="shot"><a href="images/docs.png" target="_blank" rel="noopener"><img src="images/docs.png" alt="Interactive API reference with v2 operations" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
+<p class="shot"><a href="images/docs.png" target="_blank" rel="noopener"><img src="images/docs.png" alt="Interactive API reference with v2 operations" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Start with the exact external URL of your installation, for example <code>https://cve.example.org</code>. Replace the example hostname and organization and project names in these instructions. Use the certificate name that your client trusts. A server-only hostname such as <code>webserver</code> is meaningful inside the Docker network and may be unreachable from a workstation.</p>
 <div class="scroll"><table>
 <thead>
@@ -4444,6 +4519,8 @@ docker compose exec -T health-monitor python -m monitoring.runner restore
 </tr>
 </tbody>
 </table></div>
+<p>Sign in to Nightwatch with an active account. Follow <strong>API documentation</strong> in the footer of a signed-in catalog page or open the Swagger URL in the same browser. The UI, its initialization script and the schema require your web session. An organization token by itself cannot open these pages. Anonymous requests return <strong>403</strong>. Reauthenticate after your session expires.</p>
+<p>For an offline client generator, open <code>/api/v2/schema/?format=json</code> while signed in and save the response as a local file. Keep the saved schema within your team. Use <strong>Authorize</strong> in Swagger with a scoped organization token when calling data endpoints. Signing in to read the documentation grants no API data access by itself.</p>
 <p>The two documentation URLs end with a slash. Most <strong>data endpoints omit the trailing slash</strong>. The schema declares <code>/api/v2</code> as its server path. If your client generator already includes that prefix, use <code>/cves</code> as the operation path.</p>
 <p>The API covers the native catalog, organization, project, subscription, tracker, notification, automation, execution, audit and report resources below. Use the web console for <a href="#selection-ai">Smart CVE selection and AI Manager</a>, asset reviews, organization-wide notification channels, analytics exports and backup requests. Their HTML forms have a different session and permission model.</p>
 <h2 id="api--create-and-rotate-a-token">Create and rotate a token</h2>
@@ -4942,7 +5019,7 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tbody>
 </table></div>
 <h3 id="api--swagger-ui-loads-a-blank-page">Swagger UI loads a blank page</h3>
-<p>Check <code>/api/v2/schema/</code> directly with <code>Accept: application/json</code>. An HTML response from <code>/api/v2/docs/</code> proves that the page shell was served. Rendering the controls also needs its static assets and JavaScript initializer. A browser content security policy can block that initializer. Check the browser console and network panel for blocked scripts or missing assets. Keep the policy in place and use the schema and terminal examples while diagnosing rendering.</p>
+<p>Check <code>/api/v2/schema/?format=json</code> in the same signed-in browser. If you see 403, sign in again and check that the reverse proxy forwards session cookies on these routes. Keep all three documentation responses out of shared caches. An HTML response from <code>/api/v2/docs/</code> proves that the page shell was served. Rendering the controls also needs its static assets and JavaScript initializer. A browser content security policy can block that initializer. Check the browser console and network panel for blocked scripts or missing assets. Keep the policy in place and use the schema and terminal examples while diagnosing rendering.</p>
 <p>Swagger authorization is configured without persistence. Reloading can clear it. Avoid entering privileged tokens in shared browser sessions or external schema viewers. For a support ticket, record the method, sanitized path, timestamp, status and error code. Remove credentials, recipient addresses and private configuration before sharing.</p>
 <p><a href="#README">Documentation home</a> · <a href="#workspace">Workspace guide</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/opencve/api/v2/urls.py">v2 route definitions</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/opencve/urls.py">Legacy routes</a></p>
 </article>
@@ -6471,7 +6548,7 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </article>
 <article id="verification"><h1 id="verification--verification-record-and-operator-checks">Verification record and operator checks</h1>
 <p><a href="#README">Handbook</a> · <a href="#installation">Install</a> · <a href="#operations">System health</a> · <a href="#routes">Route directory</a></p>
-<p>This record describes a review of the OpenCVE 3.1.0 distribution on 28 December 2026 and a follow-up check of the Nightwatch 1.0.0 interface. The follow-up ran locally against synthetic data. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.</p>
+<p>This record covers the OpenCVE 3.1.0 distribution, the Nightwatch 1.0.0 interface and the 1.0.1 patch. The patch checks used synthetic data on an isolated PostgreSQL instance and a disposable Docker runner. A passing test describes a specific environment and action. Repeat the checks that depend on local credentials, organization policy or network access before rollout.</p>
 <h2 id="verification--review-results">Review results</h2>
 <div class="scroll"><table>
 <thead>
@@ -6484,12 +6561,12 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <tbody>
 <tr>
 <td>Package</td>
-<td>22 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version</td>
+<td>27 tests passed, including configuration generation, Compose checks, mail assets, recovery and the viewer version</td>
 <td>Local package tests and a Compose binary. A complete Docker image build on a new host is a separate exercise.</td>
 </tr>
 <tr>
 <td>Web application</td>
-<td>130 tests passed against an isolated PostgreSQL test database. Django system checks passed.</td>
+<td>144 tests passed against an isolated PostgreSQL test database. Django system checks passed.</td>
 <td>Application fixtures, fake providers and isolated test data.</td>
 </tr>
 <tr>
@@ -6504,12 +6581,12 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tr>
 <tr>
 <td>Page and API survey</td>
-<td>153 local HTTP checks produced 108 successful responses and 45 expected redirects, including 44 guest redirects and the notification admin shortcut. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions.</td>
+<td>153 local HTTP checks produced 104 completed responses, two queued reports, two expected queue limits and 45 redirects. Both limited requests succeeded on retry after the worker cleared the queue. Eight scoped API reads covered CVEs, vendors, vendor products, weaknesses, organizations, projects and subscriptions.</td>
 <td>Requests with synthetic accounts. The <a href="#routes">281 registered route patterns</a> include internal and framework actions. The directory lists patterns. Several actions can share one path, and the survey exercised a subset.</td>
 </tr>
 <tr>
 <td>Browser</td>
-<td>55 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly.</td>
+<td>56 desktop and 10 narrow page visits in headless Chrome. No severe console errors or page-level horizontal overflow in the final pass. Theme persisted after reload. Statistics created 13 chart instances. Plain JSON and nested provider data toggled correctly.</td>
 <td>Widths of 1418 and 512 CSS pixels. Other browsers, real phone keyboards, screen readers and narrower screens need separate coverage.</td>
 </tr>
 <tr>
@@ -6535,6 +6612,26 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>Request a report and change the visible rows while it builds</td>
+<td>One job prepares the snapshot. The browser loads the completed report automatically. PDF and workbook exports reuse the same data. The queue checks size, expiration, membership and project access.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_report_queue.py">Queue regressions</a></td>
+</tr>
+<tr>
+<td>Sign out and open the interactive API reference or schema</td>
+<td>Both return HTTP 403. An active session can open the reference. Data endpoints still require a scoped token.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/projects/test_api_docs.py">API reference checks</a></td>
+</tr>
+<tr>
+<td>Recreate PostgreSQL and Redis on a disposable runner</td>
+<td>The database answers a query and a saved Redis JSON record survives recreation. Nginx accepts its configuration and systemd validates the recovery unit.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/tests/test_infra_hardening.py">Container settings</a></td>
+</tr>
+<tr>
+<td>Compare the web image with the source tree</td>
+<td>The image fingerprint matches the release. System health only exposes it to authorized administrators.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/tests/test_build_identity.py">Build checks</a> · <a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/monitoring/test_build_identity.py">Access checks</a></td>
+</tr>
 <tr>
 <td>Open the public home, feed and bare CVE address as a guest</td>
 <td>The chart defaults to 24 hourly intervals. Workspace and Ecosystems remain in the sidebar. The comparison, ecosystem and vendor charts remain on the page. A custom range resets to 24 hours with its filters intact.</td>

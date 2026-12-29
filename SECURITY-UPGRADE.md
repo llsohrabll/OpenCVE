@@ -1,4 +1,14 @@
-# Security upgrade for the OpenCVE 3.1.0 package
+# Nightwatch security upgrade
+
+## Nightwatch 1.0.1
+
+This patch retains OpenCVE 3.1.0 as its base. Schedule a maintenance window for container replacement and the database migration. Use the [upgrade and rollback checklist](docs/installation.md#safe-upgrade-and-rollback) with the original Compose project name, volumes and secrets.
+
+- **Reporting** now uses a dedicated worker and encrypted, short-lived PostgreSQL results. `web-init` applies `dashboards.0011_report_job`. Confirm that `docker compose ps report-worker` shows a healthy worker, then generate one small [report](docs/reports.md#wait-for-a-report) and both exports. Access is checked again for each download.
+- **API reference** requires an active signed-in session for `/api/v2/docs/` and `/api/v2/schema/`. Anonymous requests and organization tokens alone receive HTTP 403. Purge old proxy copies of these pages. Update schema download procedures and retain scoped organization tokens for [API data requests](docs/api.md#where-to-connect).
+- **PostgreSQL, Redis and Nginx** use read-only root filesystems, restricted capabilities, privilege escalation prevention and [resource ceilings](docs/installation.md#network-and-workload-settings). Check service health and memory during the first import after upgrade.
+- **Optional recovery agent** retains host-level Docker access as root. If already installed, preserve the existing vault, key, paths and coverage options. [Reinstall the hardened systemd unit and reload systemd](RECOVERY.md#host-permissions-and-upgrades) after active jobs finish. Compose cannot update a host unit.
+- **Build verification** compares the [web source fingerprint](docs/operations.md#verify-the-installed-web-build) from a reviewed release or approved local overlay with the running image and System health. Record the ZIP checksum and deployed image ID separately.
 
 ## Before an upgrade
 
@@ -12,7 +22,7 @@
 
 - Terminate HTTPS at the trusted host proxy. Redirect public HTTP to HTTPS there. Overwrite the forwarded scheme and append or replace the final client address using the real peer. Preserve the Host header. Keep both published ports bound to loopback.
 - Set `TRUSTED_PROXY_IP` in the protected environment to the **single IP** that Nginx sees for that proxy. With a host proxy and Docker bridge this may be the Docker gateway. Verify it from the deployment topology. Recheck after network changes. By default only 127.0.0.1 is trusted. Without a trusted forwarding peer, clients may share a rate limit.
-- Login submissions, overview reads and API requests have separate limits. Excess requests return HTTP 429. Overview refresh contention returns 503 with a short retry interval. Clients should back off.
+- Login submissions, overview reads, analytics and API requests have separate limits. Excess requests return HTTP 429. Overview refresh contention returns 503 with a short retry interval. Clients should back off.
 - HTTPS enables one year of HSTS for this hostname. Subdomain coverage and preload are intentionally excluded. The app allows local scripts and response-specific nonces. Legacy CSS still uses inline styles. Templates must never copy the nonce onto user-provided HTML.
 - The scheduler UI is for operators on loopback only. Never publish it through the public proxy. The web and Airflow processes use a read-only root, dedicated writable paths and no added Linux capabilities. The per-container memory ceilings default to 2 GiB and 4 GiB. Adjust `WEB_MEMORY_LIMIT` and `AIRFLOW_MEMORY_LIMIT` after measuring the import workload.
 - Plan a separate Airflow 3 migration. [Airflow 2 has reached end of life](https://airflow.apache.org/docs/apache-airflow/stable/installation/supported-versions.html). The current package retains Airflow 2.10.4 with refreshed compatible dependencies. Rehearse database and DAG migration, worker changes, access control, monitoring, notification delivery and rollback on a full-size test host before switching production.
@@ -23,7 +33,7 @@ Run the following checks from the checkout. The Django tests require an isolated
 
 ```sh
 python3 -m unittest discover -s tests
-(cd web && python manage.py test projects.test_security dashboards.test_operations dashboards.test_console)
+(cd web && python manage.py test projects.test_security projects.test_api_docs dashboards.test_operations dashboards.test_console dashboards.test_reporting dashboards.test_report_queue monitoring.test_build_identity)
 docker compose run --rm --no-deps -T airflow-scheduler python - < tests/verify_scheduler_security.py
 ```
 

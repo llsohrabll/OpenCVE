@@ -195,6 +195,7 @@ class SecurityTests(TestCase):
         self.assertIn("script-src 'self' 'nonce-", response["Content-Security-Policy"])
         self.assertNotEqual(response["Content-Security-Policy"],
                             self.client.get("/login/", secure=True)["Content-Security-Policy"])
+        self.client.force_login(self.user)
         docs = self.client.get("/api/v2/docs/", secure=True)
         self.assertContains(docs, "/static/drf_spectacular_sidecar/")
         self.assertNotContains(docs, "jsdelivr")

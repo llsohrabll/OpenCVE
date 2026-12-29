@@ -32,3 +32,17 @@ class ReviewAssignment(BaseModel):
     actor = models.ForeignKey("users.User", on_delete=models.SET_NULL, null=True, related_name="+")
     reviewer = models.ForeignKey("users.User", on_delete=models.SET_NULL, null=True, related_name="+")
     backup = models.ForeignKey("users.User", on_delete=models.SET_NULL, null=True, related_name="+")
+
+
+class ReportJob(BaseModel):
+    """Short-lived private reports. Only the worker produces output."""
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    owner = models.ForeignKey("users.User", on_delete=models.CASCADE)
+    cache_key = models.CharField(max_length=64, unique=True)
+    params = models.JSONField()
+    kind = models.CharField(max_length=4, default="html")
+    source = models.ForeignKey("self", on_delete=models.CASCADE, null=True)
+    state = models.CharField(max_length=12, default="queued", db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    payload = models.BinaryField(default=bytes)
+    count = models.PositiveIntegerField(default=0)

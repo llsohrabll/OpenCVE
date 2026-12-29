@@ -19,6 +19,8 @@ Use this guide to answer three questions. Which events matter to my projects? Wh
 
 ## Smart CVE selection
 
+Interactive previews stop if they exceed 2,500 candidate CVEs or project matches, or 12,500 change records. If you see **Preview too large**, shorten the window or select fewer projects. Scheduled processing uses its own rules.
+
 ![Project selection overview and estimated workload](images/selection.png)
 
 **Workspace → Smart CVE selection** opens `/selection/`. Start in the intended organization. The page lists projects you can access. Saving changes requires permission to manage project automations. A disabled project or one with no vendor or product subscriptions shows a paused reason.

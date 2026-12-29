@@ -6,6 +6,11 @@ from pathlib import Path
 import re
 from threading import Lock
 
+MIME_TYPES = {
+    "pdf": "application/pdf",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
 
 def excel(ctx):
     import xlsxwriter

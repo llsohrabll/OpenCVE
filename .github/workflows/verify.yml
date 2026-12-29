@@ -1,10 +1,13 @@
 name: Verify clean Docker install
 on:
   workflow_dispatch:
+  push:
+    branches: ['verify/nightwatch-*']
 permissions:
   contents: read
 jobs:
   smoke:
+    if: github.event.deleted != true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -12,10 +15,23 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
+      - name: Validate the optional host recovery unit
+        run: sudo systemd-analyze verify docker/opencve-recovery.service
       - run: python3 deploy.py init
       - run: python3 deploy.py build
       - run: python3 deploy.py up
       - run: python3 deploy.py check
+      - name: Compare checked-out and running web source
+        run: |
+          expected=$(python3 -I web/monitoring/build_identity.py)
+          installed=$(docker compose exec -T webserver cat /app/opencve/web-source.sha256)
+          test -n "$expected" && test "$expected" = "$installed"
+          test "$expected" = "$(docker compose exec -T webserver python -I monitoring/build_identity.py)"
+          echo "Verified web source $expected"
+      - name: Run Django regressions in a separate test database
+        run: docker compose run --rm --no-deps -T -e OPENCVE_WEB_BASE_URL=http://testserver webserver python manage.py test --noinput
+      - name: Check automation with simulated deliveries
+        run: docker compose exec -T airflow-scheduler python - < tests/verify_scheduler_security.py
       - run: docker compose exec -T webserver python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_private.py
       - name: Show service states
         if: always()
