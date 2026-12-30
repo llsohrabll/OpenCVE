@@ -52,7 +52,8 @@ class MonitorTests(unittest.TestCase):
         from monitoring import watchdog
         with store.database(create=True) as db:
             store.save(db, self.now, {}, {}, {})
-        with patch.object(watchdog,"cgroup",return_value={"cpu":42}):
+        with patch.object(watchdog,"cgroup",return_value={"cpu":42}), \
+                patch.object(watchdog, "signin_snapshot", return_value={"ready": True}):
             watchdog.heartbeat(self.now+150)
             watchdog.heartbeat(self.now+310)
         with store.database() as db:
@@ -61,6 +62,20 @@ class MonitorTests(unittest.TestCase):
             for _ in range(3):
                 store.incident(db, self.now+370, "collector", runner.collector_status(self.now+360,self.now+370))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM incidents WHERE recovered IS NULL").fetchone()[0],0)
+
+    def test_private_signin_incident_lifecycle(self):
+        from monitoring import watchdog
+        with store.database(create=True) as db:
+            store.save(db, self.now, {}, {}, {})
+        samples = [{"ready": False}] + [{"ready": True}] * 3
+        with patch.object(watchdog, "cgroup", side_effect=lambda: {"cpu": 42}), \
+                patch.object(watchdog, "signin_snapshot", side_effect=samples):
+            for i in range(1, 5):
+                watchdog.heartbeat(self.now + i * 20)
+                with store.database() as db:
+                    row = db.execute("SELECT * FROM incidents WHERE code='signin'").fetchone()
+                    self.assertEqual(row["level"], "critical")
+                    self.assertEqual(row["recovered"] is not None, i == 4)
 
     def test_history(self):
         import json

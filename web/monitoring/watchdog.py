@@ -29,6 +29,18 @@ def cgroup(root=Path("/sys/fs/cgroup")):
             "swap": usage("memory.swap") if (root/"memory.swap.current").exists() else "unavailable"}
 
 
+def signin_snapshot():
+    # Keep the web health marker cheap and independent of private diagnostics.
+    try:
+        import django
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "opencve.conf.settings")
+        django.setup()
+        from users.management.commands.verify_login_protection import snapshot
+        return snapshot()
+    except Exception:
+        return {"ready": False}
+
+
 def heartbeat(ts):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -36,7 +48,14 @@ def heartbeat(ts):
         if last and ts-last > 120:
             incident(db, ts, "collector", collector_status(last, ts))
     stats = cgroup()
+    sign_in = stats["signin"] = signin_snapshot()
     with database() as db:
+        incident(db, ts, "signin", {
+            "name": "Sign-in protection",
+            "level": "healthy" if sign_in["ready"] else "critical",
+            "detail": "Ready" if sign_in["ready"] else "Sign-in protection is unavailable",
+            "action": "Check the sign-in key, renderer, database and clock with verify_login_protection.",
+        })
         old = db.execute("SELECT ts,data FROM web_sample WHERE id=1").fetchone()
         if old and 0 < ts-old[0] <= 120:
             delta = stats["cpu"]-json.loads(old[1])["cpu"]

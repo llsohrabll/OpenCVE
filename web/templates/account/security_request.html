@@ -1,0 +1,10 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'nightwatch/security-check.css' %}">
+<script defer src="{% static 'nightwatch/security-check.js' %}"></script>
+{# Credential fields never belong to this form, even with scripts turned off. #}
+<form method="post" id="nw-check-request" hidden>
+  {% csrf_token %}
+  <input type="hidden" name="security_action" value="issue">
+  {% if redirect_field_value %}<input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">{% endif %}
+</form>
+<noscript><p class="nw-check-note">Start the security check before entering your password. Getting a new check clears the password field.</p></noscript>

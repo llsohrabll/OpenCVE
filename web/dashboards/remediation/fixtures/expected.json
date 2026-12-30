@@ -1,0 +1,86 @@
+{
+  "status": "Draft expectations from revision 4 chapter 08, independent sign-off pending",
+  "revision2": {
+    "A": "update_needed",
+    "B": "activation_pending",
+    "C": "no_fix",
+    "D": "review",
+    "E": "unaffected",
+    "F": "other_organization"
+  },
+  "timeline": [
+    [
+      "09:00",
+      "0/3",
+      "N/A"
+    ],
+    [
+      "10:00",
+      "0/3",
+      "0/2"
+    ],
+    [
+      "10:05",
+      "0/3",
+      "0/2"
+    ],
+    [
+      "11:00",
+      "1/3",
+      "1/2"
+    ],
+    [
+      "12:00",
+      "1/3",
+      "1/2"
+    ],
+    [
+      "12:10",
+      "2/3",
+      "2/2"
+    ],
+    [
+      "13:00",
+      "0/3",
+      "N/A"
+    ]
+  ],
+  "baseline": {
+    "catalog_count": 1,
+    "north_inventory": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+    ],
+    "south_inventory": [
+      "F"
+    ],
+    "viewer_no_project": [],
+    "days": [
+      2,
+      7,
+      30
+    ],
+    "default_actions": [
+      "instant",
+      "instant",
+      "ai_daily",
+      "weekly",
+      "off",
+      "off"
+    ],
+    "route_names": [
+      "public_overview",
+      "home",
+      "reporting",
+      "audit_center",
+      "recovery_center"
+    ],
+    "public_login_required": [
+      "/inventory/",
+      "/attention/"
+    ]
+  }
+}

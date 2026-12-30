@@ -17,6 +17,7 @@ from django.views.generic import (
 
 from opencve.mixins import RequestViewMixin
 from organizations.models import Membership
+from users.admission import BrowserCheck
 from users.forms import PasswordChangeForm, ProfileChangeForm, UserTagForm
 from users.mixin import SocialProvidersMixin
 from users.models import CveTag, UserTag, User
@@ -146,7 +147,7 @@ class SettingsPasswordView(LoginRequiredMixin, SuccessMessageMixin, PasswordChan
     success_message = "Your password has been updated."
 
 
-class CustomLoginView(SocialProvidersMixin, LoginView):
+class CustomLoginView(BrowserCheck, SocialProvidersMixin, LoginView):
     pass
 
 

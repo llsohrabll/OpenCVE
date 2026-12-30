@@ -99,7 +99,7 @@ class OverviewTests(TestCase):
                 self.assertEqual(response.context["stats"]["previous"], 1)
                 html = response.content.decode()
                 rail = html.split('<aside id="cs-rail"', 1)[1].split("</aside>", 1)[0]
-                self.assertIn("Version 1.1.0", rail)
+                self.assertIn("Version 1.2.0-rc.1", rail)
                 self.assertIn("Ecosystems", rail)
                 self.assertIn("KEV watch", rail)
                 for label in ("Analysis", "Reference", "Ecosystem charts", "Period changes",

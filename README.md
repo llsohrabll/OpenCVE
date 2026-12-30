@@ -1,4 +1,8 @@
-# Nightwatch 1.1.0
+# Nightwatch 1.2.0-rc.1
+
+**P0 test candidate** · [Offline login, MFA and recovery](docs/level8/login.md) · [Local advisory replay and proof](docs/level8/baseline.md)
+
+The stable download below remains 1.1.0. Use this branch for candidate testing and follow the new `login-key` upgrade step. Vendor data in the rehearsal is synthetic.
 
 **[Download Nightwatch 1.1.0 (ZIP)][download]** · [Release notes](https://github.com/llsohrabll/OpenCVE/releases/latest) · [Install](#install) · [Illustrated handbook](docs/README.md)
 

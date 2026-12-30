@@ -56,6 +56,12 @@ jobs:
         run: docker compose down
 
   upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline:
+          - 44445bbba1a203936371e97c032771052f4c8e03
+          - b20edf2173b4b6ce8ba914320a5ef5b3843d52c7
     if: github.event.deleted != true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -66,13 +72,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Check out the published 1.0.1 baseline
+      - name: Check out the pinned published baseline
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 44445bbba1a203936371e97c032771052f4c8e03
+          ref: ${{ matrix.baseline }}
           path: baseline
-      - name: Initialize Airflow 2.10.4 with a test variable
+      - name: Initialize baseline Airflow with a test variable
         working-directory: baseline
         run: |
           python3 deploy.py init
@@ -85,6 +91,7 @@ jobs:
       - name: Retain the database and settings while upgrading
         run: |
           python3 deploy.py airflow-key
+          python3 deploy.py login-key
           python3 deploy.py validate
           python3 deploy.py build
           python3 deploy.py up

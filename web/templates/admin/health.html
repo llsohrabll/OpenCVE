@@ -18,6 +18,23 @@
   <div class="row"><span class="status {{ level|default:'unknown' }}">{{ level|default:"unknown"|capfirst }}</span>
    <a class="button" href="{{ request.get_full_path }}">Refresh</a></div>
  </header>
+ {% if tab == "overview" or tab == "services" %}
+ <section class="sheet">
+  <div class="between"><h2>Sign-in protection</h2>
+   {% if container.stale or not container.signin %}<span class="status unknown">Awaiting current sample</span>
+   {% elif container.signin.ready %}<span class="status healthy">Ready</span>
+   {% else %}<span class="status critical">Unavailable</span>{% endif %}
+  </div>
+  {% if container.signin and not container.stale %}
+   {% with s=container.signin %}
+    <p>Verifier key {{ s.configured|yesno:"present,unavailable,unknown" }} · Local media {{ s.renderer|yesno:"ready,unavailable,unknown" }} · Shared store {{ s.store|yesno:"ready,unavailable,unknown" }} · Clock {{ s.clock|yesno:"in sync,check required,unknown" }}</p>
+    {% if s.ready %}<p>{{ s.challenges }} active checks · {{ s.pending }} pending password decisions · {{ s.abandoned }} expired reservations</p>
+    {% else %}<p>Check the web service with <code>python manage.py verify_login_protection</code>. This check evaluates no user credentials.</p>{% endif %}
+   {% endwith %}
+  {% endif %}
+  <details><summary>Active policy</summary><p>Single use · 2 minutes or 20 minutes with extra time · 3 active forms per session · 6 requests per minute per session. Five failed password checks in 15 minutes start a one-minute pause. Further failures extend the pause up to 15 minutes.</p></details>
+ </section>
+ {% endif %}
  {% if notification_rows %}
  <section class="sheet">
   <div class="between"><h2>Notification availability</h2><a href="{% url 'notification_admin' %}">Manage connections →</a></div>

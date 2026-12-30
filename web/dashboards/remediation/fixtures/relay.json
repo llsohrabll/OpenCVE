@@ -1,0 +1,160 @@
+{
+  "issuer": "Northstar",
+  "clock": "2026-01-15T09:00:00Z",
+  "subject": "LAB-VULN-8",
+  "occurrences": [
+    {
+      "code": "A",
+      "organization": "North",
+      "vendor": "northstar",
+      "product": "relay",
+      "version": "4.2.7-2",
+      "running": "4.2.7-2",
+      "platform": "Meridian 12"
+    },
+    {
+      "code": "B",
+      "organization": "North",
+      "vendor": "northstar",
+      "product": "relay",
+      "version": "4.2.7-3",
+      "running": "4.2.7-2",
+      "platform": "Meridian 12"
+    },
+    {
+      "code": "C",
+      "organization": "North",
+      "vendor": "northstar",
+      "product": "relay",
+      "version": "4.1",
+      "running": "4.1",
+      "platform": "Meridian 11"
+    },
+    {
+      "code": "D",
+      "organization": "North",
+      "vendor": "unresolved",
+      "product": "relay",
+      "version": "unknown",
+      "running": "unknown",
+      "platform": "unresolved"
+    },
+    {
+      "code": "E",
+      "organization": "North",
+      "vendor": "northstar",
+      "product": "relay",
+      "version": "4.2.7-2",
+      "running": "4.2.7-2",
+      "platform": "excluded_test_platform"
+    },
+    {
+      "code": "F",
+      "organization": "South",
+      "vendor": "northstar",
+      "product": "relay",
+      "version": "4.2.7-2",
+      "running": "4.2.7-2",
+      "platform": "Meridian 12"
+    }
+  ],
+  "revisions": [
+    {
+      "issuer": "Northstar",
+      "advisory": "LAB-ADV-8",
+      "revision": 1,
+      "subject": "LAB-VULN-8",
+      "published": "2026-01-15T09:00:00Z",
+      "scope": {
+        "product": "Relay",
+        "branch": "4.2",
+        "platform": "Meridian 12",
+        "architecture": "amd64",
+        "package": "relay-server"
+      },
+      "remediation": {
+        "type": "no_fix"
+      },
+      "evidence_key": "LAB-ADV-8/r1/products/relay42/fix-1"
+    },
+    {
+      "issuer": "Northstar",
+      "advisory": "LAB-ADV-8",
+      "revision": 2,
+      "subject": "LAB-VULN-8",
+      "published": "2026-01-15T10:00:00Z",
+      "scope": {
+        "product": "Relay",
+        "branch": "4.2",
+        "platform": "Meridian 12",
+        "architecture": "amd64",
+        "package": "relay-server"
+      },
+      "remediation": {
+        "type": "vendor_fix",
+        "fixed_package": "4.2.7-3",
+        "requires_service_restart": true
+      },
+      "evidence_key": "LAB-ADV-8/r2/products/relay42/fix-1"
+    },
+    {
+      "issuer": "Northstar",
+      "advisory": "LAB-ADV-8",
+      "revision": 3,
+      "subject": "LAB-VULN-8",
+      "published": "2026-01-15T13:00:00Z",
+      "scope": {
+        "product": "Relay",
+        "branch": "4.2",
+        "platform": "Meridian 12",
+        "architecture": "amd64",
+        "package": "relay-server"
+      },
+      "remediation": {
+        "type": "withdrawn"
+      },
+      "evidence_key": "LAB-ADV-8/r3/products/relay42/fix-1"
+    }
+  ],
+  "branchStatement": {
+    "issuer": "Northstar",
+    "advisory": "LAB-ADV-11",
+    "revision": 1,
+    "subject": "LAB-VULN-8",
+    "published": "2026-01-15T09:00:00Z",
+    "scope": {
+      "product": "Relay",
+      "branch": "4.1",
+      "platform": "Meridian 11",
+      "architecture": "amd64",
+      "package": "relay-server"
+    },
+    "remediation": {
+      "type": "no_fix"
+    },
+    "evidence_key": "LAB-ADV-11/r1/products/relay41/action-1"
+  },
+  "exclusions": [
+    "excluded_test_platform"
+  ],
+  "observations": [
+    {
+      "time": "11:00",
+      "asset": "B",
+      "running": "4.2.7-3",
+      "trusted": true
+    },
+    {
+      "time": "12:00",
+      "asset": "A",
+      "running": "4.2.7-3",
+      "trusted": false
+    },
+    {
+      "time": "12:10",
+      "asset": "A",
+      "running": "4.2.7-3",
+      "trusted": true
+    }
+  ]
+}

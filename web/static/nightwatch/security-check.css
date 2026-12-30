@@ -1,0 +1,52 @@
+.nw-auth-card #nw-check-request[hidden] { display: none; }
+.nw-auth-card:has(#nw-check) .form-group { margin-bottom: 15px; }
+.nw-auth-card:has(#nw-check) .nw-auth-sub { margin-bottom: 16px; }
+.nw-auth-card:has(#nw-check) form.nw-login { margin-top: 16px; }
+#nw-check {
+  border-block: 1px solid var(--line); padding-block: 15px 12px;
+  margin: 0 0 12px; color: var(--ink); font-size: 13px;
+}
+#nw-check h2 { margin: 0 0 10px; font-size: 14px; font-weight: 650; color: var(--ink); }
+#nw-check img {
+  display: block; width: 100%; height: auto; border-radius: 5px;
+  background: #f7faf9; border: 1px solid var(--line);
+}
+#nw-check summary { cursor: pointer; color: var(--accent); font-weight: 560; padding-block: 10px; }
+#nw-check audio { width: 100%; max-width: 100%; margin-bottom: 6px; }
+#nw-check label { margin: 0; font-size: 13px; font-weight: 540; color: var(--ink); }
+#nw-check .nw-check-guide { margin: 0 0 8px; }
+#nw-check .nw-check-objects {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px,100%),1fr));
+  gap: 8px 14px;
+}
+#nw-check .nw-check-objects label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#nw-check .nw-check-objects select { height: 40px; padding: 5px; }
+#nw-check #nw-check-answer {
+  font: 600 21px var(--mono); margin-top: 6px; letter-spacing: .4em;
+  text-align: center; padding-inline: 8px 0;
+}
+#nw-check .nw-check-tools {
+  display: flex; margin: 10px 0 6px; gap: 8px; flex-wrap: wrap;
+}
+#nw-check button {
+  flex: 1 auto; background: var(--surface); color: var(--accent);
+  border: 1px solid var(--stroke); border-radius: 5px; font: inherit;
+  font-weight: 580; min-height: 40px; padding: 8px;
+}
+#nw-check button:hover { background: var(--soft); }
+#nw-check button > i, #nw-check summary > i { margin-right: 4px; }
+#nw-check[aria-busy=true] button { cursor: progress; }
+#nw-check .nw-check-time { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+#nw-check .nw-check-time input { margin: 0; width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+#nw-check-status:empty { margin: 0; }
+.nw-check-note, #nw-check-status { color: var(--mute); margin: 0 0 10px; }
+#nw-check .nw-check-note { font-size: 12px; margin: 2px 0 0; }
+#nw-check .nw-check-error { font-weight: 580; margin: 5px 0; color: var(--ink); }
+#nw-check :is(input, select, summary, audio, button):focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .nw-auth-main:has(#nw-check) { grid-template-columns: minmax(0, 1fr); padding: 10px 12px 32px; }
+  .nw-auth-card:has(#nw-check) .form-control,
+  .nw-auth-card:has(#nw-check) .nw-input input { font-size: 16px; }
+}

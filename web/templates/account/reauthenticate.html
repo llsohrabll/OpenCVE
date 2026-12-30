@@ -1,19 +1,24 @@
+{% extends "users/base.html" %}
 
-{% extends 'users/base.html' %}
+{% block title %}Confirm access · {{ block.super }}{% endblock %}
+{% block header %}Confirm access{% endblock %}
 
-{% load crispy_forms_tags %}
-
-{% block title %}Confirm Access - {{ block.super }}{% endblock %}
-
-{% block header %}Please reauthenticate to safeguard your account.{% endblock %}
-
-{% block content%}
-<form action="#" method="POST" id="reauthForm">
+{% block content %}
+  <p class="nw-auth-sub">Enter your password again to continue.</p>
+  {% if challenge_enabled %}{% include 'account/security_request.html' %}{% endif %}
+  <form method="post" id="reauthForm" class="nw-login">
     {% csrf_token %}
-    {% crispy form %}
-    <button type="submit" class="btn btn-primary pull-right btn-flat">Validate</button>
-</form>
+    {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+    {% if redirect_field_value %}<input type="hidden" name="{{ redirect_field_name }}" value="{{ redirect_field_value }}">{% endif %}
+    {% if form.non_field_errors %}<div role="alert" class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="form-group">
+      <label for="{{ form.password.id_for_label }}">Password</label>
+      <div class="nw-input"><i class="fa fa-lock" aria-hidden="true"></i>{{ form.password }}</div>
+      {{ form.password.errors }}
+    </div>
+    {% if challenge_enabled %}{% include 'account/security_check.html' %}{% endif %}
+    <button type="submit" id="submit-id-submit" class="btn btn-primary"{% if challenge_enabled and not challenge %} disabled{% endif %}>Confirm access</button>
+  </form>
 {% endblock %}
 
-{% block links %}
-{% endblock %}
+{% block links %}{% endblock %}

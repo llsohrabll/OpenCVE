@@ -6,6 +6,9 @@ from mail_styles import add_html
 
 
 class AccountAdapter(DefaultAccountAdapter):
+    def get_client_ip(self, request):
+        return getattr(request, "nw_client_ip", None) or request.META.get("REMOTE_ADDR", "127.0.0.1")
+
     def render_mail(self, template_prefix, email, context, headers=None):
         msg = super().render_mail(template_prefix, email, context, headers=headers)
         return add_html(msg, settings.WEB_BASE_URL)

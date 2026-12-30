@@ -4,6 +4,7 @@
 {% block content %}
   <p class="nw-auth-sub">Sign in to your security workspace.</p>
 
+  {% if challenge_enabled %}{% include 'account/security_request.html' %}{% endif %}
   <form method="post" class="nw-login">
    {% csrf_token %}
    {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
@@ -22,7 +23,8 @@
     </div>
     {{ form.password.errors }}
    </div>
-   <button type="submit" class="btn btn-primary" name="submit" id="submit-id-submit">Sign in <i aria-hidden="true" class="fa fa-arrow-right"></i></button>
+   {% if challenge_enabled %}{% include 'account/security_check.html' %}{% endif %}
+   <button type="submit" class="btn btn-primary" name="submit" id="submit-id-submit"{% if challenge_enabled and not challenge %} disabled{% endif %}>Sign in <i aria-hidden="true" class="fa fa-arrow-right"></i></button>
   </form>
 {% endblock %}
 {% block links %}{% if ENABLE_REGISTER %}New to Nightwatch? <a href="{% url 'account_signup' %}">Create an account</a>{% endif %}{% endblock %}

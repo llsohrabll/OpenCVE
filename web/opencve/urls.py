@@ -17,7 +17,11 @@ from monitoring.views import health
 from organizations.resources import OrganizationViewSet
 from projects.resources import ProjectCveViewSet, ProjectViewSet
 from projects.views import NotificationConfirmView, NotificationUnsubscribeView
+from users.admission import staff_entry
 from users.views import CustomLoginView, CustomSignupView
+
+# Retain the site permission checks and send staff through the MFA-aware flow.
+admin.site.login = staff_entry
 
 # API Router
 router = routers.SimpleRouter(trailing_slash=False)

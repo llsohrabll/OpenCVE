@@ -1,7 +1,7 @@
 name: nightwatch-opencve
 
 x-web: &web
-  image: nightwatch-opencve/web:1.1.0
+  image: nightwatch-opencve/web:1.2.0-rc.1
   pull_policy: never
   read_only: true
   cap_drop: [ALL]
@@ -210,6 +210,8 @@ services:
     build: ./web
     environment:
       <<: *web-env
+      OPENCVE_LOGIN_PROTECTION_KEY: "${LOGIN_PROTECTION_KEY:-}"
+      OPENCVE_LOGIN_COMPOSE_PROXY: "true"
       NOTIFY_SECRET_KEY: "${NOTIFY_SECRET_KEY:-}"
       AI_SECRET_KEY: "${AI_SECRET_KEY:-}"
       AI_DESTINATIONS: "${AI_DESTINATIONS:-}"
@@ -314,7 +316,7 @@ services:
         condition: service_completed_successfully
 
   health-monitor:
-    image: nightwatch-opencve/web:1.1.0
+    image: nightwatch-opencve/web:1.2.0-rc.1
     pull_policy: never
     command: ["python", "-m", "monitoring.runner"]
     restart: unless-stopped

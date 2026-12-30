@@ -44,6 +44,7 @@ def initialize(url, web_port, airflow_port, path=ENV, feed_storage="full"):
         "FIRST_RUN_DATE": datetime.now(timezone.utc).date().isoformat(),
         "POSTGRES_PASSWORD": secrets.token_hex(32),
         "DJANGO_SECRET_KEY": secrets.token_hex(48),
+        "LOGIN_PROTECTION_KEY": secrets.token_hex(32),
         "NOTIFY_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "AI_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "AI_DESTINATIONS": "",
@@ -79,6 +80,8 @@ def validate():
     services = json.loads(compose("config", "--format", "json", capture=True))["services"]
     web = services["webserver"]["environment"]
     public = origin(web["OPENCVE_WEB_BASE_URL"])
+    if not re.fullmatch(r"[a-f0-9]{64}", web.get("OPENCVE_LOGIN_PROTECTION_KEY", "")):
+        raise ValueError("Run python3 deploy.py login-key and keep the generated sign-in key")
     ip_address(services["nginx"]["environment"]["TRUSTED_PROXY_IP"])
     if public.scheme != services["nginx"]["environment"]["PUBLIC_SCHEME"]:
         raise ValueError("PUBLIC_SCHEME must match PUBLIC_URL")
@@ -108,6 +111,7 @@ def web(*args):
 def verify(public, port):
     web("check")
     web("verify_stack")
+    web("verify_login_protection")
     compose("exec", "-T", "nginx", "nginx", "-t")
     for route, marker in (("/login/", b"nw-login"), ("/static/nightwatch/theme.js", b"dataset.theme")):
         with closing(HTTPConnection("127.0.0.1", port, timeout=15)) as conn:
@@ -147,6 +151,20 @@ def initialize_airflow(path=ENV):
     print("Added the Airflow execution API key. Back up the updated .env securely.")
 
 
+def initialize_login(path=ENV):
+    """Provision the login verifier independently from Django and worker secrets."""
+    with path.open("r+", encoding="utf-8", newline="") as fh:
+        data = fh.read()
+        keys = re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?LOGIN_PROTECTION_KEY[ \t]*=([^\r\n]*)", data)
+        if keys:
+            if len(keys) != 1 or not re.fullmatch(r"[a-f0-9]{64}", keys[0].strip()):
+                raise ValueError("Keep exactly one generated LOGIN_PROTECTION_KEY")
+            return
+        fh.seek(0, os.SEEK_END)
+        fh.write("\nLOGIN_PROTECTION_KEY=" + secrets.token_hex(32) + "\n")
+    print("Added an independent sign-in key. Securely back up your updated .env.")
+
+
 def initialize_ai(path=ENV):
     """Add the dedicated database encryption key on an existing installation."""
     with path.open("r+", encoding="utf-8") as fh:
@@ -182,6 +200,7 @@ def main():
     init.add_argument("--airflow-port", type=int, default=8080)
     init.add_argument("--feed-storage", choices=["full","packed"], default="full",
                       help="Full checkout or compressed provider snapshots with recent KB history")
+    sub.add_parser("login-key", help="Add an offline sign-in key to an existing .env")
     sub.add_parser("airflow-key", help="Add an Airflow execution API signing key to an existing .env")
     sub.add_parser("notifications-key", help="Add a notification encryption key to an existing .env")
     sub.add_parser("ai-key", help="Add an AI encryption key to an existing .env")
@@ -189,6 +208,12 @@ def main():
         sub.add_parser(name)
     args = parser.parse_args()
     action = args.action
+    if action in ("login-key", "build", "up", "install"):
+        if not ENV.is_file():
+            raise ValueError("Run python3 deploy.py init first")
+        initialize_login()
+        if action == "login-key":
+            return
     if action in ("airflow-key", "build", "up", "install"):
         if not ENV.is_file():
             raise ValueError("Run python3 deploy.py init first")

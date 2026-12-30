@@ -141,3 +141,7 @@ class SelectionPolicy(BaseModel):
     enabled_since = models.DateTimeField(null=True)
     updated_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
     revision = models.PositiveIntegerField(default=1)
+
+from dashboards.remediation.models import (  # noqa: E402,F401
+    AdvisoryCapability, AdvisoryJob, AdvisoryPartition, AdvisoryRevision, AdvisoryRun,
+)

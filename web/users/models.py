@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from cves.models import Cve
 from opencve.models import BaseModel
+from users.login_protection.models import LoginChallenge, LoginWindow  # noqa: F401
 
 
 def get_default_settings():

@@ -21,7 +21,7 @@ class PackageTests(unittest.TestCase):
             a = self.generate(first)
             b = self.generate(second)
             for key in ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "FERNET_KEY",
-                        "AIRFLOW_SECRET_KEY", "AIRFLOW_ADMIN_PASSWORD", "AIRFLOW_JWT_SECRET"):
+                        "AIRFLOW_SECRET_KEY", "AIRFLOW_ADMIN_PASSWORD", "AIRFLOW_JWT_SECRET", "LOGIN_PROTECTION_KEY"):
                 self.assertNotEqual(a[key], b[key])
             self.assertEqual(len(base64.urlsafe_b64decode(a["FERNET_KEY"])), 32)
             with self.assertRaises(FileExistsError):
@@ -41,6 +41,21 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     deploy.initialize_airflow(env)
                 self.assertEqual(env.read_bytes(), bad)
+
+    def test_login_upgrade_and_rotation_boundary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / "runtime.env"
+            env.write_bytes(b"PUBLIC_URL=http://localhost:8000")
+            deploy.initialize_login(env)
+            first = env.read_bytes()
+            self.assertRegex(first, rb"^PUBLIC_URL=http://localhost:8000\nLOGIN_PROTECTION_KEY=[a-f0-9]{64}\n$")
+            deploy.initialize_login(env)
+            self.assertEqual(env.read_bytes(), first)
+            for original in (first + first, b"LOGIN_PROTECTION_KEY=\n", b"LOGIN_PROTECTION_KEY=bad"):
+                env.write_bytes(original)
+                with self.assertRaises(ValueError):
+                    deploy.initialize_login(env)
+                self.assertEqual(env.read_bytes(), original)
 
     def test_notification_key(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -82,6 +97,7 @@ class PackageTests(unittest.TestCase):
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
                 self.assertEqual(len(services), 15)
                 for name, service in services.items():
+                    self.assertEqual("OPENCVE_LOGIN_PROTECTION_KEY" in service.get("environment", {}), name == "webserver")
                     self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))
                     self.assertEqual("NOTIFY_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "notification-worker"))
                 self.assertNotIn("SMTP_PASSWORD", services["notification-worker"]["environment"])

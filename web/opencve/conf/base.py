@@ -55,6 +55,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "opencve.security.ContentSecurityPolicy",
+    "users.admission.LoginPeer",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -92,6 +93,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "opencve.wsgi.application"
 
 AUTHENTICATION_BACKENDS = [
+    "users.password_backend.AdmittedBackend",
     "django.contrib.auth.backends.ModelBackend",
     "allauth.account.auth_backends.AuthenticationBackend",
 ]
@@ -178,6 +180,12 @@ ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "[OpenCVE] "
 ACCOUNT_LOGOUT_REDIRECT_URL = "account_login"
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
+# Keep allauth MFA and code limits. The shared database owns password failures
+# across browser and Basic clients instead of resetting a per-process counter.
+ACCOUNT_RATE_LIMITS = {"login_failed": None}
+LOGIN_PROTECTION_KEY = env.str("LOGIN_PROTECTION_KEY", default="")
+LOGIN_PROTECTION_EPOCH = env.str("LOGIN_PROTECTION_EPOCH", default="1")
+LOGIN_COMPOSE_PROXY = env.bool("LOGIN_COMPOSE_PROXY", default=False)
 ACCOUNT_FORMS = {
     "login": "users.forms.LoginForm",
     "signup": "users.forms.RegisterForm",
@@ -269,7 +277,7 @@ INTERNAL_IPS = ["127.0.0.1"]
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "opencve.api.v1.authentication.OrganizationTokenAuthentication",
-        "rest_framework.authentication.BasicAuthentication",
+        "opencve.api.limited.LimitedBasicAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
