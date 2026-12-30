@@ -145,3 +145,7 @@ class SelectionPolicy(BaseModel):
 from dashboards.remediation.models import (  # noqa: E402,F401
     AdvisoryCapability, AdvisoryJob, AdvisoryPartition, AdvisoryRevision, AdvisoryRun,
 )
+
+from dashboards.remediation.vendor_models import (  # noqa: E402,F401
+    OfficialPatch, PatchCollector, PatchObservation, VendorFeed, VendorRevision,
+)

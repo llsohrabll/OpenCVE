@@ -515,6 +515,8 @@ class CveDetailView(DetailView):
 
         # JSON context (KB, Mitre...)
         context.update(self.build_json_context(cve))
+        from dashboards.remediation.library import public_fixes
+        context.update(public_fixes(cve))
 
         # Vendors / weaknesses
         context["vendors"] = list_to_dict_vendors(cve.vendors)

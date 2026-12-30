@@ -96,6 +96,16 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual((url.hostname,port), ("cve.example.org",8000))
                 services = deploy.json.loads(deploy.compose("config","--format","json",capture=True))["services"]
                 self.assertEqual(len(services), 15)
+                self.assertNotIn("advisory-worker", services)
+                opt_in = deploy.json.loads(deploy.compose(
+                    "--profile", "advisories", "config", "--format", "json", capture=True))
+                worker = opt_in["services"]["advisory-worker"]
+                self.assertEqual(worker["command"][-3:], ["sync_advisories", "--watch", "--discover"])
+                self.assertEqual(set(worker["environment"]), {
+                    "OPENCVE_WEB_BASE_URL", "OPENCVE_DATABASE_URL", "OPENCVE_SECRET_KEY"})
+                self.assertTrue(worker["healthcheck"])
+                self.assertTrue(worker["read_only"])
+                self.assertFalse(worker.get("ports") or worker.get("volumes"))
                 for name, service in services.items():
                     self.assertEqual("OPENCVE_LOGIN_PROTECTION_KEY" in service.get("environment", {}), name == "webserver")
                     self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))

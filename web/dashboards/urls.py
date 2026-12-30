@@ -69,6 +69,7 @@ urlpatterns += [
 from dashboards import selection_views, workspace
 from dashboards.ai import views as ai_views
 from dashboards.notify import views as notify_views
+from dashboards.remediation.library import patches
 
 urlpatterns += [
     path("admin/notifications/", notify_views.center, name="notification_admin"),
@@ -79,6 +80,7 @@ urlpatterns += [
     path("selection/<uuid:pk>/", selection_views.selection_rule, name="selection_rule"),
     path("attention/", workspace.attention, name="attention"),
     path("attention/<uuid:pk>/", workspace.review, name="asset_review"),
+    path("patches/", patches, name="patches"),
     path("inventory/", workspace.assets, name="assets"),
     path("inventory/<uuid:batch_id>/", workspace.assets, name="asset_batch"),
     path("admin/classification/", workspace.classification, name="classification"),

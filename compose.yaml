@@ -1,7 +1,7 @@
 name: nightwatch-opencve
 
 x-web: &web
-  image: nightwatch-opencve/web:1.2.0-rc.1
+  image: nightwatch-opencve/web:1.2.0-rc.2
   pull_policy: never
   read_only: true
   cap_drop: [ALL]
@@ -231,6 +231,27 @@ services:
       retries: 6
       start_period: 30s
 
+  advisory-worker:
+    <<: *web
+    profiles: [advisories]
+    restart: unless-stopped
+    mem_limit: "650m"
+    command: ["python", "manage.py", "sync_advisories", "--watch", "--discover"]
+    environment:
+      OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?}"
+      OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+      OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
+    volumes: []
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; import time,sys; sys.exit(time.time()-Path('/tmp/advisory-worker.alive').stat().st_mtime > 900)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
   ai-worker:
     <<: *web
     restart: unless-stopped
@@ -316,7 +337,7 @@ services:
         condition: service_completed_successfully
 
   health-monitor:
-    image: nightwatch-opencve/web:1.2.0-rc.1
+    image: nightwatch-opencve/web:1.2.0-rc.2
     pull_policy: never
     command: ["python", "-m", "monitoring.runner"]
     restart: unless-stopped

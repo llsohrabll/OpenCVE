@@ -1,30 +1,43 @@
-{% load opencve_extras %}
-
-<div class="box box-primary" id="cve-remediation">
-    <div class="box-header">
-        <div class="box-title">Remediation</div>
-    </div>
-    <div class="box-body">
-        {% if cve.solution or cve.workaround %}
-
-            {% if cve.solution %}
-            <p><strong>Vendor Solution</strong></p>
-            <p>{{ cve.solution }}</p>
-            {% endif %}
-
-            {% if cve.workaround %}
-            {% if cve.solution %}<hr>{% endif %}
-            <p><strong>Vendor Workaround</strong></p>
-            <p>{{ cve.workaround }}</p>
-            {% endif %}
-
-        {% else %}
-            <p class="text-muted">
-                <em>No vendor fix or workaround currently provided.</em>
-            </p>
-            <p class="text-muted small">
-                <em>Additional remediation guidance may be available on <a href="https://www.opencve.io" target="_blank" rel="noopener">OpenCVE Cloud</a>.</em>
-            </p>
+{% load static %}
+<link rel="stylesheet" href="{% static 'nightwatch/patches.css' %}?v=1">
+<section class="box box-primary pm-public" id="cve-remediation" aria-labelledby="pm-public-title">
+  <div class="box-header">
+    <h2 id="pm-public-title" class="box-title">Official fixes &amp; remediation</h2>
+  </div>
+  <div class="box-body">
+    {% if official_patches %}
+      <div class="pm-spread">
+        <p class="pm-caption">{{ official_count }} publisher record{{ official_count|pluralize }} · Check your product release before updating.</p>
+        {% if request.current_organization and user.is_authenticated %}
+          <a href="{% url 'patches' %}?q={{ cve.cve_id|urlencode }}">Patch Management →</a>
         {% endif %}
-    </div>
-</div>
+      </div>
+      <div class="pm-table-wrap" tabindex="0" role="region" aria-label="Publisher updates by release">
+        <table class="pm-table">
+          <caption class="sr-only">Publisher guidance by product release for {{ cve.cve_id }}</caption>
+          <thead><tr><th scope="col">Product and release</th><th scope="col">Vendor guidance</th><th scope="col">Advisory or KB</th></tr></thead>
+          <tbody>
+            {% for p in official_patches %}
+              <tr>
+                <th scope="row">{{ p.product }}<span class="pm-sub">{{ p.vendor }}{% if p.branch and p.branch != p.product %} · {{ p.branch }}{% endif %}</span></th>
+                <td data-label="Vendor guidance">
+                  {{ p.action_label }}{% if p.fixed %}<span class="pm-code">{{ p.fixed }}</span>{% endif %}
+                  {% if p.restart %}<span class="pm-sub">Restart required</span>{% endif %}
+                  {% if p.note %}<details><summary>Vendor note</summary>{{ p.note }}</details>{% endif %}
+                </td>
+                <td data-label="Advisory or KB">{% include "cves/includes/patch_reference.html" with p=p only %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if official_count > official_patches|length %}
+        <p class="pm-caption">Showing {{ official_patches|length }} of {{ official_count }} records. Check the publisher's advisory for other releases.</p>
+      {% endif %}
+    {% else %}
+      <p class="pm-caption">No release-specific fix is available in the local advisory library. Check the vendor references for current guidance.</p>
+    {% endif %}
+    {% if cve.solution %}<h3 class="pm-guidance">Vendor solution</h3><p>{{ cve.solution }}</p>{% endif %}
+    {% if cve.workaround %}<h3 class="pm-guidance">Vendor workaround</h3><p>{{ cve.workaround }}</p>{% endif %}
+  </div>
+</section>

@@ -1,0 +1,15 @@
+{# Source links are accepted by the publisher adapter before rendering. #}
+{% if p.url|slice:":8" == "https://" %}
+  <a class="pm-cite" href="{{ p.url }}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+    {% firstof p.kb p.advisory p.vendor "Publisher advisory" %}<span aria-hidden="true"> ↗</span><span class="sr-only"> · Opens publisher site in a new tab</span>
+  </a>
+{% else %}
+  <b class="pm-cite">{% firstof p.kb p.advisory p.vendor "Publisher advisory" %}</b>
+{% endif %}
+{% if p.kb and p.advisory and p.kb != p.advisory %}<span class="pm-sub">{{ p.advisory }}</span>{% endif %}
+{% if p.source == "msrc" and p.extra.catalog|slice:":55" == "https://www.catalog.update.microsoft.com/Search.aspx?q=" %}
+  <a class="pm-catalog" href="{{ p.extra.catalog }}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Microsoft Update Catalog<span aria-hidden="true"> ↗</span><span class="sr-only"> · Opens in a new tab</span></a>
+{% endif %}
+{% if p.extra.supersedes %}<span class="pm-sub">Supersedes {{ p.extra.supersedes|join:", " }} for this product</span>{% endif %}
+{% if p.stale %}<span class="pm-state pm-stale">Stale source</span>{% endif %}
+{% if p.checked %}<span class="pm-sub">Checked <time datetime="{{ p.checked|date:'c' }}" title="{{ p.checked|date:'j M Y, H:i T' }}">{{ p.checked|date:"j M Y" }}</time></span>{% endif %}

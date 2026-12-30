@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Patch Management · {{ block.super }}{% endblock %}
+{% block navbar_title %}Patch Management{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'nightwatch/patches.css' %}?v=1">
+<section class="content ops pm">
+  <div class="pm-spread pm-navigation">
+    <nav aria-label="Patch Management">
+      <a href="{% url 'patches' %}{% if source %}?source={{ source|urlencode }}{% endif %}"{% if tab == 'advisories' %} aria-current="page"{% endif %}>Vendor advisories</a>
+      <a href="{% url 'patches' %}?tab=installations{% if source %}&amp;source={{ source|urlencode }}{% endif %}"{% if tab == 'installations' %} aria-current="page"{% endif %}>Installations</a>
+    </nav>
+    <span>{{ org.name }} &nbsp;·&nbsp; <a href="{% url 'assets' %}">Asset inventory →</a></span>
+  </div>
+  {% if error %}<p role="alert" class="op-error">{{ error }}</p>{% endif %}
+  <section aria-labelledby="pm-sources">
+    <div class="pm-spread">
+      <h2 id="pm-sources">Advisory sources</h2>
+      <span class="pm-caption">Library totals across all releases</span>
+    </div>
+    <div class="pm-sources">
+      {% for s in sources %}
+        <div class="pm-source">
+          <div class="pm-spread">
+            <b>{{ s.label }}</b>
+            {% if not s.enabled %}<span class="pm-state">Disabled</span>
+            {% elif s.error %}<span class="pm-state pm-update">Sync failed</span>
+            {% elif s.stale %}<span class="pm-state pm-stale">Stale</span>
+            {% elif s.checked %}<span class="pm-state pm-verified">Current</span>
+            {% else %}<span class="pm-state">Awaiting sync</span>{% endif %}
+          </div>
+          <div class="pm-spread pm-meta">
+            <span>{{ s.count|intcomma }} record{{ s.count|pluralize }}</span>
+            {% if s.checked %}<time datetime="{{ s.checked|date:'c' }}" title="{{ s.checked|date:'j M Y, H:i T' }}">Checked {{ s.checked|timesince }} ago</time>{% else %}<span>No prior check</span>{% endif %}
+          </div>
+        </div>
+      {% empty %}
+        <div class="pm-source">No advisory sources configured.</div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="op-box pm-worklist" aria-labelledby="pm-results">
+    <div class="pm-spread">
+      <h2 id="pm-results">{% if tab == 'installations' %}Installation checks{% else %}Official fixes by release{% endif %}</h2>
+      <span class="pm-caption">{{ page.paginator.count|intcomma }} {% if tab == 'installations' %}asset{% else %}record{% endif %}{{ page.paginator.count|pluralize }}</span>
+    </div>
+    <p>{% if tab == 'installations' %}Compare installed and running versions. Verification requires fresh, trusted observations for the exact release.{% else %}A vendor can publish different fixes for each branch. Follow the advisory link for prerequisites and installation instructions.{% endif %}</p>
+    <form class="pm-filters" method="get" action="{% url 'patches' %}" role="search" aria-label="Filter {% if tab == 'installations' %}installations{% else %}vendor advisories{% endif %}">
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <label class="pm-query">{% if tab == 'installations' %}Asset ID or product{% else %}CVE, KB, product or version{% endif %}
+        <input type="search" name="q" maxlength="96" value="{{ q }}" placeholder="{% if tab == 'installations' %}Search inventory{% else %}Search advisories{% endif %}">
+      </label>
+      {% if tab == 'installations' %}
+        <label>Project
+          <select name="project">
+            <option value="">All accessible projects</option>
+            {% for pr in projects %}<option value="{{ pr.pk }}"{% if project == pr.pk|stringformat:"s" %} selected{% endif %}>{{ pr.name }}</option>{% endfor %}
+          </select>
+        </label>
+      {% endif %}
+      <label>Advisory source
+        <select name="source">
+          <option value="">All sources</option>
+          {% for s in sources %}<option value="{{ s.code }}"{% if source == s.code %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="pm-actions">
+        <button type="submit">Apply filters</button>
+        {% if q or source or project %}<a href="{% url 'patches' %}?tab={{ tab|urlencode }}">Clear</a>{% endif %}
+      </div>
+    </form>
+    {% if tab == 'installations' %}
+      {% for row in page %}
+        <article class="pm-asset">
+          <div class="pm-asset-head">
+            <div>
+              <h3><a href="{% url 'attention' %}?asset={{ row.asset.code|urlencode }}&amp;tab=all">{{ row.asset.code }}</a></h3>
+              <span class="pm-sub">{{ row.asset.project.name }} · {{ row.asset.data.vendor }} / {{ row.asset.data.product }}</span>
+              {% if row.asset.data.platform %}<span class="pm-sub">{{ row.asset.data.platform }}</span>{% endif %}
+            </div>
+            <dl>
+              <div><dt>{% if row.observed %}Installed{% else %}Inventory version{% endif %}</dt><dd>{{ row.installed|default:"Unknown" }}</dd></div>
+              <div><dt>Running</dt><dd>{{ row.active|default:"Unknown" }}</dd></div>
+              <div><dt>Observed</dt><dd>{% if row.observed %}<time datetime="{{ row.observed|date:'c' }}">{{ row.observed|date:"j M Y, H:i T" }}</time>{% else %}No trusted report{% endif %}</dd></div>
+            </dl>
+          </div>
+          {% if row.matches %}
+            {% if row.overflow %}<p class="pm-warning">Showing the first 100 matches for this asset. Check the publisher’s advisory for other releases.</p>{% endif %}
+            {% if row.matches|length > 4 %}<div class="pm-table-wrap" tabindex="0" role="region" aria-label="{{ row.matches|length }} patch decisions for {{ row.asset.code }}">{% endif %}
+            <table class="pm-table pm-match">
+              <caption class="sr-only">Patch decisions for {{ row.asset.code }}</caption>
+              <thead><tr><th scope="col">CVE</th><th scope="col">Installation status</th><th scope="col">Vendor guidance</th><th scope="col">Advisory or KB</th></tr></thead>
+              <tbody>
+                {% for p in row.matches %}
+                  <tr>
+                    <th scope="row">{% if p.local %}<a href="{% url 'cve' p.cve %}#cve-remediation">{{ p.cve }}</a>{% else %}{{ p.cve }}{% endif %}<span class="pm-sub">{{ p.branch|default:p.product }}</span></th>
+                    <td data-label="Installation status"><span class="pm-state pm-{{ p.status }}">{{ p.status_label }}</span><span class="pm-sub">{{ p.reason }}</span></td>
+                    <td data-label="Vendor guidance">{{ p.action_label }}{% if p.fixed %}<span class="pm-code">{{ p.fixed }}</span>{% endif %}{% if p.restart %}<span class="pm-sub">Restart required</span>{% endif %}</td>
+                    <td data-label="Advisory or KB">{% include "cves/includes/patch_reference.html" with p=p only %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            {% if row.matches|length > 4 %}</div>{% endif %}
+          {% else %}
+            <p class="pm-warning">No exact match in the selected sources. Check the product, release and package mapping before ruling out exposure.</p>
+          {% endif %}
+        </article>
+      {% empty %}
+        <div class="op-empty">
+          {% if q or project %}<h3>No matching assets</h3><p>Choose a different project or search by asset ID.</p><a href="{% url 'patches' %}?tab=installations">Show accessible assets</a>
+          {% else %}<h3>No assets in scope</h3><p>Check your project access and add software versions to inventory.</p><a href="{% url 'assets' %}">Open asset inventory →</a>{% endif %}
+        </div>
+      {% endfor %}
+    {% elif page %}
+      <table class="pm-table pm-index">
+        <caption class="sr-only">Official advisory records</caption>
+        <thead><tr><th scope="col">CVE</th><th scope="col">Product and release</th><th scope="col">Vendor guidance</th><th scope="col">Advisory or KB</th></tr></thead>
+        <tbody>
+          {% for p in page %}
+            <tr>
+              <th scope="row">{% if p.local %}<a href="{% url 'cve' p.cve %}#cve-remediation">{{ p.cve }}</a>{% else %}{{ p.cve }}{% endif %}<span class="pm-sub">{{ p.vendor }}</span></th>
+              <td data-label="Product and release">
+                {{ p.product }}{% if p.branch and p.branch != p.product %}<span class="pm-sub">{{ p.branch }}</span>{% endif %}
+                {% if p.identity %}
+                  <details class="pm-mapping">
+                    <summary>Inventory mapping</summary>
+                    {% if p.source == "msrc" %}
+                      Vendor <code>microsoft</code>
+                      Product <code>{{ p.product }}</code>
+                      Platform <code>msrc:{{ p.identity }}</code>
+                    {% elif p.source == "debian" or p.source == "redhat" %}
+                      Vendor <code>{{ p.source }}</code>
+                      Product <code>{{ p.identity|lower }}</code>
+                      Platform <code>{{ p.branch }}</code>
+                      Package <code>{{ p.source }}:{{ p.identity }}</code>
+                    {% endif %}
+                  </details>
+                {% endif %}
+              </td>
+              <td data-label="Vendor guidance">
+                {{ p.action_label }}{% if p.fixed %}<span class="pm-code">{{ p.fixed }}</span>{% endif %}
+                {% if p.restart %}<span class="pm-sub">Restart required</span>{% endif %}
+                {% if p.note %}<details><summary>Vendor note</summary>{{ p.note }}</details>{% endif %}
+              </td>
+              <td data-label="Advisory or KB">{% include "cves/includes/patch_reference.html" with p=p only %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="op-empty">
+        {% if q or source %}<h3>No matching advisories</h3><p>Try a CVE ID or clear the source filter. Missing records do not establish that a product is safe.</p><a href="{% url 'patches' %}">Clear filters</a>
+        {% else %}<h3>Waiting for the first publisher records</h3><p>Ask your operator to sync an official source. Existing CVE references remain available in the catalog.</p><a href="{% url 'cves' %}?catalog=1">Open CVE catalog →</a>{% endif %}
+      </div>
+    {% endif %}
+    {% include "operations/pager.html" with items=page %}
+  </section>
+
+  <details class="op-box pm-guide">
+    <summary>How to check an installation</summary>
+    <ol>
+      <li><b>Match the product.</b> Choose the exact platform, edition and branch in <a href="{% url 'assets' %}">Asset inventory</a>. A similar name or a larger KB number cannot establish coverage.</li>
+      <li><b>Read the vendor guidance.</b> Check the linked advisory for the affected release, update prerequisites and any restart instructions. A stale source requires a new check.</li>
+      <li><b>Confirm the running version.</b> Have your operator submit fresh signed observations after the change. A package can be installed while the old version is still running.</li>
+    </ol>
+    {% if admin %}<p>Operators use <code>sync_advisories</code> for publisher records and <code>import_patch_observations</code> for signed installation evidence. Follow the source mapping guide before importing.</p>{% endif %}
+  </details>
+</section>
+{% endblock %}
