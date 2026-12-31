@@ -1,7 +1,7 @@
 name: nightwatch-opencve
 
 x-web: &web
-  image: nightwatch-opencve/web:1.2.0-rc.2
+  image: nightwatch-opencve/web:1.2.0-rc.3
   pull_policy: never
   read_only: true
   cap_drop: [ALL]
@@ -337,7 +337,7 @@ services:
         condition: service_completed_successfully
 
   health-monitor:
-    image: nightwatch-opencve/web:1.2.0-rc.2
+    image: nightwatch-opencve/web:1.2.0-rc.3
     pull_policy: never
     command: ["python", "-m", "monitoring.runner"]
     restart: unless-stopped

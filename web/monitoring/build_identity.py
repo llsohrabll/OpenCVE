@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 
-RELEASE = "1.2.0-rc.2"
+RELEASE = "1.2.0-rc.3"
 WEB_ROOT = Path(__file__).resolve().parents[1]
 STAMP = WEB_ROOT.parent / "web-source.sha256"
 # Only web source and packaged assets participate. No deployment configuration,

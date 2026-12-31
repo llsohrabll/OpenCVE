@@ -9,6 +9,7 @@ from django.shortcuts import render
 
 from cves.models import Cve
 from dashboards import workspace
+from . import network
 from .vendor_models import VendorFeed
 from .vendors import ACTIONS, PUBLISHERS, current_rows, stale
 
@@ -17,6 +18,9 @@ def present(item):
     feed = item.revision.feed
     return {
         "source": feed.source, "checked": feed.checked, "stale": stale(feed),
+        "network_source": feed.source in network.NAMES,
+        "record_url": (network.CVE_API + item.cve if feed.source in network.CNA else
+                       item.revision.url if feed.source == "cisco" else ""),
         "action_label": ACTIONS[item.action],
         **{k: getattr(item, k) for k in (
             "cve", "vendor", "product", "identity", "branch", "action", "fixed",
@@ -65,16 +69,20 @@ def installations(assets, rows):
         if evidence:
             result.update(installed=evidence.installed, active=evidence.active, observed=evidence.collected)
         platform = data.get("platform") or ""
-        if windows:
+        publisher = network.ALIASES.get(data.get("vendor"))
+        if publisher:
+            query = rows.filter(revision__feed__source=publisher,
+                                product_key=data.get("product", ""), branch=platform)
+        elif windows:
             query = rows.filter(revision__feed__source="msrc")
             if platform.lower().startswith("msrc:"):
                 query = query.filter(identity=platform[5:])
             else:
                 query = query.filter(product_key=data.get("product", ""))
         else:
-            query = rows.filter(product_key=data.get("product", ""), branch=platform).exclude(
-                revision__feed__source="msrc")
-        adapter = msrc if windows else distro
+            query = rows.filter(product_key=data.get("product", ""), branch=platform,
+                                revision__feed__source__in=("debian", "redhat"))
+        adapter = network if publisher else msrc if windows else distro
         # Bounded per-asset history. Exact vendor scope is checked again in Python.
         for item in query.order_by("-cve", "-revision__published", "pk")[:101]:
             row = present(item)

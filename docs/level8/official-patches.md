@@ -47,6 +47,26 @@ docker compose exec -T webserver python manage.py sync_advisories --feed msrc:20
 | [Microsoft Security Response Center](https://github.com/microsoft/MSRC-Microsoft-Security-Updates-API) | `msrc:YYYY-Mon` | English month abbreviation. Monthly CVRF records for local CVEs, retaining previously imported IDs in scope. KBs, fixed builds and restart guidance depend on the product row. |
 | [Debian Security Tracker](https://security-tracker.debian.org/tracker/) | `debian:openssh,openssl` | One to 20 source packages. The worker downloads the full index and filters locally. Avoid overlapping lists, as each distinct key is tracked separately. |
 | [Red Hat Security Data](https://access.redhat.com/security/data) | `redhat:CVE-2024-6387` | One public CVE per key, limited to supported RHEL release and package statements. Layered products, modules and containers need separate review. |
+| [Cisco PSIRT](https://www.cisco.com/.well-known/csaf/index.txt) | `cisco:2026/cisco-sa-sdwan-webauth-xr8beuuu` | Use the year and lowercase filename from Cisco's CSAF index without the `.json` suffix. Only supported two-column first-fixed release tables establish a fix. |
+| [Fortinet](https://www.cve.org/CVERecord?id=CVE-2024-21762) | `fortinet:CVE-2024-21762` | Requires a FortiGuard reference and an explicit upgrade for the same product and release line. |
+| [Palo Alto Networks](https://security.paloaltonetworks.com/CVE-2024-3400) | `paloalto:CVE-2024-3400` | Selected PAN-OS fixes with matching status transitions and upgrade instructions. Check maintenance-specific hotfixes separately. |
+| [VMware by Broadcom](https://support.broadcom.com/web/ecx/support-content-notification/-/external/content/SecurityAdvisories/0/25390) | `vmware:CVE-2025-22224` | Supported CVE and product combinations in reviewed Broadcom response matrices. A release range alone cannot establish a fix. |
+| [Juniper Networks](https://supportportal.juniper.net/JSA103163) | `juniper:CVE-2025-60006` | A single supported product, one Juniper security advisory and explicit release corrections. Service releases and Evolved builds are distinct. |
+
+#### Import the five network and virtualization examples
+
+```bash
+docker compose exec -T webserver python manage.py sync_advisories \
+  --feed cisco:2026/cisco-sa-sdwan-webauth-xr8beuuu \
+  --feed fortinet:CVE-2024-21762 \
+  --feed paloalto:CVE-2024-3400 \
+  --feed vmware:CVE-2025-22224 \
+  --feed juniper:CVE-2025-60006
+```
+
+Cisco publishes the [CSAF document](https://www.cisco.com/.well-known/csaf/2026/cisco-sa-sdwan-webauth-xr8beuuu.json) directly. The other four integrations read vendor-authored records from the [CVE Services API](https://cveawg.mitre.org/api/cve/CVE-2024-21762). Both the assigning organization and the record author must match the expected vendor. A third-party report about the same product can therefore remain outside the feed.
+
+If the [FortiGuard bulletin](https://fortiguard.fortinet.com/psirt/FG-IR-24-015) returns HTTP 500 on your network, choose **Vendor CVE record** beside the advisory or open the [Fortinet-authored CVE record](https://www.cve.org/CVERecord?id=CVE-2024-21762) to review affected versions and solutions. The bulletin and data feed use different hosts. Recheck the bulletin for upgrade prerequisites before scheduling the change.
 
 Run `sync_advisories` without arguments to refresh due, enabled keys. Add `--discover` for one discovery pass. Use `--force --feed KEY` to retry a specific key before its normal interval after resolving a problem. Disable a key with `--disable KEY`. To enable it again, request it explicitly with `--feed KEY`. Disabling hides its records without deleting prior revisions.
 
@@ -60,9 +80,11 @@ docker compose --profile advisories ps advisory-worker
 docker compose --profile advisories logs --tail 60 advisory-worker
 ```
 
-The worker runs `sync_advisories --watch --discover`. Each pass considers the default Debian package list shown above, the latest eligible MSRC month, a limited selection from the public Red Hat index and a batch of enabled feed keys. It sleeps about an hour between passes. This leaves historical months, individual Red Hat CVEs and additional Debian packages for explicit enrollment. Discovery uses public indexes independently of your projects.
+The worker runs `sync_advisories --watch --discover` and sleeps about an hour between passes. Each pass considers the default Debian package list, the latest eligible MSRC month, selected Red Hat advisories and a batch of enabled keys.
 
-- Allow direct HTTPS to `api.msrc.microsoft.com`, `security-tracker.debian.org` and `access.redhat.com`. The downloader verifies TLS, rejects redirects and ignores proxy environment variables. A Red Hat request includes the selected public CVE ID. Inventory, observations, search text and project data are never sent to these feeds.
+For network and virtualization coverage, discovery starts with [`network.STARTERS`](../../web/dashboards/remediation/network.py), a small list of document IDs. The worker retrieves the corresponding publisher data. It also reads up to three eligible advisory paths in Cisco's public index order and considers up to three recently updated public CVEs per vendor from the local catalog for Fortinet, Palo Alto Networks, VMware and Juniper Networks. Use `--feed` for specific missing records. Automatic discovery does not cover every historical advisory or release.
+
+- Allow direct HTTPS to `api.msrc.microsoft.com`, `security-tracker.debian.org`, `access.redhat.com`, `www.cisco.com` and `cveawg.mitre.org`. The downloader verifies TLS, rejects redirects and ignores proxy environment variables. Outbound requests can include public CVE or advisory IDs. Discovery reads no private inventory, observations, user searches or project subscriptions. It never polls your devices.
 - Normally a key is due after 12 hours. A failed refresh retains its last accepted revision and blocks verification for that feed. A successful check must be less than 36 hours old. Monitor the **Advisory sources** cards as well as container health. A heartbeat only confirms worker activity.
 - For **Sync failed**, inspect the worker log for the affected key. Check outbound access, response format, local CVE coverage and space for database growth. A malformed document, an unsupported or empty result, or a steep drop in coverage can prevent publication. Resolve the cause and retry that key.
 - To pause discovery, run `docker compose --profile advisories stop advisory-worker` and remove only `advisories` from the enabled profiles before the next deployment.
@@ -82,6 +104,31 @@ SSH02,redhat,openssh,0:8.7p1-38.el9_4.1,lab,internal,Unix,cpe:/o:redhat:enterpri
 - **Debian** — Enter the source package name, distribution codename and source version, including any epoch and distribution revision. For example, the `openssh-server` binary belongs to the `openssh` source package.
 - **Red Hat** — Copy the exact release CPE and source package identity. Supply the RPM epoch, version and release. A package from another major release is unsuitable evidence.
 - **Other products** — Use the CVE references and publisher guidance. Missing adapters, unmatched platforms and unrecognized versions cannot establish remediation.
+
+### Network appliances and virtualization
+
+Use the same CSV header for these five example assets. Keep `package` and `build` empty. Copy the release label from **Inventory mapping** into `platform` exactly, including spaces, parentheses and letter case. Place the measured full release or build string in `version`. The importer normalizes product capitalization and spaces. A partial product name cannot establish identity.
+
+```csv
+asset_id,vendor,product,version,environment,exposure,owner,platform,package,build,importance
+WAN01,cisco,Cisco Catalyst SD-WAN Manager,20.12.8.1,lab,internal,Network,20.12,,,high
+FW01,fortinet,FortiOS,7.4.2,lab,internal,Network,7.4,,,high
+FW02,paloalto,PAN-OS,11.1.2-h3,lab,internal,Network,11.1,,,high
+HV01,vmware,ESXi,ESXi80U3d-24585383,lab,internal,Virtualization,8.0 U3,,,high
+EDGE01,juniper,Junos OS Evolved,24.2R2-S2-EVO,lab,internal,Network,24.2,,,high
+```
+
+The following checkpoints apply to the named CVE only. The examples illustrate published remedies for these advisories. Check the current vendor guidance, hardware compatibility, feature prerequisites and other open CVEs before selecting a production upgrade.
+
+| Example | Publisher record and named fix | How to review the match |
+| --- | --- | --- |
+| WAN01 | [Cisco CVE-2026-76504](https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-sdwan-webauth-xr8beuuU) · `20.12.8.2` | Cisco explicitly lists `20.12.8.1` as affected. Expect **Update needed**. A gap in the affected list gives no assurance. Some IOS and IOS XE bulletins require Cisco Software Checker. |
+| FW01 | [Fortinet CVE-2024-21762](https://www.cve.org/CVERecord?id=CVE-2024-21762) · `7.4.3` | FortiOS `7.4.2` falls inside the published `7.4.0` through `7.4.2` interval. Expect **Update needed**. Do not apply FortiProxy guidance to FortiOS. |
+| FW02 | [Palo Alto Networks CVE-2024-3400](https://security.paloaltonetworks.com/CVE-2024-3400) · `11.1.2-h3` | Check the maintenance build and hotfix suffix together. A fix for another maintenance build may follow a different path. |
+| HV01 | [Broadcom CVE-2025-22224](https://support.broadcom.com/web/ecx/support-content-notification/-/external/content/SecurityAdvisories/0/25390) · `ESXi80U3d-24585383` | Check the update train and complete build. `8.0 U2` has a separate remedy. Eligible builds require a reviewed matrix entry. NSX `4.2.1.x` also has its own line. |
+| EDGE01 | [Juniper CVE-2025-60006](https://supportportal.juniper.net/JSA103163) · `24.2R2-S2-EVO` | Keep the full service release and `-EVO` suffix. Junos OS Evolved and Junos OS are separate products. |
+
+For FW02, HV01 and EDGE01, the example inventory versions already equal the named fix. Expect **Needs review** until a trusted collector provides fresh, signed evidence of both installation and activation. A different release, even one with a larger number, can require manual review. Exact matches apply only to the selected branch and remedy. Resolve hardware and configuration conditions with the vendor before closing a finding.
 
 ## Collect fresh evidence
 
@@ -160,14 +207,16 @@ if ($report) {
 
 The [Windows helper](../../tools/collect_windows_patch.ps1) supports selected Windows 10, Windows 11 and Server 2016, 2019, 2022 and 2025 releases. It compares boot and installed builds and checks pending restart signals. Missing boot evidence or a pending restart can leave `active` empty. The hotfix provider only reports a subset of updates. A missing KB requires review. This workflow cannot certify hotpatch activation. [Microsoft hotfix provider documentation](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-quickfixengineering)
 
-**Red Hat or an existing inventory agent** — No built-in RHEL endpoint collector is included. An approved collector can read the template, verify its mapping against the endpoint, remove the informational `mapping` field and fill only the following fields. Preserve all remaining JSON field names, types and values. Never infer the running version from an inventory entry.
+**Red Hat, network appliances and virtualization** — Supply your own approved collector for RHEL, Cisco, Fortinet, Palo Alto Networks, VMware and Juniper. Measure the installed image and the running release separately for each asset. For a cluster or high-availability pair, collect each member's state independently. Nightwatch does not log into devices or obtain evidence from a management console automatically.
+
+**Existing inventory agent** — An approved collector can read the template, verify its mapping against the endpoint, remove the informational `mapping` field and fill only the following fields. Preserve all remaining JSON field names, types and values. Never infer the running version from an inventory entry.
 
 | Field | Evidence required |
 | --- | --- |
-| `installed` | Measured installed source package version or four-part Windows build. |
+| `installed` | Measured source package version, four-part Windows build or exact appliance or hypervisor release identifier. |
 | `active` | Independently observed running version, or an empty string when unavailable. |
 | `collected` | Collection timestamp in ISO 8601 with timezone, after key enrollment and the latest inventory update. Keep clocks synchronized. |
-| `kbs` | List of installed Windows KB identifiers such as `KB1234567`. Use `[]` for Linux. |
+| `kbs` | List of installed Windows KB identifiers such as `KB1234567`. Use `[]` for non-Windows observations. |
 
 ### 4. Review, sign and import
 
@@ -194,8 +243,8 @@ Reopen **Patch Management → Installations**. Read the reason on the matching C
 
 | Result | Next step |
 | --- | --- |
-| **Update needed** | The reported version falls below the fixed version. Plan the approved change. |
-| **Activation pending** | The installed version meets the threshold while the measured running version is older. Follow the vendor's activation procedure and collect again. |
+| **Update needed** | The reported version meets a supported affected-version rule. Check prerequisites and plan the approved change. |
+| **Activation pending** | The fix is installed while the measured running version is still affected. Follow the vendor's activation procedure and collect again. |
 | **Needs review** | Check product scope, servicing branch, KB evidence, unsupported comparisons or missing runtime proof. Do not copy the installed version into the active field. |
 | **Evidence stale** | Refresh the publisher source or collect a fresh observation, according to the displayed reason. |
 | **No published fix** | Review the publisher's mitigation guidance and monitor the release. |

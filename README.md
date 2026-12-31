@@ -1,8 +1,8 @@
-# Nightwatch 1.2.0-rc.2
+# Nightwatch 1.2.0-rc.3
 
 **P0 test candidate** · [Offline login, MFA and recovery](docs/level8/login.md) · [Local advisory replay and proof](docs/level8/baseline.md)
 
-The stable download below remains 1.1.0. Use this branch for candidate testing and follow the new `login-key` upgrade step. The [Patch Management guide](docs/level8/official-patches.md) explains how to enable Microsoft, Debian and Red Hat advisories, look up KBs and verify installation using signed observations. Public CVE pages show vendor information only. Project inventory and verification results stay private. The offline rehearsal uses separate synthetic data.
+The stable download below remains 1.1.0. Use this branch for candidate testing and follow the new `login-key` upgrade step. The [Patch Management guide](docs/level8/official-patches.md) explains how to enable Microsoft, Debian, Red Hat, Cisco, Fortinet, Palo Alto Networks, VMware and Juniper advisories, look up KBs and verify installation using signed observations. Public CVE pages show vendor information only. Project inventory and verification results stay private. The offline rehearsal uses separate synthetic data.
 
 **[Download Nightwatch 1.1.0 (ZIP)][download]** · [Release notes](https://github.com/llsohrabll/OpenCVE/releases/latest) · [Install](#install) · [Illustrated handbook](docs/README.md)
 

@@ -123,13 +123,21 @@
               <th scope="row">{% if p.local %}<a href="{% url 'cve' p.cve %}#cve-remediation">{{ p.cve }}</a>{% else %}{{ p.cve }}{% endif %}<span class="pm-sub">{{ p.vendor }}</span></th>
               <td data-label="Product and release">
                 {{ p.product }}{% if p.branch and p.branch != p.product %}<span class="pm-sub">{{ p.branch }}</span>{% endif %}
-                {% if p.identity %}
+                {% if p.identity and not p.extra.unspecified %}
                   <details class="pm-mapping">
                     <summary>Inventory mapping</summary>
                     {% if p.source == "msrc" %}
                       Vendor <code>microsoft</code>
                       Product <code>{{ p.product }}</code>
                       Platform <code>msrc:{{ p.identity }}</code>
+                    {% elif p.network_source %}
+                      Vendor <code>{{ p.source }}</code>
+                      Product <code>{{ p.product }}</code>
+                      Platform <code>{{ p.branch }}</code>
+                      <span class="pm-sub">Leave Package empty. Enter the exact release in Version.</span>
+                      {% if p.extra.affected_versions %}Listed affected versions
+                        <span class="pm-sub">{{ p.extra.affected_versions|join:", " }}</span>
+                      {% endif %}
                     {% elif p.source == "debian" or p.source == "redhat" %}
                       Vendor <code>{{ p.source }}</code>
                       Product <code>{{ p.identity|lower }}</code>

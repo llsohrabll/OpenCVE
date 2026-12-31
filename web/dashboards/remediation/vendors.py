@@ -4,6 +4,8 @@ import json
 import re
 import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta, timezone as utc_clock
 from urllib.parse import urlsplit
 
@@ -15,9 +17,10 @@ from django.utils.dateparse import parse_datetime
 
 from cves.models import Cve
 from dashboards.inventory import normalize
+from . import network
 from .vendor_models import OfficialPatch, VendorFeed, VendorRevision
 
-PUBLISHERS = {"msrc": "Microsoft", "debian": "Debian", "redhat": "Red Hat"}
+PUBLISHERS = {"msrc": "Microsoft", "debian": "Debian", "redhat": "Red Hat", **network.NAMES}
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,15}")
 REDHAT = "https://access.redhat.com/hydra/rest/securitydata/cve"
@@ -25,8 +28,8 @@ DEFAULT_DEBIAN = "debian:openssh,openssl,curl,nginx,apache2,php8.2,sudo,git,glib
 ACTIONS = {"update": "Update available", "workaround": "Workaround only",
            "review": "Needs review", "not_affected": "Not affected", "no_fix": "No published fix"}
 HOSTS = {"msrc": {"msrc.microsoft.com", "support.microsoft.com", "www.catalog.update.microsoft.com"},
-         "debian": {"security-tracker.debian.org"}, "redhat": {"access.redhat.com"}}
-MAXIMUM = {"msrc": 64, "debian": 150, "redhat": 4}
+         "debian": {"security-tracker.debian.org"}, "redhat": {"access.redhat.com"}, **network.HOSTS}
+MAXIMUM = {"msrc": 64, "debian": 150, "redhat": 4, **dict.fromkeys(network.NAMES, 4)}
 FRESH = timedelta(hours=36)
 REFRESH = timedelta(hours=12)
 
@@ -49,40 +52,80 @@ def endpoint(key):
     source, _, value = key.partition(":")
     if source == "msrc" and re.fullmatch(r"20[0-9]{2}-[A-Za-z]{3}", value) and value[5:] in MONTHS:
         return source, "https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/" + value
+    if source in network.CNA and CVE.fullmatch(value):
+        return source, network.CVE_API + value
+    if source == "cisco" and re.fullmatch(r"20[0-9]{2}/cisco-sa-[a-z0-9][a-z0-9-]{1,119}", value):
+        return source, network.CISCO + value + ".json"
     if source == "redhat" and CVE.fullmatch(value):
         return source, f"{REDHAT}/{value}.json"
     if source == "debian" and 1 <= len(value.split(",")) <= 20 and all(
         re.fullmatch(r"[a-z0-9][a-z0-9+.-]{1,63}", name) for name in value.split(",")
     ):
         return source, "https://security-tracker.debian.org/tracker/data/json"
-    raise ValueError("Expected msrc:YYYY-Mon, redhat:CVE-YYYY-NNNN or debian:source,source")
+    raise ValueError("Invalid publisher key. See the Patch Management guide for accepted formats.")
+
+
+_cisco_session = ContextVar("advisory_cisco_session", default=None)
+
+
+@contextmanager
+def publisher_cycle():
+    """One TLS session, scoped to Cisco's index and its listed documents."""
+    with requests.Session() as client:
+        client.trust_env = False
+        token = _cisco_session.set((client, {}))
+        try:
+            yield
+        finally:
+            _cisco_session.reset(token)
 
 
 def download(url, mb, etag=""):
     """Caller supplies only a URL built from a fixed endpoint, never inventory or links."""
-    headers = {"Accept": "application/json", "User-Agent": "Nightwatch-Advisories/1.2"}
+    if url.startswith(network.CISCO):
+        state = _cisco_session.get()
+        if state is None:
+            with publisher_cycle():
+                return download(url, mb, etag)
+        client, cache = state
+        if "index" not in cache:
+            cache["index"] = _get(client, network.INDEX, 2, "")
+            cache["paths"] = set(cache["index"][0].decode("ascii").splitlines())
+        if url == network.INDEX:
+            return cache["index"]
+        if url[len(network.CISCO):] not in cache["paths"]:
+            raise ValueError("Document missing from Cisco index")
+        return _get(client, url, mb, etag)
+    with requests.Session() as client:
+        client.trust_env = False
+        return _get(client, url, mb, etag)
+
+
+def _get(client, url, mb, etag):
+    expected = "text/plain" if url == network.INDEX else "application/json"
+    headers = {} if url.startswith(network.CISCO) else {
+        "Accept": expected, "User-Agent": "Nightwatch-Advisories/1.2"}
     if etag:
         headers["If-None-Match"] = etag
     start = time.monotonic()
-    with requests.Session() as client:
-        client.trust_env = False
-        with client.get(url, headers=headers, stream=True, allow_redirects=False,
-                        timeout=(8, 35), verify=True) as response:
-            if response.status_code == 304 and etag:
-                return None, etag
-            mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
-            if response.status_code != 200 or (mime != "application/json" and not mime.endswith("+json")):
-                raise ValueError("Unexpected publisher response")
-            limit = mb * 1024 * 1024
-            if int(response.headers.get("Content-Length", 0)) > limit:
-                raise ValueError("Document too large")
-            body = bytearray()
-            for chunk in response.iter_content(65536):
-                if len(body) + len(chunk) > limit or time.monotonic() - start > 165:
-                    raise ValueError("Document or duration exceeded limit")
-                body.extend(chunk)
-            marker = response.headers.get("ETag", "")
-            return body, marker if re.fullmatch(r'[\x21-\x7e]{1,220}', marker) else ""
+    with client.get(url, headers=headers, stream=True, allow_redirects=False,
+                    timeout=(8, 35), verify=True) as response:
+        if response.status_code == 304 and etag:
+            return None, etag
+        mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if response.status_code != 200 or not (
+                mime == expected or expected == "application/json" and mime.endswith("+json")):
+            raise ValueError("Unexpected publisher response")
+        limit = mb * 1024 * 1024
+        if int(response.headers.get("Content-Length", 0)) > limit:
+            raise ValueError("Document too large")
+        body = bytearray()
+        for chunk in response.iter_content(65536):
+            if len(body) + len(chunk) > limit or time.monotonic() - start > 165:
+                raise ValueError("Document or duration exceeded limit")
+            body.extend(chunk)
+        marker = response.headers.get("ETag", "")
+        return body, marker if re.fullmatch(r'[\x21-\x7e]{1,220}', marker) else ""
 
 
 def unique_fields(items):
@@ -101,6 +144,8 @@ def normalize_document(feed, raw):
         doc = select_debian(raw, set(value.split(",")))
         return parse_debian(doc), None
     doc = json.loads(raw, object_pairs_hook=unique_fields)
+    if feed.source in network.NAMES:
+        return network.parse(feed.source, value, doc)
     if feed.source == "redhat":
         if doc.get("name") != value:
             raise ValueError("Unexpected Red Hat identifier")
@@ -191,8 +236,20 @@ def publish(key, token, raw, marker):
         return feed.current.total
 
 
-def synchronize(key, force=False):
+def synchronize(key, force=False, *, candidate=False):
     source, url = endpoint(key)
+    prepared = None
+    # A catalog vendor label can name a dependency, a different CNA, or an
+    # unsupported product. Preflight new discovery candidates before enrollment.
+    # Failures on any enrolled feed still hold and invalidate the previous revision.
+    if candidate and source in network.NAMES and not VendorFeed.objects.filter(key=key).exists():
+        prepared = download(url, MAXIMUM[source])
+        try:
+            claims, _ = normalize_document(VendorFeed(key=key, source=source), prepared[0])
+            if not list(claims):
+                return None
+        except (ValueError, KeyError, TypeError):
+            return None
     token = uuid.uuid4()
     with transaction.atomic():
         feed, _ = VendorFeed.objects.select_for_update().get_or_create(
@@ -206,7 +263,7 @@ def synchronize(key, force=False):
         feed.lease, feed.lease_until, feed.attempted = token, now + timedelta(minutes=10), now
         feed.save()
     try:
-        raw, marker = download(url, MAXIMUM[source], feed.etag if source != "msrc" else "")
+        raw, marker = prepared or download(url, MAXIMUM[source], feed.etag if source != "msrc" else "")
         return publish(key, token, raw, marker)
     except Exception as exc:
         # A failed, partial or late download cannot replace a successful revision.

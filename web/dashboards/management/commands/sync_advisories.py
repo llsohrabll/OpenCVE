@@ -7,9 +7,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections
 from django.utils import timezone
 
+from cves.models import Cve
+from dashboards.remediation import network
 from dashboards.remediation.vendor_models import VendorFeed
 from dashboards.remediation.vendors import (
-    CVE, DEFAULT_DEBIAN, MONTHS, download, endpoint, synchronize, unique_fields,
+    CVE, DEFAULT_DEBIAN, MONTHS, download, endpoint, publisher_cycle, synchronize, unique_fields,
 )
 
 
@@ -51,6 +53,21 @@ def redhat_latest():
                     return
 
 
+def cisco_latest():
+    raw, _ = download(network.INDEX, 2)
+    yield from network.cisco.latest(raw)
+
+
+def catalog_keys():
+    # Only published identifiers from the common catalog are queried. Never
+    # include private asset, organization, search or subscription data.
+    for source, vendor in network.CATALOG.items():
+        recent = Cve.objects.filter(vendors__contains=[vendor]).order_by("-updated_at", "cve_id")
+        for identifier in recent.values_list("cve_id", flat=True)[:3]:
+            if CVE.fullmatch(identifier):
+                yield f"{source}:{identifier}"
+
+
 class Command(BaseCommand):
     help = "Refresh official documents. Use --feed repeatedly or --discover to enroll public releases."
 
@@ -77,29 +94,36 @@ class Command(BaseCommand):
             VendorFeed.objects.filter(key=key).update(enabled=True)
         while True:
             close_old_connections()
-            keys = list(opts["feed"])
-            fail = False
-            if opts["discover"]:
-                for source in (discover, redhat_latest):
+            with publisher_cycle():
+                keys = list(opts["feed"])
+                fail = False
+                candidates = set()
+                if opts["discover"]:
+                    keys.extend(network.STARTERS)
+                    for source in (discover, redhat_latest, cisco_latest, catalog_keys):
+                        try:
+                            entries = list(source())
+                            if source in (cisco_latest, catalog_keys):
+                                candidates.update(entries)
+                            keys.extend(entries)
+                        except Exception as exc:
+                            fail = True
+                            self.stderr.write(f"Index deferred: {source.__name__} ({type(exc).__name__})")
+                if not opts["feed"]:
+                    keys.extend(VendorFeed.objects.filter(enabled=True).order_by(
+                        "attempted", "key").values_list("key", flat=True)[:60])
+                for key in dict.fromkeys(keys):
+                    if opts["watch"]:
+                        Path("/tmp/advisory-worker.alive").touch()
                     try:
-                        keys.extend(source())
+                        optional = key in candidates and key not in network.STARTERS and key not in opts["feed"]
+                        count = synchronize(key, force=opts["force"], candidate=optional)
                     except Exception as exc:
+                        self.stderr.write(f"Refresh deferred: {key} ({type(exc).__name__})")
                         fail = True
-                        self.stderr.write(f"Index deferred: {source.__name__} ({type(exc).__name__})")
-            if not opts["feed"]:
-                keys.extend(VendorFeed.objects.filter(enabled=True).order_by(
-                    "attempted", "key").values_list("key", flat=True)[:60])
-            for key in dict.fromkeys(keys):
-                if opts["watch"]:
-                    Path("/tmp/advisory-worker.alive").touch()
-                try:
-                    count = synchronize(key, force=opts["force"])
-                except Exception as exc:
-                    self.stderr.write(f"Refresh deferred: {key} ({type(exc).__name__})")
-                    fail = True
-                else:
-                    if count is not None:
-                        self.stdout.write(f"{key} · {count} records")
+                    else:
+                        if count is not None:
+                            self.stdout.write(f"{key} · {count} records")
             if not opts["watch"]:
                 if fail:
                     raise CommandError("One or more documents were held. Previous revisions were retained.")

@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from dashboards.operations import Asset
-from . import distro, msrc
+from . import distro, msrc, network
 from .vendor_models import PatchCollector, PatchObservation
 
 LABELS = {"review": "Needs review", "activation": "Activation pending", "verified": "Fix verified",
@@ -75,7 +75,9 @@ def ingest(envelope):
                                                        if k not in {"installed", "active", "collected", "kbs"})):
         raise ValueError("Observation does not match this asset and inventory revision")
     for name in ("installed", "active"):
-        if not isinstance(body[name], str) or not re.fullmatch(r"[a-zA-Z0-9+._:~^-]{0,240}", body[name]):
+        valid = (r"[a-zA-Z0-9][a-zA-Z0-9+._:~^() -]{0,239}|"
+                 if asset.data.get("vendor") in network.ALIASES else r"[a-zA-Z0-9+._:~^-]{0,240}")
+        if not isinstance(body[name], str) or not re.fullmatch(valid, body[name]):
             raise ValueError("Invalid version")
     kbs = body["kbs"]
     if (not body["installed"] or not isinstance(kbs, list) or len(kbs) > 1000 or
@@ -129,7 +131,7 @@ def _out(status, reason):
 def assess(asset, row, evidence, at=None):
     at = at or timezone.now()
     windows = row["source"] == "msrc"
-    adapter = msrc if windows else distro
+    adapter = network if row["source"] in network.NAMES else msrc if windows else distro
     if row["stale"]:
         return _out("stale", "Publisher refresh required before confirming this remedy.")
     if not adapter.matches(row, asset.data):
@@ -143,6 +145,8 @@ def assess(asset, row, evidence, at=None):
     if evidence and not at - lifetime(asset) < evidence.collected <= at:
         return _out("stale", "Collect a fresh observation of the running version.")
     raw = asset.data.get("build") if windows else asset.data.get("version")
+    if adapter is network:
+        return _out(*network.decision(row, evidence.installed if evidence else raw, evidence))
     installed = adapter.compare(row, evidence.installed if evidence else raw or asset.data.get("version"))
     if installed is None:
         return _out("review", "No supported comparison for this release or servicing channel.")
