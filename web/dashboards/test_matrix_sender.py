@@ -3,6 +3,7 @@
 Needs the encryption library, so these run in the Matrix sender image. Each docstring names the plan cases it covers.
 """
 import json
+import logging
 import os
 import re
 import shutil
@@ -374,7 +375,9 @@ class Rooms(SenderCase):
         healthy.refresh_from_db()
         self.assertTrue(healthy.enabled)
         job = self.queue(other)
-        self.run_worker(5)
+        # The scan also finds the earlier records. Messages that are due together have no fixed order.
+        Dispatch.objects.filter(route=other).exclude(pk=job.pk).delete()
+        self.run_worker()
         job.refresh_from_db()
         self.assertEqual(job.state, "accepted")
 
@@ -514,6 +517,31 @@ class Delivery(SenderCase):
         rows = str([list(m.objects.values()) for m in (Channel, Dispatch, MatrixRoom, MatrixSender, NoticeAttempt)])
         for secret in (TOKEN, "sentinel", ANN):
             self.assertNotIn(secret, rows)
+
+    def test_nothing_private_is_logged(self):
+        """ENC-11, ENC-14. The application's own settings log everything at debug level."""
+        seen = []
+        handler = logging.Handler()
+        handler.emit = lambda record: seen.append(f"{record.name} {record.getMessage()} {record.args}")
+        logger = logging.getLogger()
+        level = logger.level
+        logger.addHandler(handler)
+        logger.setLevel(logging.DEBUG)
+        try:
+            logging.getLogger("dashboards").debug("The handler works.")
+            t, route = self.ready()
+            job = self.queue(route)
+            self.run_worker()
+            self.hs.tokens.clear()
+            self.queue(route)
+            self.run_worker()
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+        text = "\n".join(seen)
+        self.assertIn("The handler works.", text)
+        for private in ("example.org", TOKEN, "NIGHTWATCH", "PHONE", job.cve_id, os.environ["MATRIX_SECRET_KEY"]):
+            self.assertNotIn(private, text)
 
     def test_restart_keeps_the_session(self):
         """ENC-06, ENC-13"""

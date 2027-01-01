@@ -90,6 +90,7 @@ jobs:
           registration_shared_secret: nightwatch-ci-only
           refreshable_access_token_lifetime: 15s
           trusted_key_servers: []
+          rc_login: {address: {per_second: 5, burst_count: 50}, account: {per_second: 5, burst_count: 50}}
           YAML
           docker compose up -d --wait postgres
           docker run -d --name "$COMPOSE_PROJECT_NAME-synapse" --network "${COMPOSE_PROJECT_NAME}_default" \
@@ -100,9 +101,21 @@ jobs:
           sed -i "s|^MATRIX_DESTINATIONS=.*|MATRIX_DESTINATIONS=matrix.example.org:8448=$ip|" .env
       - run: python3 deploy.py up
       - name: Run the sender tests in the image that has the encryption library
-        run: docker compose run --rm --no-deps -T -e OPENCVE_WEB_BASE_URL=http://testserver matrix-worker python manage.py test dashboards.test_matrix_sender --noinput
+        run: |
+          docker compose run --rm --no-deps -T -e OPENCVE_WEB_BASE_URL=http://testserver matrix-worker \
+            python manage.py test dashboards.test_matrix_sender --noinput > "$RUNNER_TEMP/tests.log" 2>&1 && result=0 || result=$?
+          tail -n 400 "$RUNNER_TEMP/tests.log"
+          # Name the failed tests on the run page. These records are synthetic.
+          test "$result" = 0 || grep -E '^(FAIL|ERROR): |^[A-Za-z.]*(Error|Problem|Canceled)\b' "$RUNNER_TEMP/tests.log" | head -9 | sed 's/^/::error::/'
+          exit "$result"
       - name: Send through the running service to the real homeserver
-        run: docker compose run --rm --no-deps -T matrix-worker python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_matrix.py
+        run: |
+          docker compose run --rm --no-deps -T matrix-worker python manage.py shell -c 'import sys; exec(sys.stdin.read())' \
+            < tests/verify_matrix.py > "$RUNNER_TEMP/real.log" 2>&1 && result=0 || result=$?
+          grep -E '^(check|room|join|verify|alert|new invitation|Matrix delivery)' "$RUNNER_TEMP/real.log" || true
+          test "$result" = 0 || tail -n 60 "$RUNNER_TEMP/real.log"
+          test "$result" = 0 || grep -E '^ *File "<string>", line|^[A-Za-z.]*(Error|Problem|Canceled)\b' "$RUNNER_TEMP/real.log" | tail -n 9 | sed 's/^/::error::/'
+          exit "$result"
       - name: Check that the sender logged no secret, address or alert
         run: |
           docker compose logs --no-color matrix-worker > "$RUNNER_TEMP/sender.log"

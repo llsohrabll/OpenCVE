@@ -27,8 +27,9 @@ from . import matrix, providers
 from .matrix import Problem
 from .models import Channel, MatrixRoom, MatrixSender
 
-# The library logs user, device and session IDs.
-logging.getLogger("nio").setLevel(logging.CRITICAL + 1)
+# These libraries log people, sessions and every stored value. The application logs at debug level by default.
+for name in ("nio", "peewee"):
+    logging.getLogger(name).setLevel(logging.CRITICAL + 1)
 
 OPERATION = 75
 PAYLOAD = 48 * 1024
