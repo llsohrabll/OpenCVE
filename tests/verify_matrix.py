@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from django.db import transaction
 from django.utils.timezone import now
 
 from cves.models import Cve
@@ -178,13 +179,15 @@ def main(folder):
     about = MatrixRoom.objects.get(recipient=t)
     assert not about.issues and about.facts["encryption"] == matrix.ALGORITHM, about.issues
     t.refresh_from_db()
-    matrix.approve(t, user, {"audience": about.audience, "confirm_audience": "yes"})
+    with transaction.atomic():
+        matrix.approve(t, user, {"audience": about.audience, "confirm_audience": "yes"})
     t.refresh_from_db()
     go("verify", "accepted", t)
     code = re.search(r"\d{6}", phone.latest(room)["body"])[0]
     assert unverified.latest(room) is None
     t.refresh_from_db()
-    assert jobs.confirm(t, code)
+    with transaction.atomic():
+        assert jobs.confirm(t, code)
     t.enabled = True
     t.save()
 
@@ -195,7 +198,8 @@ def main(folder):
         cve = Cve.objects.create(cve_id=f"CVE-2099-{secrets.randbelow(900000)+100000}", vendors=["demo", "demo$PRODUCT$example"],
             description="Synthetic alert for a disposable room.", created_at=now()-timedelta(minutes=5),
             metrics={"cvssV3_1": {"data": {"score": "9.8", "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}})
-        jobs.scan(route)
+        with transaction.atomic():
+            jobs.scan(route)
         Channel.objects.filter(pk=c.pk).update(available_at=now())
         return wait(Dispatch.objects.get(route=route, cve_id=cve.cve_id))
 
