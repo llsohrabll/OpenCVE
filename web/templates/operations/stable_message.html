@@ -1,4 +1,4 @@
-{% load nightwatch_ui %}<details{% if forloop.first %} open{% endif %}><summary>{% channel m.provider %}{% if m.provider == "element" %} · Layout only, delivery is not connected yet{% endif %}</summary>
+{% load nightwatch_ui %}<details{% if forloop.first %} open{% endif %}><summary>{% channel m.provider %}</summary>
  {% if m.hold %}<p>Withheld · {{ m.hold }}</p>{% else %}
  {% if m.content.subject %}<p dir="rtl" lang="fa"><b>{{ m.content.subject }}</b></p>{% endif %}
  {% if m.content.html %}{{ m.content.html|safe }}

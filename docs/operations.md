@@ -161,12 +161,13 @@ Look for `"ok": true` and **healthy** for both `scheduler` and `dag_processor`. 
 
 ### Notification availability
 
-This panel appears above the health tabs for an eligible administrator in the selected organization. It lists email via SMTP, Telegram and Bale separately, with aliases, last checks, latency when available and enabled recipient counts. **Manage connections** opens the [Notifications Center](../NOTIFICATIONS.md).
+This panel appears above the health tabs for an eligible administrator in the selected organization. It lists email via SMTP, Telegram, Bale and Element separately, with aliases, last checks, latency when available and enabled recipient counts. **Manage connections** opens the [Notifications Center](../NOTIFICATIONS.md).
 
 - **Not configured** means no connection exists for that provider. **Untested** means it is saved but has no completed check. Select **Check connection** under **Channels** to start periodic checks.
 - **Available** records a recent successful provider check. Confirm a test recipient separately to establish actual delivery permission.
 - **Stale** means more than 35 minutes have passed since the last check. Look for an offline worker or blocked queue. **Paused** reflects an intentional stop. **Unavailable** indicates the recent check failed.
 - **Worker online** requires a notification heartbeat under three minutes old. **Need attention** includes failed, held and uncertain dispatches. Go to **Notifications → History** and reconcile uncertain receipts before retrying.
+- **Element** has a separate heartbeat for the Matrix sender. Each room is listed by its alias with its approval, the last accepted message and the latest client result. A room that needs approval does not make the connection unavailable, and a problem with the Matrix sender does not affect the other channels.
 
 ## Scheduled jobs
 
@@ -319,6 +320,15 @@ sudo journalctl -u opencve-recovery.service -n 20 --no-pager
 
 The preflight requires more than twice the database size plus twice the included feed size and 1 GiB free in the vault for capture. Verification checks for more than three times the database size plus the included feed size and 1 GiB in its scratch filesystem check. Confirm actual Docker data-root capacity separately if the host uses custom storage. Reserve additional working space.
 
+### Restore the Matrix sender
+
+Backups contain the sender's encrypted tokens and `MATRIX_SECRET_KEY`, but not the `matrix-state` volume. This is deliberate. Using an old copy of the session could encrypt two messages with the same keys. After a restore, a move to another host or a rollback of the database, the connection pauses and sends nothing.
+
+1. Make sure that the old `matrix-worker` is stopped. Ask the Matrix administrator to sign out the old session.
+2. Ask for a new session for the same account. In **Notifications → Channels**, choose **Edit or replace secret** and save the new token.
+3. Check the connection, confirm the new session in Element, then approve and verify every room again.
+4. Reconcile messages that were **Sending** or **Uncertain** at the time of the backup. Nightwatch does not repeat them.
+
 ### Schedule and targets
 
 Expand **Schedule & targets**. Choose the settings, confirm and click **Save settings**.
@@ -350,6 +360,7 @@ These commands record timestamps only. They neither create an archive nor restor
 | AI key or notification key review | Restore the correct installation keys and verify credential readability. Never paste secrets into the journal or tickets. |
 | SMTP sender review | Requires a current available SMTP connection with a From address and a verified, enabled recipient. An unconfigured mail deployment normally shows **Review** here. |
 | Notification worker review | Check its heartbeat, worker logs and database access. |
+| Matrix sender review | Appears only when an Element connection exists. Check `matrix-worker` and confirm the sender session in Element. |
 | Failed at space, configuration or feeds | Verify free storage, protected files, Compose validity and all five Git revisions. Avoid configuration changes during capture. |
 | Failed at integrity, restore or validation | Preserve the failed set and logs. Check for missing files, matching key, local images, database compatibility and scratch storage. Keep the previous verified archive until a new drill passes. |
 

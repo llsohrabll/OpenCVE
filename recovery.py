@@ -146,7 +146,7 @@ def digest(path):
 def config():
     output=io.BytesIO()
     with tarfile.open(fileobj=output,mode="w") as archive:
-        for rel in (".env","compose.yaml","VERSION","docker/ai-trust/ca.crt"):
+        for rel in (".env","compose.yaml","VERSION","docker/ai-trust/ca.crt","docker/matrix-trust/ca.crt"):
             path=ROOT/rel
             if rel.endswith(".crt") and not path.exists():
                 continue
@@ -158,9 +158,9 @@ def config():
 def validate_config(blob):
     with tarfile.open(fileobj=io.BytesIO(blob),mode="r:") as archive:
         required={".env","compose.yaml","VERSION"}
-        trust="docker/ai-trust/ca.crt"
+        trust={"docker/ai-trust/ca.crt","docker/matrix-trust/ca.crt"}
         names=archive.getnames()
-        ensure(required<=set(names)<=required|{trust} and len(names)==len(set(names)))
+        ensure(required<=set(names)<=required|trust and len(names)==len(set(names)))
         ensure(all(x.isfile() and x.size<=2**20 for x in archive))
         entries = archive.extractfile(".env").read().splitlines()
         keys={}
@@ -176,7 +176,12 @@ def validate_config(blob):
             ensure(len(values)==1 and values[0])
             if key in ("AI_SECRET_KEY","NOTIFY_SECRET_KEY","FERNET_KEY"):
                 keys[key]=values[0].decode("ascii").strip("\"'")
-        ca=archive.extractfile(trust).read().decode("ascii") if trust in names else ""
+        # Installations without the optional Matrix sender have no such key.
+        values=[row.partition(b"=")[2].strip() for row in entries if row.startswith(b"MATRIX_SECRET_KEY=")]
+        ensure(len(values)<=1)
+        if values and values[0]:
+            keys["MATRIX_SECRET_KEY"]=values[0].decode("ascii").strip("\"'")
+        ca="\n".join(archive.extractfile(name).read().decode("ascii") for name in sorted(trust&set(names)))
         return keys,ca
 
 
@@ -298,7 +303,8 @@ def verify(folder):
         # Only the disposable database supplies ciphertext. Never pass keys as arguments or log them.
         sql="""SELECT json_build_array('AI_SECRET_KEY', credential) FROM dashboards_aiendpoint WHERE credential<>''
         UNION ALL SELECT json_build_array('AI_SECRET_KEY', pending) FROM dashboards_aiendpoint WHERE pending<>''
-        UNION ALL SELECT json_build_array('NOTIFY_SECRET_KEY', credential) FROM dashboards_channel WHERE credential<>'';"""
+        UNION ALL SELECT json_build_array(CASE provider WHEN 'element' THEN 'MATRIX_SECRET_KEY' ELSE 'NOTIFY_SECRET_KEY' END,
+            credential) FROM dashboards_channel WHERE credential<>'';"""
         rows=local(["docker","exec",cid,"psql","-X","-U","opencve","-d","opencve",
                     "-v","ON_ERROR_STOP=1","-Atc",sql]).splitlines()
         local(isolated(app)+[RESTORED_KEYS],content=json.dumps([keys,ca,[json.loads(row) for row in rows]]).encode())

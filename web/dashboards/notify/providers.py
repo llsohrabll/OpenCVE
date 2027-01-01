@@ -22,14 +22,18 @@ CHAT = re.compile(r"(?:-?[1-9][0-9]{0,20}|@[A-Za-z][A-Za-z0-9_]{2,63})")
 
 
 class Problem(Exception):
-    def __init__(self, detail, *, retry=0, uncertain=False, blocked=False):
+    """room=True concerns one Matrix room. The connection and its other rooms keep working."""
+
+    def __init__(self, detail, *, retry=0, uncertain=False, blocked=False, room=False):
         super().__init__(detail)
-        self.retry, self.uncertain, self.blocked = retry, uncertain, blocked
+        self.retry, self.uncertain, self.blocked, self.room = retry, uncertain, blocked, room
 
 
-def key():
+def key(provider=""):
+    # The Matrix sender has its own key. Its worker cannot read SMTP or bot credentials.
+    name = "MATRIX_SECRET_KEY" if provider == "element" else "NOTIFY_SECRET_KEY"
     try:
-        return Fernet(os.environ.get("NOTIFY_SECRET_KEY", "").encode())
+        return Fernet(os.environ.get(name, "").encode())
     except (ValueError, TypeError):
         raise Problem("Set the notification key on this installation.") from None
 
@@ -39,12 +43,12 @@ def binding(c):
 
 
 def seal(c, secret):
-    return key().encrypt(dump([binding(c), secret]).encode()).decode()
+    return key(c.provider).encrypt(dump([binding(c), secret]).encode()).decode()
 
 
 def unseal(c):
     try:
-        target, secret = json.loads(key().decrypt(c.credential.encode()))
+        target, secret = json.loads(key(c.provider).decrypt(c.credential.encode()))
     except (ValueError, InvalidToken, TypeError):
         raise Problem("Credential unavailable. Re-enter it or restore the encryption key.") from None
     if target != binding(c):
@@ -181,7 +185,9 @@ def contact(channel, recipient=None, message=None):
     try:
         secret = unseal(channel)
         with transport.deadline(35):
-            adapter = smtp if channel.provider == "smtp" else bot
+            adapter = {"smtp": smtp, "telegram": bot, "bale": bot}.get(channel.provider)
+            if not adapter:
+                raise Problem("This connection needs its own sender service.")
             return adapter(channel, secret, recipient, message, submitted)
     except Problem:
         raise

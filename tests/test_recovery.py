@@ -37,6 +37,20 @@ class RecoveryTests(unittest.TestCase):
         keys, trust = recovery.validate_config(recovery.config())
         self.assertEqual(set(keys), {"AI_SECRET_KEY", "NOTIFY_SECRET_KEY", "FERNET_KEY"})
         self.assertEqual(trust, ca.read_text())
+        plain = env.read_text()
+        env.write_text(plain + "MATRIX_SECRET_KEY=unit-test\n")
+        other = self.root / "docker/matrix-trust/ca.crt"
+        other.parent.mkdir(parents=True)
+        other.write_text("second-ca")
+        keys, trust = recovery.validate_config(recovery.config())
+        self.assertIn("MATRIX_SECRET_KEY", keys)
+        self.assertEqual(trust.split(), ["unit-test-ca", "second-ca"])
+        # The sender session itself is never part of an archive.
+        self.assertNotIn("matrix-state", Path(recovery.__file__).read_text())
+        env.write_text(plain + "MATRIX_SECRET_KEY=one\nMATRIX_SECRET_KEY=two\n")
+        with self.assertRaises(ValueError):
+            recovery.validate_config(recovery.config())
+        env.write_text(plain)
         env.write_text(env.read_text() + "AI_SECRET_KEY=duplicate\n")
         with self.assertRaises(ValueError):
             recovery.validate_config(recovery.config())

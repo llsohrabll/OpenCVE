@@ -5,6 +5,8 @@
   <div class="op-line"><h2>{% channel editing.provider %} connection</h2><a href="?tab=channels">Close</a></div>
   {% if editing.provider == "smtp" %}<p>Use the relay hostname on the TLS certificate. For an internal relay also enter its destination IP. Ask the mail administrator to allow the notification worker’s outgoing IP.</p>
   <div id="relay-guidance" class="ai-note"><b>Anonymous relay</b> · No AD account needed. Confirm the port, TLS mode and allowed From address with the mail team. Port 25 with STARTTLS is a starting point. Plain SMTP is disabled.</div>
+  {% elif editing.provider == "element" %}<p>Use a Matrix account that only Nightwatch uses, and a new session created for this connection. Never copy the token of a session that someone works in.</p>
+  <p class="ai-note"><b>Encryption is required.</b> Nightwatch sends nothing to a room that is not encrypted, and there is no unencrypted fallback.</p>
   {% else %}<p>Enter the Bot Token issued by {{ editing.get_provider_display }}. You’ll choose the chat after checking the bot’s identity.</p>{% endif %}
   {% if editing.operator_id %}<p class="ai-note">Saving cancels pending messages and resets recipient verification. Leave the secret empty to keep it if settings are unchanged.</p>{% endif %}
   <form method="post" autocomplete="off">
@@ -51,6 +53,7 @@
   <p>{% channel c.provider %}{% if c.config.auth == 'relay' %} · Anonymous relay · {{ c.config.security|upper }} · {{ c.config.port }}{% endif %}{% if c.identity %} · {{ c.identity }}{% endif %} · <a href="?channel={{ c.pk }}&amp;edit=1">Edit or replace secret</a></p>
   {% if c.checked %}<p>{{ c.detail }} · {{ c.latency }} ms · {{ c.checked|timesince }} ago</p>{% endif %}
   {% if c.last %}<small>Latest {{ c.last.kind }} · {{ c.last.get_state_display }} · {{ c.last.note }}</small>{% endif %}
+  {% if c.provider == "element" and c.credential %}{% include 'operations/notice_sender.html' %}{% endif %}
   {% for recipient in c.recipients.all %}<small>{{ recipient.alias }} · {{ recipient.masked }} · {% if recipient.enabled %}Enabled{% elif recipient.verified %}Paused{% else %}Unverified{% endif %}</small>{% endfor %}
   {% if c.success %}<small>Last success {{ c.success|timesince }} ago</small>{% endif %}
   {% if c.credential %}
@@ -61,30 +64,36 @@
   <small>Checks send no messages. After the first check the worker repeats it every 15 minutes.</small>
   <details><summary>{% if c.config.auth == "relay" %}Disable relay{% else %}Revoke stored credential{% endif %}</summary><p>Cancels pending deliveries and disables all recipients. {% if c.config.auth != "relay" %}Revoke the original secret with your provider too.{% endif %}</p>
    <form method="post">{% include 'operations/notice_fields.html' %}<button name="action" value="revoke">Remove credential and disable</button></form></details>
-  {% if not selected %}<p><a href="?channel={{ c.pk }}">Manage recipients →</a></p>{% endif %}
+  {% if not selected %}<p><a href="?channel={{ c.pk }}">{% if c.provider == "element" %}Manage rooms{% else %}Manage recipients{% endif %} →</a></p>{% endif %}
   {% else %}<p>Credential removed. Edit this connection to restore it.</p>{% endif %}
  </article>
  {% endif %}{% endfor %}
- {% if selected %}{% include 'operations/notice_targets.html' %}{% endif %}
+ {% if selected.provider == "element" %}{% include 'operations/notice_rooms.html' %}{% elif selected %}{% include 'operations/notice_targets.html' %}{% endif %}
  {% endif %}
  </div>
  <aside class="ai-stack">
  {% if selected and not channel_form %}
- <article class="op-box"><div class="op-line"><h2>{% if editing_target %}Edit{% else %}Add{% endif %} recipient</h2><a href="?tab=channels">All connections</a></div>
- <p>{{ selected.name }} · {% if selected.provider == 'smtp' %}Use a single mailbox or an approved distribution address.{% else %}Start a chat with the bot or give it permission to post in your group or channel.{% endif %}</p>
+ <article class="op-box"><div class="op-line"><h2>{% if editing_target %}Edit{% else %}Add{% endif %} {% if selected.provider == "element" %}room{% else %}recipient{% endif %}</h2><a href="?tab=channels">All connections</a></div>
+ <p>{{ selected.name }} · {% if selected.provider == 'smtp' %}Use a single mailbox or an approved distribution address.{% elif selected.provider == 'element' %}Use a small private room made for these alerts. Ask its owner to invite the sender account first.{% else %}Start a chat with the bot or give it permission to post in your group or channel.{% endif %}</p>
  <form method="post">{% include 'operations/notice_fields.html' with c=selected t=editing_target %}
  {{ recipient_form.as_p }}
  {% if editing_target %}<p>Editing cancels pending messages, pauses routes and clears verification.</p>{% endif %}
- <button name="action" value="save_recipient">Save recipient</button></form>
+ <button name="action" value="save_recipient">Save {% if selected.provider == "element" %}room{% else %}recipient{% endif %}</button></form>
  </article>
  {% endif %}
- <article class="op-box"><h2>Start with a test recipient</h2>
+ <article class="op-box">{% if selected.provider == "element" or editing.provider == "element" %}<h2>Set up Element</h2>
+  <ol class="ai-steps">
+   <li><span>1</span><div><b>Check the connection</b><small>Then confirm the sender’s session in Element with the command shown here, and check again.</small></div></li>
+   <li><span>2</span><div><b>Add and check a room</b><small>Enter the internal room ID. Accept the invitation if one is waiting.</small></div></li>
+   <li><span>3</span><div><b>Approve the audience</b><small>Compare the people in the room with the approved team. A later change stops delivery until someone approves it.</small></div></li>
+   <li><span>4</span><div><b>Verify and enable</b><small>Send a code, enter it here and enable the room. Then <a href="?tab=routing">create a routing rule</a>.</small></div></li>
+  </ol>{% else %}<h2>Start with a test recipient</h2>
   <ol class="ai-steps">
    <li><span>1</span><div><b>Check the connection</b><small>Verify TLS and authentication or the bot identity. Refresh to see the result.</small></div></li>
    <li><span>2</span><div><b>Verify the destination</b><small>Choose the allowed projects, send a code and enter it here. Enable the recipient when ready.</small></div></li>
    <li><span>3</span><div><b><a href="?tab=routing">Create a routing rule</a></b><small>Choose factual or reviewed alerts in Routing. For unattended delivery, <a href="?tab=automation&amp;preset=high-email">set up High and Critical AI email</a> or <a href="?tab=automation&amp;preset=stable">stable alerts for any channel</a>.</small></div></li>
   </ol>
-  {% include 'operations/notice_mail.html' %}
+  {% include 'operations/notice_mail.html' %}{% endif %}
  </article>
  </aside>
 </div>

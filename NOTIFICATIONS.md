@@ -46,7 +46,7 @@ The existing AI and notification workers handle automation. No external schedule
 
 AI drafts and factual notifications use the catalog CVSS score for each CVE, including individual entries in a digest. Critical (9.0–10.0) is red, High (7.0–8.9) yellow, Medium (4.0–6.9) blue and Low (0.1–3.9) green. Zero scores, missing scores and withdrawn records have distinct neutral labels. CISA KEV is flagged separately.
 
-HTML email uses a colored header. The subject, plain text, Telegram and Bale include a colored symbol and a Persian label so the meaning is still clear on monochrome displays. Preview them in AI Manager or Notifications → Review. Colors have no effect on subscriptions, approval or delivery rules.
+HTML email uses a colored header. The subject, plain text, Telegram, Bale and Element include a colored symbol and a Persian label so the meaning is still clear on monochrome displays. Preview them in AI Manager or Notifications → Review. Colors have no effect on subscriptions, approval or delivery rules.
 
 ## Anonymous company relay
 
@@ -90,6 +90,21 @@ The worker needs a network route to the relay. Restrict its egress to approved d
 
 Bot calls use outbound HTTPS on port 443 to [Telegram](https://core.telegram.org/bots/api#getme) at `api.telegram.org` or [Bale](https://docs.bale.ai/) at `tapi.bale.ai`. No incoming webhook is needed. Keep full bot API URLs out of HTTP traces and proxy logs because the path contains the secret.
 
+## Encrypted rooms in Element
+
+Element · Matrix is optional and off by default. It runs in its own `matrix-worker` service with its own image, key and approved homeserver list, and it only sends encrypted messages. Ask the Matrix administrator for a dedicated sender account, a new session, the homeserver's name and IP, and the internal ID of an invite-only encrypted room. Then follow [Element · Matrix](docs/notifications.md#element--matrix).
+
+```sh
+python3 deploy.py matrix-key
+# In .env: MATRIX_DESTINATIONS="matrix.example.org:443=10.20.30.40" and COMPOSE_PROFILES=matrix
+python3 deploy.py validate
+python3 deploy.py build
+python3 deploy.py up
+docker compose ps matrix-worker
+```
+
+Run exactly one `matrix-worker`. Never copy or back up its `matrix-state` volume. A restored installation needs a [new sender session](docs/operations.md#restore-the-matrix-sender).
+
 ## Choose a rule
 
 Project managers need notification view and manage permissions plus automation manage permission. Choose one project, an approved recipient, the priority and a time zone. The default is Asia/Tehran. Quiet hours can cross midnight. Critical means CVSS 9.0 or above. KEV refers to the CISA catalog.
@@ -127,4 +142,4 @@ docker compose ps notification-worker
 
 The key command preserves an existing entry. Restore the original key if it was lost. Keep the public site URL on HTTPS so links work from recipient networks. Run one notification worker per installation. The application stores the queue in PostgreSQL. There is no bot or SMTP password to put in Compose for this center.
 
-For a local test deployment with an isolated PostgreSQL test database, run `python manage.py test dashboards.test_notify` from `web/`. The suite simulates all three providers. Complete acceptance with a real internal mailbox and two private test chats before broad rollout.
+For a local test deployment with an isolated PostgreSQL test database, run `python manage.py test dashboards.test_notify` from `web/`. The suite simulates all three providers. `dashboards.test_matrix` covers the Element pages, and `dashboards.test_matrix_sender` runs only in the `matrix-worker` image. Complete acceptance with a real internal mailbox and two private test chats before broad rollout.

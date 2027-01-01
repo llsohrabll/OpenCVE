@@ -1,0 +1,59 @@
+{% load nightwatch_ui %}{% for t in targets %}{% with about=t.about room=t.about.room c=selected %}
+<article class="op-box">
+ <div class="op-line"><h3>{{ t.alias }}</h3><span class="ai-status">{% if t.blocked %}Suppressed{% else %}{{ about.state }}{% endif %}</span></div>
+ <p>{% channel c.provider %} · <bdi dir="ltr" style="overflow-wrap:anywhere">{{ t.address }}</bdi> · <a href="?channel={{ c.pk }}&amp;target={{ t.pk }}">Edit room</a></p>
+ <small>{% for project in t.projects.all %}{{ project.name }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if room.quiet %} · Quiet digests{% endif %}</small>
+ {% if room.reason %}<p class="ai-note">{{ room.reason }}</p>{% endif %}
+ {% if t.last %}<p>Latest {{ t.last.get_kind_label|lower }} · {{ t.last.get_state_display }} · {{ t.last.note }}</p>{% endif %}
+ {% if about.rows %}
+ <details{% if about.step == "approve" %} open{% endif %}><summary>Room details · checked {{ room.checked|timesince }} ago</summary>
+  <table class="ai-facts">{% for label,value in about.rows %}<tr><th scope="row">{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}</table>
+ </details>{% endif %}
+ {% for issue in room.issues %}{% if issue != room.reason %}<p class="ai-note">{{ issue }}</p>{% endif %}{% endfor %}
+ {% if about.members %}
+ <details{% if about.step == "approve" %} open{% endif %}><summary>People who can read alerts ({{ about.members|length }})</summary>
+  <ul>{% for user,membership,master,sessions,total in about.members %}<li><bdi dir="ltr">{{ user }}</bdi> · {% if membership == "join" %}Member{% elif membership == "invite" %}Invited{% else %}Asked to join{% endif %} · {% if sessions %}{{ sessions }} verified session{{ sessions|pluralize }}{% elif master %}No verified session{% else %}Element not set up{% endif %}</li>{% endfor %}</ul>
+ </details>{% endif %}
+ {% if not t.blocked %}
+ <form method="post">{% include 'operations/notice_fields.html' %}
+  {% if about.step == "join" %}
+  <label><input type="checkbox" name="confirm_join" value="yes" required> The sender may join exactly this room</label>
+  <button name="action" value="join_room">Accept this invitation</button>
+  {% elif about.step == "approve" and not room.issues and about.fresh %}
+  <input type="hidden" name="audience" value="{{ room.audience }}">
+  <label><input type="checkbox" name="confirm_audience" value="yes" required> I compared this list with the approved team. Everyone on it may read these alerts.</label>
+  <button name="action" value="approve_room">Approve this audience</button>
+  {% endif %}
+ </form>
+ {% if about.step == "verify" and t.challenge %}
+ <form method="post" autocomplete="off">{% include 'operations/notice_fields.html' %}
+  <label>Six-digit code from the room · valid for 10 minutes<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+  <button name="action" value="confirm">Verify room</button></form>
+ {% endif %}
+ {% if about.step == "verify" %}
+ <form method="post">{% include 'operations/notice_fields.html' %}
+  <label><input type="checkbox" name="confirm_target" value="yes" required> I authorize an encrypted test message to this room</label>
+  <button name="action" value="verify">Send verification code</button></form>
+ {% endif %}
+ {% if not about.step %}
+ <form method="post">{% include 'operations/notice_fields.html' %}
+  {% if t.enabled %}<div class="op-line"><button name="action" value="pause">Pause room</button><a href="?tab=routing">Set up routing →</a></div>
+  {% else %}{% include 'operations/notice_backlog.html' %}<button name="action" value="enable">Enable room</button>{% endif %}</form>
+ <small>Approved by {{ room.approver.get_username|default:"a former user" }} on {{ room.approved_at|date:"Y-m-d" }} · Review due {{ room.review_by|date:"Y-m-d" }}{% if t.last_sent %} · Last accepted {{ t.last_sent|timesince }} ago{% endif %}</small>
+ <details><summary>Client results</summary>
+  <p>The homeserver confirms that it accepted a message. Only a person can confirm that a client showed it.</p>
+  {% for item in room.clients %}<small>{{ item.at|slice:":10" }} · {{ item.client }}{% if item.version %} {{ item.version }}{% endif %} · {{ item.readable|yesno:"Readable,Not readable" }} · {% if item.alert == "yes" %}Alert appeared{% elif item.alert == "no" %}No alert{% else %}Alert not tested{% endif %} · {{ item.by }}</small>{% empty %}<small>No client has been tested.</small>{% endfor %}
+  <form method="post">{% include 'operations/notice_fields.html' %}
+   <label>Client<select name="client" required><option value="">Choose client</option>{% for name in matrix_clients %}<option>{{ name }}</option>{% endfor %}</select></label>
+   <label>Version (optional)<input name="client_version" maxlength="40"></label>
+   <label>Message<select name="readable" required><option value="">Choose result</option><option value="yes">Readable</option><option value="no">Not readable</option></select></label>
+   <label>Alert<select name="alert" required>{% for key,label in matrix_alerts.items %}<option value="{{ key }}"{% if key == "untested" %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+   <button name="action" value="client_test">Record result</button></form>
+ </details>
+ {% endif %}
+ {% if c.status_label == "Available" %}<form method="post">{% include 'operations/notice_fields.html' %}<button name="action" value="check_room">Check room{% if room.checked %} again{% endif %}</button></form>
+ <small>A room check sends nothing, joins nothing and marks nothing as read.</small>
+ {% else %}<p>Check this connection first.</p>{% endif %}
+ {% endif %}
+</article>
+{% endwith %}{% endfor %}

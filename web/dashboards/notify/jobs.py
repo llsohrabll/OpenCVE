@@ -18,11 +18,13 @@ from dashboards.ai import contract
 from dashboards.ai.jobs import Canceled, public_record
 from dashboards.remediation import briefing
 from projects.models import Notification
-from . import auto_email, followups, providers, render, smart, stable_alerts
+from . import auto_email, followups, matrix, providers, render, smart, stable_alerts
 from .models import (Channel, Recipient, Dispatch, FollowUp, NoticeAttempt, NoticeRoute, NoticeReview, Suppression,
                      NoticePulse, AutomationMatch)
 
 PENDING = ("queued", "held")
+# Started by an administrator. These are never retried or resumed automatically.
+SETUP = ("check", "verify", "room", "join")
 CHECK_INTERVAL = timedelta(minutes=15)
 REQUIRED = {PROJECT_NOTIFICATIONS_VIEW, PROJECT_NOTIFICATIONS_MANAGE, PROJECT_AUTOMATIONS_MANAGE}
 
@@ -45,8 +47,11 @@ def administer(user, c):
 
 
 def fingerprint(t):
+    address = t.canonical or t.address
+    if t.channel.provider != matrix.PROVIDER:
+        address = address.casefold()
     return salted_hmac("notifications.recipient", contract.dump([str(t.channel.organization_id),
-                       t.channel.provider, (t.canonical or t.address).casefold()]), algorithm="sha256").hexdigest()
+                       t.channel.provider, address]), algorithm="sha256").hexdigest()
 
 
 def suppressed(t, project=None):
@@ -65,6 +70,8 @@ def confirm(t, code):
     if not t.challenge or not t.expires or now() >= t.expires or t.failures >= 5:
         raise Canceled("Request a new verification code.")
     good = constant_time_compare(t.challenge, challenge_hash(t, code))
+    if good and t.channel.provider == matrix.PROVIDER:
+        matrix.confirmed(t)
     if good:
         t.verified = now()
         t.enabled = False
@@ -81,20 +88,23 @@ def versions(c, t=None, r=None):
     return [c.revision, t.revision if t else 0, r.revision if r else 0]
 
 
-def check_job(c, user, target=None):
+def check_job(c, user, target=None, kind=None):
     if c.paused or not c.credential:
         raise Canceled("Resume and configure this connection first.")
     if not administer(user, c):
         raise Canceled("Connection administrator required.")
-    kind = "verify" if target else "check"
-    if target and (target.channel_id != c.pk or target.verified or c.health != "healthy"
+    kind = kind or ("verify" if target else "check")
+    if target and (target.channel_id != c.pk or target.verified and kind == "verify" or c.health != "healthy"
                    or not c.checked or now()-c.checked > timedelta(minutes=35) or suppressed(target)):
-        raise Canceled("Check the connection and use an unverified, unsuppressed recipient.")
+        raise Canceled("Check the connection and use an unverified, unsuppressed recipient."
+                       if kind == "verify" else "Check the connection first.")
+    if kind == "verify" and c.provider == matrix.PROVIDER:
+        matrix.standing(target)
     previous = c.dispatches.filter(kind=kind, recipient=target)
     if previous.filter(Q(state__in=("working", "queued")) |
                        Q(created_at__gt=now()-timedelta(seconds=60))).exists():
         raise Canceled("A check is pending or was just run. Wait one minute.")
-    if target:
+    if kind == "verify":
         target.challenge, target.expires = "", None
         target.save()
     return Dispatch.objects.create(channel=c, actor=user, recipient=target, kind=kind, versions=versions(c, target))
@@ -322,11 +332,11 @@ def ledger(job, state, detail):
     NoticeAttempt.objects.create(dispatch=job, state=state, detail=detail)
 
 
-def control(qs, mode):
+def control(qs, mode, note="Paused by operator."):
     if mode == "pause":
-        qs.filter(state="queued", kind__in=("verify", "check")).update(
+        qs.filter(state="queued", kind__in=SETUP).update(
             state="canceled", note="Check canceled.", finished=now())
-        qs.filter(state="queued").update(state="held", note="Paused by operator.")
+        qs.filter(state="queued").update(state="held", note=note)
     elif mode == "resume":
         qs.filter(state="held").update(state="queued", note="Recheck before delivery.")
     elif mode == "cancel":
@@ -339,10 +349,10 @@ def inspect(job):
         raise Canceled("Connection or recipient changed.")
     if c.paused:
         raise Canceled("Connection paused.")
-    if job.kind in ("check", "verify"):
+    if job.kind in SETUP:
         if not administer(job.actor, c) or not administer(c.operator, c):
             raise Canceled("Connection operator no longer authorized.")
-        if t and (t.verified or suppressed(t)):
+        if t and (t.verified and job.kind == "verify" or suppressed(t)):
             raise Canceled("Recipient already verified or suppressed.")
         return
     if not r or r.recipient_id != t.pk or not administer(c.operator, c):
@@ -404,7 +414,8 @@ def inspect(job):
 
 
 @transaction.atomic
-def claim():
+def claim(element=False):
+    """Each worker takes only its own channels. Only the Matrix worker holds the Matrix sender."""
     # A worker lost after submission might already have delivered. Never replay it.
     lost = list(Dispatch.objects.select_for_update(of=("self",), skip_locked=True).filter(
         state="working", updated_at__lt=now()-timedelta(minutes=4)).select_related("channel__organization", "route"))
@@ -419,6 +430,12 @@ def claim():
             log(job.channel.organization, None, "delivery", "uncertain", job, project=job.route.project_id,
                 count=job.attempts, provider=job.channel.provider)
     choices = Dispatch.objects.filter(state="queued", due__lte=now(), channel__available_at__lte=now())
+    if element:
+        # One operation at a time for each sender session.
+        busy = Dispatch.objects.filter(state="working", channel__provider=matrix.PROVIDER).values("channel")
+        choices = choices.filter(channel__provider=matrix.PROVIDER).exclude(channel__in=busy)
+    else:
+        choices = choices.exclude(channel__provider=matrix.PROVIDER)
     first = choices.select_for_update(of=("self",), skip_locked=True).order_by("due").first()
     if not first:
         return []
@@ -447,7 +464,9 @@ def claim():
 def record_failure(job, error):
     if error.uncertain:
         ledger(job, "uncertain", "Receipt unknown. Reconcile with the recipient. No automatic resend.")
-    elif error.retry and job.attempts <= 3 and job.kind not in ("check", "verify"):
+    elif error.room and not error.retry and job.kind not in SETUP:
+        ledger(job, "held", str(error))
+    elif error.retry and job.attempts <= 3 and job.kind not in SETUP:
         delay = max(error.retry, (60, 300, 1200)[job.attempts-1]) + secrets.randbelow(15)
         job.due = now()+timedelta(seconds=delay)
         ledger(job, "queued", str(error))
@@ -459,8 +478,31 @@ def record_failure(job, error):
             job,project=job.route.project_id,count=job.attempts,provider=job.channel.provider)
 
 
-def process():
-    ids = claim()
+def exchange(ready, items, code):
+    """Contact the provider once. Returns what it confirmed about itself or about the message."""
+    first = ready[0]
+    c, t = first.channel, first.recipient
+    text = None
+    if first.kind == "verify":
+        text = render.challenge(c, t, code)
+    elif first.kind not in SETUP:
+        items.sort(key=lambda i: (i[0]["record_status"] == "withdrawn", bool(i[0]["kev"]),
+                   float((i[0]["cvss"] or {}).get("score", 0)), i[0]["updated_at"]), reverse=True)
+        text = render.build(t, items, cadence=first.kind)
+    if c.provider != matrix.PROVIDER:
+        return providers.contact(c, *(() if first.kind == "check" else (t.address if first.kind == "verify" else t.canonical, text)))
+    from . import matrix_device
+
+    def record(receipt):
+        for job in ready:
+            job.receipt = dict(receipt)
+        Dispatch.objects.bulk_update(ready, ["receipt"])
+
+    return matrix_device.contact(c, first, text, record)
+
+
+def process(element=False):
+    ids = claim(element)
     if not ids:
         return False
     ready = []
@@ -520,17 +562,10 @@ def process():
         job.submitted = job.submitted or submitted
     Dispatch.objects.bulk_update(ready, ["submitted", "attempts", "fixes"])
     try:
-        if first.kind == "check":
-            receipt = providers.contact(c)
-            if c.identity and c.identity != receipt:
-                raise providers.Problem("Bot identity changed. Replace the token and reverify.", blocked=True)
-        elif first.kind == "verify":
-            code = f"{secrets.randbelow(1000000):06d}"
-            receipt = providers.contact(c, t.address, render.challenge(c, t, code))
-        else:
-            items.sort(key=lambda i: (i[0]["record_status"] == "withdrawn", bool(i[0]["kev"]),
-                       float((i[0]["cvss"] or {}).get("score", 0)), i[0]["updated_at"]), reverse=True)
-            receipt = providers.contact(c, t.canonical, render.build(t, items, cadence=first.kind))
+        code = f"{secrets.randbelow(1000000):06d}" if first.kind == "verify" else ""
+        receipt = exchange(ready, items, code)
+        if first.kind == "check" and c.identity and c.identity != receipt:
+            raise providers.Problem("Bot identity changed. Replace the token and reverify.", blocked=True)
     except providers.Problem as exc:
         error = exc
     except Exception:
@@ -542,8 +577,14 @@ def process():
         if fresh.revision == c.revision:
             if first.kind == "check":
                 fresh.next_check = now()+CHECK_INTERVAL
-            fresh.checked, fresh.latency = now(), elapsed
-            if error:
+            fresh.latency = elapsed
+            if not (error and error.room):
+                fresh.checked = now()
+            if error and error.room:
+                # Only this room is affected. The homeserver answered, and other rooms stay available.
+                if not error.retry and target.revision == t.revision:
+                    matrix.pause(target, str(error))
+            elif error:
                 fresh.health = "failed"
                 fresh.detail = str(error)
                 if error.blocked:
@@ -554,13 +595,16 @@ def process():
             else:
                 fresh.health = "healthy"
                 fresh.success = now()
-                fresh.detail = "TLS and relay check passed" if c.provider == "smtp" else "Bot API available"
+                fresh.detail = {"smtp": "TLS and relay check passed", matrix.PROVIDER: "Homeserver and sender session verified"}.get(
+                    c.provider, "Bot API available")
                 if first.kind == "check":
                     fresh.identity = receipt
+                elif first.kind in ("room", "join"):
+                    pass
                 elif target.revision == t.revision:
                     target.last_sent = now()
                     if first.kind == "verify":
-                        target.canonical = target.address if c.provider == "smtp" else receipt
+                        target.canonical = receipt if c.provider in providers.HOSTS else target.address
                         target.expires = now()+timedelta(minutes=10)
                         target.failures = 0
                         target.challenge = challenge_hash(target, code)
@@ -570,8 +614,9 @@ def process():
             if error:
                 record_failure(job, error)
             else:
-                ledger(job, "ok" if first.kind == "check" else "accepted",
-                       "Connection available." if first.kind == "check" else "Provider accepted the message.")
+                ledger(job, "ok" if first.kind in SETUP and first.kind != "verify" else "accepted",
+                       {"check": "Connection available.", "room": "Room checked.", "join": "Invitation accepted. Room checked."}.get(
+                           first.kind, "Accepted by homeserver." if c.provider == matrix.PROVIDER else "Provider accepted the message."))
     return True
 
 

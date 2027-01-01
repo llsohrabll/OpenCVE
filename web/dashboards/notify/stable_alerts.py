@@ -14,7 +14,7 @@ from dashboards.ai import automatic, contract, profile, stable, stable_fa
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIEndpoint, AIRun
 from . import auto_email
-from .models import AutomationMatch, Dispatch, NoticeReview, NoticeRoute
+from .models import AutomationMatch, Dispatch, NoticeReview, NoticeRoute, same_destination
 
 KIND = ACTION = "stable"
 BANDS = auto_email.BANDS
@@ -81,15 +81,9 @@ def check_grant(route):
         raise Canceled("Stable alert settings changed. Preview and confirm the rule again.")
 
 
-def same_audience(t):
-    """Everything that reaches this exact mailbox or chat inside the organization."""
-    return dict(recipient__canonical__iexact=t.canonical, recipient__channel__provider=t.channel.provider,
-                recipient__channel__organization_id=t.channel.organization_id)
-
-
 def overlaps(route, old=None):
     """Other active rules for this address. Two automatic AI senders for one project are not allowed."""
-    others = NoticeRoute.objects.filter(active=True, **same_audience(route.recipient)).exclude(
+    others = NoticeRoute.objects.filter(active=True, **same_destination(route.recipient)).exclude(
         pk=old.pk if old else None).select_related("project", "recipient__channel")
     rows = [dict(rule=r, legacy=auto_email.enabled(r), stable=enabled(r),
                  blocking=r.project_id == route.project_id and (auto_email.enabled(r) or enabled(r))) for r in others]
@@ -103,7 +97,7 @@ def told(route, cve_id):
     t = route.recipient if route.recipient_id else None
     if not t or not t.canonical:
         return []
-    rows = Dispatch.objects.filter(cve_id=cve_id, kind__in=(KIND, auto_email.KIND), state__in=TOLD, **same_audience(t))
+    rows = Dispatch.objects.filter(cve_id=cve_id, kind__in=(KIND, auto_email.KIND), state__in=TOLD, **same_destination(t))
     return [payload.get("band", "") for payload in rows.values_list("payload", flat=True)]
 
 
@@ -239,7 +233,7 @@ def offer(ticket, facts, keys, run):
     # Wording, model and evidence are left out, so changing them can never send a second alert.
     key = unique(jobs.fingerprint(t), ticket.cve_id, payload["escalated"])
     Dispatch.objects.filter(unique_key=key, state="failed").update(unique_key=None)
-    legacy = Dispatch.objects.filter(cve_id=ticket.cve_id, kind=auto_email.KIND, state__in=(*TOLD, *jobs.PENDING), **same_audience(t))
+    legacy = Dispatch.objects.filter(cve_id=ticket.cve_id, kind=auto_email.KIND, state__in=(*TOLD, *jobs.PENDING), **same_destination(t))
     if legacy.exists() and not payload["escalated"]:
         return settle(ticket, "duplicate", "Automatic email already covers this address.")
     stamp, urgent = now(), smart.urgent(ticket)
@@ -265,7 +259,7 @@ def inspect(job):
         raise Canceled("The stored message changed. It was not sent.")
     d.route = r
     if not job.payload["escalated"] and Dispatch.objects.filter(cve_id=job.cve_id,
-            kind__in=(KIND, auto_email.KIND), state__in=TOLD, **same_audience(r.recipient)).exclude(pk=job.pk).exists():
+            kind__in=(KIND, auto_email.KIND), state__in=TOLD, **same_destination(r.recipient)).exclude(pk=job.pk).exists():
         raise Canceled("This address already received an automatic alert for this CVE.")
     before = d.evidence
     facts, _, row = refresh(d)

@@ -79,6 +79,41 @@ class PackageTests(unittest.TestCase):
             self.assertIn(b"OTHER=test", first)
             self.assertIn(b"AI_SECRET_KEY=", first)
 
+    def test_matrix_upgrade_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / "runtime.env"
+            env.write_bytes(b"EXISTING=ok\nNOTIFY_SECRET_KEY=keep")
+            deploy.initialize_matrix(env)
+            first = env.read_bytes()
+            deploy.initialize_matrix(env)
+            self.assertEqual(first, env.read_bytes())
+            lines = first.decode().splitlines()
+            self.assertEqual(lines[:2] + lines[3:], ["EXISTING=ok", "NOTIFY_SECRET_KEY=keep", "MATRIX_DESTINATIONS="])
+            self.assertEqual(len(base64.urlsafe_b64decode(lines[2].removeprefix("MATRIX_SECRET_KEY="))), 32)
+            new = Path(folder) / "new"
+            new.mkdir()
+            fresh = self.generate(new)
+            self.assertNotEqual(fresh["MATRIX_SECRET_KEY"], fresh["NOTIFY_SECRET_KEY"])
+            self.assertEqual(fresh["MATRIX_DESTINATIONS"], "")
+
+    def test_matrix_library_is_only_in_the_optional_image(self):
+        web = deploy.ROOT / "web"
+        base, extra = [(web / name).read_text() for name in ("requirements.lock", "requirements-matrix.lock")]
+        names = lambda text: set(re.findall(r"(?m)^([\w.-]+)==", text))
+        self.assertTrue({"matrix-nio", "vodozemac"} <= names(extra))
+        self.assertFalse(names(base) & names(extra))
+        for line in extra.replace("\\\n", " ").splitlines():
+            self.assertRegex(line, r"^[\w.-]+==\S+\s+--hash=sha256:[a-f0-9]{64}")
+        stages = re.split(r"(?m)^FROM ", (web / "Dockerfile").read_text())[1:]
+        self.assertEqual([re.match(r"\S+ AS (\w+)", s)[1] for s in stages], ["base", "matrix", "web"])
+        self.assertTrue(stages[1].startswith("base AS matrix") and stages[2].startswith("base AS web"))
+        self.assertNotIn("requirements-matrix", stages[0] + stages[2])
+        self.assertEqual(stages[1].count("--require-hashes"), 1)
+        # Nothing in the web process may import the library, directly or through another module.
+        found = [p.relative_to(web).as_posix() for p in web.rglob("*.py")
+                 if re.search(r"(?m)^(?:from|import) (?:nio|vodozemac)\b", p.read_text(encoding="utf-8"))]
+        self.assertEqual(found, ["dashboards/notify/matrix_device.py"])
+
     def test_invalid_urls_and_ports(self):
         for url in ("http://corp.example", "https://x/path", "https://a@b", "https://x/",
                     "https://*.example", "https://x\nOTHER=1", "localhost:8000", "https://x:70000"):
@@ -106,6 +141,21 @@ class PackageTests(unittest.TestCase):
                 self.assertTrue(worker["healthcheck"])
                 self.assertTrue(worker["read_only"])
                 self.assertFalse(worker.get("ports") or worker.get("volumes"))
+                self.assertNotIn("matrix-worker", services)
+                sender = deploy.json.loads(deploy.compose(
+                    "--profile", "matrix", "config", "--format", "json", capture=True))["services"]["matrix-worker"]
+                self.assertEqual(sender["command"][-2:], ["manage.py", "matrix_worker"])
+                self.assertEqual(sender["build"]["target"], "matrix")
+                self.assertEqual(set(sender["environment"]), {
+                    "OPENCVE_WEB_BASE_URL", "OPENCVE_DATABASE_URL", "OPENCVE_SECRET_KEY", "OPENCVE_KB_REPO_PATH",
+                    "OPENCVE_MITRE_REPO_PATH", "FEED_STORAGE", "MATRIX_SECRET_KEY", "MATRIX_DESTINATIONS"})
+                self.assertEqual({v["target"]: bool(v.get("read_only")) for v in sender["volumes"]}, {
+                    "/app/repositories": True, "/app/matrix-state": False, "/app/matrix-trust": True})
+                self.assertTrue(sender["read_only"] and sender["healthcheck"] and not sender.get("ports"))
+                self.assertIn("ALL", sender["cap_drop"])
+                for name, service in services.items():
+                    self.assertEqual("MATRIX_SECRET_KEY" in service.get("environment", {}), name == "webserver")
+                    self.assertNotIn("matrix-state", str(service.get("volumes")))
                 for name, service in services.items():
                     self.assertEqual("OPENCVE_LOGIN_PROTECTION_KEY" in service.get("environment", {}), name == "webserver")
                     self.assertEqual("AI_SECRET_KEY" in service.get("environment", {}), name in ("webserver", "ai-worker"))

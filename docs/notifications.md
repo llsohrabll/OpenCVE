@@ -9,11 +9,12 @@ Open **Settings → Notifications** in the correct organization. The address is 
 | Send company mail without an AD account | [Anonymous SMTP relay](#anonymous-smtp-relay) |
 | Use an SMTP username and password | [Authenticated SMTP](#authenticated-smtp) |
 | Connect a Telegram or Bale bot | [Telegram and Bale](#telegram-and-bale) |
+| Send encrypted alerts to an Element room | [Element · Matrix](#element--matrix) |
 | Test a single address or chat | [Verify a recipient](#verify-a-recipient) |
 | Receive an immediate factual alert or daily digest | [Routing](#routing) |
 | Send critical alerts now and medium alerts weekly | [Automation](#automation) |
 | Send High and Critical summaries automatically | [Automatic AI email](#automatic-ai-email) |
-| Send the same approved Persian text by email, Telegram or Bale | [Stable alerts](#stable-alerts) |
+| Send the same approved Persian text by email, Telegram, Bale or Element | [Stable alerts](#stable-alerts) |
 | Approve a Persian AI summary | [Review](#review) |
 | Check whether a message was accepted | [History](#history) |
 | Stop a send, change credentials or unsubscribe | [Pause, edit and revoke](#pause-edit-and-revoke) |
@@ -39,7 +40,7 @@ Open **Settings → Notifications** in the correct organization. The address is 
 | Action | Required access or configuration |
 | --- | --- |
 | Open Notifications and view project history | An active organization owner/admin or a member who can view notifications for an accessible active project. Visibility follows projects. |
-| Manage a Telegram or Bale connection and recipients | Active organization owner or admin. |
+| Manage a Telegram, Bale or Element connection and recipients | Active organization owner or admin. |
 | Manage an SMTP connection and its recipients | Active organization owner or admin **and** staff superuser. |
 | Create a factual route | An active project with permission to view and manage notifications and manage automations. |
 | Set an AI reviewer or manage intelligent automation | Organization administrator with the required project permissions. |
@@ -63,7 +64,7 @@ Include `ai-worker` when testing AI drafts. Run one notification worker per inst
 
 Open **Channels** at `?tab=channels`. An administrator sees a worker indicator, a count of queued jobs, jobs needing attention, available providers and existing connections. Regular project users see an explanation of who manages connections.
 
-1. Choose **+ Add connection** next to **Email · SMTP**, **Telegram** or **Bale · بله**. For IP-authorized mail choose **+ Anonymous relay**.
+1. Choose **+ Add connection** next to **Email · SMTP**, **Telegram**, **Bale · بله** or **Element · Matrix**. For IP-authorized mail choose **+ Anonymous relay**.
 2. Enter a recognizable connection name, up to 64 characters. Use one identity per connection. Never put a token in the connection name.
 3. **Save connection** stores the settings locally. **Check connection** makes an external request without posting or sending a message. **Refresh status** to see the result.
 4. Confirm the sender or bot identity. Then **Manage recipients** and verify a single approved destination.
@@ -133,6 +134,66 @@ Both channels use a **Bot Token**. Each provider needs a separate bot, connectio
 5. [Verify the recipient](#verify-a-recipient). Numeric IDs preserve any leading minus sign. A public username must begin with `@`, then a letter, followed by letters, digits or underscores. The worker verifies the returned chat identity and records a stable numeric ID after a successful verification message.
 
 No incoming webhook is needed. The bot API includes the token in the request path. Keep full provider request URLs out of logs and monitoring traces.
+
+### Element · Matrix
+
+Nightwatch can send encrypted alerts to one private room on your company's Matrix homeserver. Element is the app people read them in. The channel is off until the operator adds a key, an approved homeserver and the sender service. The other channels do not need any of this.
+
+Nightwatch has its own sender session with its own encryption keys. It only sends encrypted messages. If a room is not encrypted, or its members or rules changed since you approved it, the message waits and the page shows why.
+
+**Message to the Matrix administrator**
+
+> Please provide a dedicated Matrix sender account for Nightwatch, without administrator rights, and the approved homeserver address with its IP, port and any base path. If the certificate uses an internal authority, please include its public PEM chain. Please create an invite-only encrypted test room, invite the sender and confirm the internal room ID, the allowed members, federation and the history policy. Please create one new session for this account that no other app uses, and deliver its access token, and the refresh token if sessions expire, through our approved secret manager. We also need a contact who can sign in to Element as this account once to confirm the session, and one tester on desktop and mobile. Do not send a password, token or recovery key by email.
+
+**Prepare the service.** The operator does this once. A Matrix access token is not a bot token, and the address of the Element web app is not the homeserver.
+
+1. Run `python3 deploy.py matrix-key`. It adds a separate encryption key to `.env` and leaves an existing one alone. Back up `.env`.
+2. Set the approved homeserver and turn the service on in `.env`. The value is the certificate name, port and optional base path, then the IP address. Separate several entries with a space. List every address that DNS returns.
+
+   ```dotenv
+   MATRIX_DESTINATIONS="matrix.example.org:443=10.20.30.40"
+   COMPOSE_PROFILES=matrix
+   ```
+3. For an internal certificate authority, place its public PEM bundle at `docker/matrix-trust/ca.crt`.
+4. Run `python3 deploy.py validate`, `build`, `up` and `check`. Then confirm that the service is healthy.
+
+   ```sh
+   docker compose ps matrix-worker
+   ```
+
+**Connect the sender.** An organization owner or admin does this in **Channels**.
+
+1. Choose **+ Add connection** next to **Element · Matrix**. Select the homeserver, enter the full account ID, such as `@nightwatch:example.org`, and paste the access token. Add the refresh token if you received one. Both are write-only.
+2. Choose **Save connection → Check connection → Refresh status**. The first check creates the sender's encryption keys and then asks for a confirmation.
+3. Sign in to Element Web or Desktop as the sender account, in a session that is already verified. Compare the session ID with the one from the Matrix administrator. Then paste the `/verify` command shown on the page into any room. Element runs it locally and posts nothing.
+4. Choose **Check connection** again. The page shows **Confirmed in Element**.
+
+Never use a token from a person's own Element session. Nightwatch refuses a session that already has encryption keys from another app.
+
+**Approve a room.** Use a small, dedicated room with at most 50 people.
+
+1. In Element, open **Room settings → Advanced** and copy the **Internal room ID**. It starts with `!`. Room names and `#` addresses are refused because they can point to another room later. Upper and lower case matter.
+2. Choose **Manage rooms**, enter an alias and the room ID, and select the projects. **Send daily and weekly digests as quiet notices** usually keeps digests from alerting. Single alerts are not affected.
+3. Choose **Check room**. This sends nothing, joins nothing and marks nothing as read. If an invitation is waiting, tick the box and choose **Accept this invitation**. Only this exact room is joined.
+4. Compare **People who can read alerts** with the approved team. Invited people are on the list too. Tick the box and choose **Approve this audience**.
+5. Choose **Send verification code**, read the code in Element and enter it within ten minutes. Then choose **Enable room** and set up [Routing](#routing) or [Automation](#automation). Approval never creates a rule.
+6. Under **Client results**, record which clients showed the message and whether an alert appeared. Nightwatch cannot see this. Test every client your team uses.
+
+| What a room needs | Why |
+| --- | --- |
+| Encryption is on | Nightwatch has no unencrypted mode. |
+| Only invited people can enter | Otherwise the list of readers cannot be approved. Element allows guest accounts by default, but they also need an invitation and appear on the list. |
+| Every member and invited person has a verified Element session | Alerts are encrypted for verified sessions only. Unverified sessions cannot read them. |
+| No bridge and no replacement room | A bridge can copy messages out. Nightwatch never follows a replacement by itself. |
+| The sender may post encrypted messages | The sender needs no other right. |
+
+**When something changes.** Nightwatch reads the room's members, their identities and its rules again before every message. A new person, a changed identity, a different history or join rule or a new bridge holds the message and asks for a new approval. A new approval cancels waiting messages, turns off the room's rules and needs a new code, so that nothing written for the earlier audience reaches the new one. A member who leaves also needs a new approval. Accepting an invitation that you already approved changes nothing. Every approval is due for review after 90 days.
+
+**What the history shows.** **Accepted by homeserver** means that the homeserver stored the encrypted message. The line below it counts the verified sessions that received the key. It does not show that anyone read the message. If the connection breaks after sending, the message is **Uncertain** and is not repeated.
+
+**Who can read what.** The homeserver sees the sender, the room, the time and the size, but not the text. Members keep what they received, also after they leave. Nightwatch never reads the room's conversation. It cannot delete or edit a sent message.
+
+**Replace or revoke a session.** To replace it, ask for a new session and choose **Edit or replace secret**. Every room then needs a new approval and code. To revoke it, choose **Revoke stored credential**, and also sign the session out on the homeserver. Do the same after [restoring a backup](operations.md#restore-the-matrix-sender).
 
 ### Verify a recipient
 
@@ -212,7 +273,7 @@ For example, an eligible CVE scored 8.3 requests a Persian summary. A score of 9
 
 ### Stable alerts
 
-A stable alert has fixed Persian wording. The model only confirms facts from a closed list, each tied to a source. Nightwatch checks that the answer matches the evidence exactly, then writes every sentence, number, version and link itself. A different model gives the same message or no message. The alert can go to a verified mailbox, Telegram chat or Bale chat, and it is off until you turn it on for each one.
+A stable alert has fixed Persian wording. The model only confirms facts from a closed list, each tied to a source. Nightwatch checks that the answer matches the evidence exactly, then writes every sentence, number, version and link itself. A different model gives the same message or no message. The alert can go to a verified mailbox, Telegram chat, Bale chat or Element room, and it is off until you turn it on for each one.
 
 **Before you start.** Two people approve the exact wording, the current model passes the comparison and an administrator activates the profile. See [Output profiles](selection-ai.md#output-profiles). The project also needs an active [enrollment](selection-ai.md#projects).
 
@@ -235,8 +296,6 @@ A stable alert has fixed Persian wording. The model only confirms facts from a c
 
 **When an alert is withheld.** **Recent decisions** shows the reason. Common reasons are an impact or condition that has no approved wording, sources that disagree, an unclear version range, a missing score, a text longer than the chat limit and a product name that Bale would change. There is no facts-only fallback. Three wrong answers in a row pause stable alerts until a new model check passes. Existing rules and reviewed drafts keep working.
 
-Element is shown as a layout only. It cannot be connected or selected in this version.
-
 ### Official fixes in AI emails
 
 When an enabled [vendor feed](level8/official-patches.md#start-the-feeds) covers the CVE, its AI email includes the section «وصله‌ها و پیوندهای رسمی». Each entry gives one product and release, the publisher's status, the fixed version or KB, the restart requirement and links to the publisher. Nightwatch builds this section from stored advisories. The AI service does not write it or supply its links. If no enabled feed covers the CVE, the email keeps its previous layout.
@@ -248,7 +307,7 @@ When an enabled [vendor feed](level8/official-patches.md#start-the-feeds) covers
 
 To see it before enabling a rule, run **Preview last 7 days** in **Automation** and check **Official fixes shown in the email**. This appears when a matching CVE has advisory data. Previews in **Review** and AI Manager show the same section.
 
-If a publisher changes or withdraws a fix before delivery, the result depends on the route. An automatic email still goes out and shows the current data. A reviewed email is held and its item returns to **Review**, because the approval covered the earlier fixes. Telegram and Bale messages do not include this section unless the rule sends [follow-ups](#follow-up-when-a-fix-is-confirmed-later).
+If a publisher changes or withdraws a fix before delivery, the result depends on the route. An automatic email still goes out and shows the current data. A reviewed email is held and its item returns to **Review**, because the approval covered the earlier fixes. Telegram, Bale and Element messages do not include this section unless the rule sends [follow-ups](#follow-up-when-a-fix-is-confirmed-later).
 
 ### Follow-up when a fix is confirmed later
 
@@ -262,7 +321,7 @@ A publisher often confirms a fix days after the first alert, without any change 
 
 **Who receives it.** The same recipient must have an accepted alert for the CVE, in the same project, in the last 30 days. Exactly 30 days qualifies. Nightwatch checks this when it finds the fix and again right before sending. The subscription, permissions, selection policy and recipient must still be valid. A follow-up does not start a new 30-day period. An alert in another project does not count.
 
-**What it contains.** Each message names the product, release, fixed version or KB, and the publisher's page. The text is written by Nightwatch without an AI call. Fixes for several releases of one CVE share a message, and email groups several CVEs. Alerts from a rule with follow-ups also name any fix that is already known, in Telegram and Bale too, so a second message is not needed.
+**What it contains.** Each message names the product, release, fixed version or KB, and the publisher's page. The text is written by Nightwatch without an AI call. Fixes for several releases of one CVE share a message, and email groups several CVEs. Alerts from a rule with follow-ups also name any fix that is already known, in Telegram, Bale and Element too, so a second message is not needed.
 
 **What stays on the dashboard.** **Automation → Official fix decisions** shows each decision and its reason.
 
@@ -360,7 +419,7 @@ If evidence sources disagree about versions, save a reviewed edit with the resol
 | Zero, unknown or withdrawn | Neutral styling with a distinct label or correction notice |
 
 - **Email** uses the supplied Vazir 16.1.0 regular and bold files, right-to-left Persian text, left-to-right technical identifiers, CVSS, EPSS, KEV, timestamps, references and a plain-text alternative. Approved AI drafts include a concise explanation, conditions, impact and actions, plus [official fixes](#official-fixes-in-ai-emails) when a vendor feed covers the CVE.
-- **Telegram and Bale** use compact text, a severity marker, an identifier, a short summary and an official reference. Chat clients control typography. A single summary uses up to 450 characters. In a grouped digest the excerpt per record is shorter.
+- **Telegram, Bale and Element** use compact text, a severity marker, an identifier, a short summary and an official reference. Chat clients control typography. A single summary uses up to 450 characters. In a grouped digest the excerpt per record is shorter.
 - **Digests** group up to 20 items in one email or three in a bot message. Larger sets split into multiple messages. One item can use a single-CVE subject even if it came from a scheduled route.
 
 ## History
@@ -377,7 +436,7 @@ Expand **Activity** to inspect attempts, notes, due time, approval author and re
 | Queued | Waiting for the worker, next report, quiet-hour boundary or a retry. | Read the due time and activity. An authorized manager can cancel. |
 | Sending | The worker has claimed the job. | Wait before changing that destination. |
 | Accepted | The provider acknowledged submission. | Confirm inbox, chat or quarantine status with the recipient if needed. |
-| Held | A pause or local validation issue is preventing delivery. | Review the cause before resuming or discarding. |
+| Held | A pause, a local validation issue or a changed Element room is preventing delivery. | Review the cause before resuming or discarding. |
 | Failed | A failure was recorded. | Correct the cause. For an eligible project delivery, select **Retry this destination**. For a failed scan, review and resume the rule. |
 | Uncertain | Submission may already have reached the provider. | Confirm receipt externally. Do not resend blindly. |
 | Canceled | A user canceled the job or its evidence, eligibility or settings changed. | Check the reason, current policy and later decisions before authorizing new work. |
@@ -409,6 +468,12 @@ The **Held deliveries** selector defaults to **Discard held messages**. Choose *
 | --- | --- |
 | Anonymous relay shortcut is missing | Confirm staff superuser status and active owner/admin membership in the selected organization. |
 | Private SMTP host resolves but check fails | Enter the approved relay IP along with the certificate hostname. Confirm outbound routing from the worker, TLS mode and source IP approval. |
+| Element: **The Matrix sender service is not running** | Check `docker compose ps matrix-worker`, `COMPOSE_PROFILES=matrix` and `MATRIX_SECRET_KEY`. Restart the service after changing `.env` or the certificate file. |
+| Element: **This homeserver is not on the operator's approved list** | Compare `MATRIX_DESTINATIONS` with the certificate name, port, base path and every address that DNS returns. |
+| Element: **This session already belongs to another app** | Ask for a new session that only Nightwatch uses. Do not copy a token from Element. |
+| Element: the room asks for approval again | Read the reason on the room. Compare the members in Element before approving. If nobody expects the change, ask the room owner first. |
+| Element: a member cannot read an alert | Ask the member to verify that session in Element. Earlier messages stay unreadable there. Later ones are readable. |
+| Element: **The stored sender session is missing** or **does not match this database** | The state volume was lost, copied or restored. [Connect a new session](operations.md#restore-the-matrix-sender). |
 | Certificate verification failed | Check hostname, validity and trust chain. Supply the public internal CA through the connection form when required. |
 | STARTTLS unavailable | Verify the port and mode with the mail team. An implicit TLS port requires **Implicit TLS**. A plaintext-only relay needs a suitable TLS connector. |
 | Connection passes but no verification mail arrives | Check the approved envelope sender, recipient restrictions, anti-spam quarantine and relay logs. Inspect the verification job in History. |

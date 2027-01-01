@@ -1,0 +1,16 @@
+{% load nightwatch_ui %}{% with s=c.session %}
+{% if not matrix_worker %}<p class="ai-note">The Matrix sender service is not running. Ask the site operator to start it. Checks and messages wait until then.</p>{% endif %}
+{% if not s.device %}<p>Check the connection to see this sender’s session. Element must confirm that session before anything can be sent.</p>
+{% elif s.trusted %}<p>Session {{ s.device }} · Confirmed in Element{% if s.synced %} · Synchronized {{ s.synced|timesince }} ago{% endif %}</p>
+{% else %}
+<div class="ai-note"><b>Confirm this session in Element</b>
+ <ol>
+  <li>Sign in to Element Web or Desktop with <bdi dir="ltr">{{ c.config.user }}</bdi>, in a session that is already verified.</li>
+  <li>Compare the session with your request: <b>{{ s.device }}</b></li>
+  <li>Open any room, paste this command and send it. Element runs it locally and posts nothing.
+   <code dir="ltr" style="display:block;margin:8px 0;overflow-wrap:anywhere;user-select:all">/verify {{ s.device }} {{ s.fingerprint }}</code></li>
+  <li>Select Check connection here again.</li>
+ </ol></div>
+{% endif %}
+{% if s.device %}<details><summary>Session key</summary><p dir="ltr" style="overflow-wrap:anywhere">{{ s.session_key }}</p><small>Matrix {{ s.api }} · The key identifies the sender. It is not a secret.</small></details>{% endif %}
+{% endwith %}

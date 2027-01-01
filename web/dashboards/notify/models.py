@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import models
 from django.utils.timezone import now
@@ -5,14 +7,16 @@ from django.utils.timezone import now
 from opencve.models import BaseModel
 
 USER = settings.AUTH_USER_MODEL
-PROVIDERS = {"smtp": "Email · SMTP", "telegram": "Telegram", "bale": "Bale · بله"}
+PROVIDERS = {"smtp": "Email · SMTP", "telegram": "Telegram", "bale": "Bale · بله",
+             "element": "Element · Matrix"}
 MODES = {"review": "Approved AI summaries", "instant": "Immediate factual alerts",
          "daily": "Daily factual digest", "smart": "Intelligent automation"}
 PRIORITIES = {"any": "All eligible CVEs", "urgent": "Critical or KEV", "critical": "Critical", "kev": "CISA KEV"}
 KINDS = {"stable": "Stable AI alert", "auto_email": "Automatic AI email", "followup": "Official fix follow-up",
          "retraction": "Official fix correction", "correction": "Withdrawal correction", "instant": "Immediate facts",
          "daily": "Daily facts", "weekly": "Weekly facts", "patch": "Patch notice", "review": "Reviewed AI alert",
-         "check": "Connection check", "verify": "Recipient verification", "scan": "Selection scan"}
+         "check": "Connection check", "verify": "Recipient verification", "scan": "Selection scan",
+         "room": "Room check", "join": "Room invitation"}
 STATES = {"queued": "Queued", "working": "Sending", "accepted": "Accepted", "failed": "Failed",
           "uncertain": "Uncertain", "held": "Held", "canceled": "Canceled", "ok": "Passed",
           "rejected": "Rejected", "edited": "Edited"}
@@ -46,8 +50,8 @@ class Channel(BaseModel):
 class Recipient(BaseModel):
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="recipients")
     alias = models.CharField(max_length=64)
-    address = models.CharField(max_length=254)
-    canonical = models.CharField(max_length=254, blank=True)
+    address = models.CharField(max_length=255)
+    canonical = models.CharField(max_length=255, blank=True)
     projects = models.ManyToManyField("projects.Project", related_name="+")
     revision = models.PositiveIntegerField(default=1)
     verified = models.DateTimeField(null=True)
@@ -62,6 +66,8 @@ class Recipient(BaseModel):
         value = self.canonical or self.address
         if self.channel.provider == "smtp":
             return value[:1] + "•••@" + value.rsplit("@", 1)[-1]
+        if self.channel.provider == "element":
+            return value[:5] + "•••"
         return "•••" + value[-4:] if len(value) > 4 else "•••"
 
     def __str__(self):
@@ -171,6 +177,8 @@ class Dispatch(BaseModel):
     approved_hash = models.CharField(max_length=64, blank=True)
     # Frozen text of a stable alert, with no address. Other kinds are built when they are sent.
     payload = models.JSONField(default=dict, blank=True)
+    # What a homeserver accepted, kept apart from the room address. Contains no text and no secret.
+    receipt = models.JSONField(default=dict, blank=True)
     matched_keys = models.JSONField(default=list)
     versions = models.JSONField(default=list)
     note = models.CharField(max_length=200, blank=True)
@@ -196,6 +204,42 @@ class NoticeAttempt(BaseModel):
     detail = models.CharField(max_length=200)
 
 
+class MatrixSender(BaseModel):
+    """The one session that may send for a connection. Its secrets stay on the worker's own volume."""
+    channel = models.OneToOneField(Channel, on_delete=models.CASCADE, related_name="sender")
+    store = models.UUIDField(default=uuid.uuid4)
+    uses = models.PositiveBigIntegerField(default=0)
+    device = models.CharField(max_length=128, blank=True)
+    fingerprint = models.CharField(max_length=64, blank=True)
+    master = models.CharField(max_length=64, blank=True)
+    trusted = models.DateTimeField(null=True)
+    synced = models.DateTimeField(null=True)
+    api = models.CharField(max_length=20, blank=True)
+
+    @property
+    def session_key(self):
+        """Grouped the way Element shows it, so two people can compare it."""
+        return " ".join(self.fingerprint[i:i+4] for i in range(0, len(self.fingerprint), 4))
+
+
+class MatrixRoom(BaseModel):
+    """What the sender sees in one room, and exactly which audience a person approved."""
+    recipient = models.OneToOneField(Recipient, on_delete=models.CASCADE, related_name="room")
+    facts = models.JSONField(default=dict)
+    issues = models.JSONField(default=list)
+    roster = models.TextField(blank=True)
+    audience = models.CharField(max_length=64, blank=True)
+    checked = models.DateTimeField(null=True)
+    approved = models.CharField(max_length=64, blank=True)
+    approver = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, related_name="+")
+    approved_at = models.DateTimeField(null=True)
+    review_by = models.DateField(null=True)
+    verified_for = models.CharField(max_length=64, blank=True)
+    reason = models.CharField(max_length=200, blank=True)
+    quiet = models.BooleanField(default=False)
+    clients = models.JSONField(default=list)
+
+
 class Suppression(BaseModel):
     organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
     fingerprint = models.CharField(max_length=64, unique=True)
@@ -204,3 +248,10 @@ class Suppression(BaseModel):
 class NoticePulse(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
     seen = models.DateTimeField(default=now)
+
+
+def same_destination(t):
+    """Everything sent to this exact mailbox, chat or room inside the organization. Room IDs are case-sensitive."""
+    exact = "canonical" if t.channel.provider == "element" else "canonical__iexact"
+    return {"recipient__" + exact: t.canonical, "recipient__channel__provider": t.channel.provider,
+            "recipient__channel__organization_id": t.channel.organization_id}

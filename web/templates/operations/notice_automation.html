@@ -12,7 +12,7 @@
    <p><a href="?tab=automation&amp;preset=high-email{% if chosen %}&amp;project={{ chosen.pk }}{% endif %}">Use High + Critical AI email preset</a>
    <small>Choose a project and verified SMTP recipient. This preset sends validated Persian summaries automatically for High and Critical CVEs only. All other severity levels stay on the dashboard.</small></p>
    <p><a href="?tab=automation&amp;preset=stable{% if chosen %}&amp;project={{ chosen.pk }}{% endif %}">Use High + Critical stable alert preset</a>
-   <small>Fixed Persian wording for {% channel "smtp" %}, {% channel "telegram" %} or {% channel "bale" %}. Each recipient needs its own rule and confirmation.</small></p>
+   <small>Fixed Persian wording for {% channel "smtp" %}, {% channel "telegram" %}, {% channel "bale" %} or {% channel "element" %}. Each recipient needs its own rule and confirmation.</small></p>
    {% if copying_auto %}<p class="ai-note">Settings copied from {{ copying_auto.project.name }} · {{ copying_auto.recipient }}. Choose another recipient, then preview and confirm.</p>{% endif %}
    {{ auto_form.non_field_errors }}
    {% for field in auto_form %}

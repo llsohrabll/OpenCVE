@@ -44,12 +44,15 @@ EVENTS = {
         "pause_channel":"Connection paused","resume_channel":"Connection resumed","revoke":"Connection revoked",
         "save_recipient":"Recipient saved","verify":"Verification message requested","confirm":"Recipient verified",
         "rejected_code":"Verification failed","enable":"Recipient enabled","pause":"Recipient paused",
-        "unsubscribe":"Recipient unsubscribed"},
+        "unsubscribe":"Recipient unsubscribed","check_room":"Room check requested",
+        "join_room":"Room invitation accepted","approve_room":"Room audience approved",
+        "client_test":"Client result recorded"},
     "rules": {"save_rule":"Route saved","save_auto":"Automation revision saved","resume_rule":"Route resumed",
         "pause_rule":"Route paused"},
     "review": {"approve":"Draft approved","reject":"Draft rejected","edit":"Draft edited","regenerate":"Regeneration requested"},
     "delivery": {"retry":"Manual retry queued","resolve":"Receipt reconciled","cancel":"Delivery canceled",
-        "automatic_retry":"Provider retry scheduled","uncertain":"Receipt uncertain","failed":"Submission failed"},
+        "automatic_retry":"Provider retry scheduled","uncertain":"Receipt uncertain","failed":"Submission failed",
+        "held":"Delivery held for room review"},
     "exports": {"xlsx":"Analytics workbook exported","pdf":"Management PDF exported",
         "audit":"Audit journal exported","errors":"Inventory errors exported","findings":"Findings exported"},
     "inventory": {"apply":"Inventory import applied","undo":"Inventory import undone","triage":"Finding reviewed"},
@@ -82,7 +85,7 @@ def log(org, user, group, code, target=None, *, revision=None, project=None, cou
     for key, value in (("revision",revision),("count",count)):
         if value is not None:
             meta[key]=int(value)
-    if provider in ("telegram","bale","smtp"):
+    if provider in ("telegram","bale","smtp","element"):
         meta["provider"]=provider
     if mode in ("all","off","preview","selected","relay","password","smart","review","daily","instant",
                 "weekly","accepted","failed","queued","canceled","24h","7d","30d","week","core","full","verify"):

@@ -14,7 +14,7 @@ from django.utils.timezone import now
 from dashboards.ai import transport
 from dashboards.ai.jobs import manager
 from dashboards.ai.models import AIEndpoint
-from dashboards.notify import providers
+from dashboards.notify import matrix, providers
 from dashboards.notify.models import Channel
 from dashboards.notify.views import health_rows, status
 from dashboards.workspace import private
@@ -174,6 +174,10 @@ def checks(org):
         c.recipients.filter(verified__isnull=False,enabled=True).exists() for c in mail),
         "Requires a current connection check and one verified, enabled recipient.")
     add("Notification worker",health_rows(org)["notification_worker"],"Worker heartbeat from the last three minutes.")
+    rooms=Channel.objects.filter(organization=org,provider=matrix.PROVIDER).exclude(credential="")
+    if rooms:
+        add("Matrix sender",matrix.sender_online() and all(c.sender.trusted for c in rooms if hasattr(c,"sender")),
+            "Needs a running sender and a session confirmed in Element. A restored installation needs a new session.")
     return results
 
 

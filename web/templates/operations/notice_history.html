@@ -18,6 +18,7 @@
 <small>{{ job.note }} {% if job.state == "queued" %}Due {{ job.due|date:"Y-m-d H:i T" }}{% endif %}</small>
 <details><summary>Activity · {{ job.attempts }} attempt{{ job.attempts|pluralize }}</summary>
 {% for event in job.history.all %}<p>{{ event.created_at|date:"Y-m-d H:i T" }} · {{ event.get_state_display }} · {{ event.detail }}</p>{% empty %}<p>No completed attempts.</p>{% endfor %}
+{% if job.receipt.event %}<p>Homeserver receipt {{ job.receipt.event|slice:":9" }}… · Encrypted for {{ job.receipt.sessions }} of {{ job.receipt.known }} verified session{{ job.receipt.known|pluralize }}. This does not show that anyone read it.</p>{% endif %}
 {% if job.fixes %}<p>Official fixes in this message</p>{% for fix in job.fixes|slice:":8" %}<small>{{ fix.entry.product }} · {{ fix.entry.branch }}{% if fix.entry.fixed %} · {{ fix.entry.fixed }}{% endif %}{% if fix.entry.kb %} · {{ fix.entry.kb }}{% endif %}{% if fix.entry.previous %} · Previously {{ fix.entry.previous }}{% endif %}</small>{% endfor %}{% if job.fixes|length > 8 %}<small>+{{ job.fixes|length|add:"-8" }} more</small>{% endif %}{% endif %}
 {% if job.payload.content %}<p>Exact message · {{ job.payload.band|capfirst }}{% if job.payload.escalated %} · Escalation{% endif %} · Profile {{ job.payload.profile|slice:":10" }}</p>
 {% if job.payload.content.subject %}<p dir="rtl" lang="fa"><b>{{ job.payload.content.subject }}</b></p>{% endif %}

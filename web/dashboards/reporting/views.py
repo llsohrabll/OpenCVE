@@ -23,7 +23,7 @@ from .metrics import table
 from .models import ModelRate
 
 WINDOWS = {"24h":"24 hours","7d":"7 days","30d":"30 days","week":"Last complete week"}
-MODES = {"smtp":"Simulate email","telegram":"Simulate Telegram","bale":"Simulate Bale","saved":"Saved smart routes"}
+MODES = {"smtp":"Simulate email","telegram":"Simulate Telegram","bale":"Simulate Bale","element":"Simulate Element","saved":"Saved smart routes"}
 ZONES = ("Asia/Tehran","UTC")
 UTC = timezone.utc
 

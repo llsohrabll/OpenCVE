@@ -25,9 +25,12 @@ from dashboards.governance.audit import log as journal
 from organizations.models import Membership, Organization
 from projects.models import Automation, Notification
 from users.models import User
-from . import auto_email, automation_ui, followups, forms, jobs, providers
-from .models import Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, Suppression, NoticePulse, PROVIDERS, STATES
+from . import auto_email, automation_ui, followups, forms, jobs, matrix, providers
+from .models import (Channel, MatrixRoom, Recipient, NoticeRoute, NoticeReview, Dispatch, Suppression, NoticePulse,
+                     PROVIDERS, STATES)
 
+CONFIGURE = ("save_channel", "check", "pause_channel", "resume_channel", "revoke", "save_recipient", "verify", "confirm",
+             "enable", "pause", "check_room", "join_room", "approve_room", "client_test")
 TABS = {"channels":"Channels", "routing":"Routing", "automation":"Automation", "review":"Review", "history":"History"}
 
 
@@ -70,9 +73,11 @@ def health_rows(org):
             state = status(c)
             rows.append(dict(provider=kind, title=title, alias=c.name, state=state, checked=c.checked, detail=c.detail,
                              success=c.success, ms=c.latency, enabled=c.recipients.filter(enabled=True).count(),
+                             rooms=matrix.rooms(c) if kind == matrix.PROVIDER else None,
                              level={"Available":"healthy","Unavailable":"critical","Stale":"warning"}.get(state,"unknown")))
-    pulse = NoticePulse.objects.first()
-    return dict(notification_rows=rows, notification_worker=bool(pulse and now()-pulse.seen<timedelta(minutes=3)),
+    pulse = NoticePulse.objects.filter(pk=1).first()
+    used = any(c.provider == matrix.PROVIDER for c in channels)
+    return dict(notification_rows=rows, matrix_used=used, matrix_worker=used and matrix.sender_online(), notification_worker=bool(pulse and now()-pulse.seen<timedelta(minutes=3)),
                 notification_queued=Dispatch.objects.filter(channel__organization=org, state="queued").count(),
                 notification_issues=Dispatch.objects.filter(channel__organization=org,
                     state__in=["failed","held","uncertain"]).count())
@@ -113,6 +118,8 @@ def configure(request, ctx, action):
         kind = data.get("provider")
         if kind not in PROVIDERS:
             raise Http404
+        if kind == matrix.PROVIDER and matrix.configured():
+            raise Canceled(matrix.configured())
         c = target_access(request, ctx, data) if existing else Channel(organization=org, provider=kind)
         if c.provider != kind or not jobs.administer(user, c):
             raise Http404
@@ -139,8 +146,11 @@ def configure(request, ctx, action):
         c.paused, c.health, c.identity, c.detail = False, "untested", "", ""
         c.checked = c.success = c.next_check = c.latency = None
         c.save()
+        if c.provider == matrix.PROVIDER:
+            matrix.reset(c, session=bool(form.secret))
         journal(org,user,"channels",action,c,revision=c.revision,provider=c.provider,mode=c.config.get("auth"))
-        messages.success(request, "Saved. Check the connection, then verify each recipient.")
+        messages.success(request, "Saved. Check the connection" + (" to see the session that Element must confirm."
+                         if c.provider == matrix.PROVIDER else ", then verify each recipient."))
         return home(org, "channels", channel=c.pk)
     c = target_access(request, ctx, data)
     t = None
@@ -157,6 +167,8 @@ def configure(request, ctx, action):
             NoticeRoute.objects.filter(recipient__channel=c).update(active=False)
             c.recipients.update(verified=None, enabled=False, canonical="", challenge="")
             jobs.control(c.dispatches, "cancel")
+            if c.provider == matrix.PROVIDER:
+                matrix.reset(c)
         elif c.paused:
             jobs.control(c.dispatches, "pause")
         else:
@@ -183,7 +195,12 @@ def configure(request, ctx, action):
         t.verified, t.enabled, t.canonical, t.challenge, t.expires = None, False, "", "", None
         t.save()
         t.projects.set(form.cleaned_data["projects"])
-        messages.success(request,"Recipient saved. Check the destination before requesting the code.")
+        if c.provider == matrix.PROVIDER:
+            # Everything known about the room belongs to the previous address.
+            MatrixRoom.objects.filter(recipient=t).delete()
+            MatrixRoom.objects.create(recipient=t, quiet=form.cleaned_data["quiet"])
+        messages.success(request,"Room saved. Check it next." if c.provider == matrix.PROVIDER else
+                         "Recipient saved. Check the destination before requesting the code.")
     else:
         t = get_object_or_404(c.recipients.select_for_update(), pk=uid(data.get("target")))
         if data.get("target_revision") != str(t.revision):
@@ -204,14 +221,32 @@ def configure(request, ctx, action):
             if action == "enable":
                 if not t.verified or jobs.suppressed(t) or status(c) != "Available":
                     raise Canceled("A current connection check and verified recipient are required.")
+                if c.provider == matrix.PROVIDER:
+                    matrix.ready(t)
                 backlog(t.dispatch_set,data)
                 t.enabled = True
             else:
                 jobs.control(t.dispatch_set,"pause")
                 t.enabled = False
             t.save()
-        else:
+        elif c.provider != matrix.PROVIDER:
             raise Http404
+        elif action == "check_room":
+            jobs.check_job(c, user, t, "room")
+            messages.success(request, "Room check queued. Nothing is sent to the room. Refresh for the result.")
+        elif action == "join_room":
+            if data.get("confirm_join") != "yes":
+                raise Canceled("Confirm that the sender may join exactly this room.")
+            jobs.check_job(c, user, t, "join")
+            messages.success(request, "The sender will accept this invitation only. Refresh for the result.")
+        elif action == "approve_room":
+            inactive(t.dispatch_set)
+            matrix.approve(t, user, data)
+            messages.success(request, "Audience approved. Send the verification code next." if not t.verified else
+                             "Audience approved again. Enable the room when ready.")
+        else:
+            matrix.tested(t, user, data)
+            messages.success(request, "Client result recorded.")
     journal(org,user,"channels",action,t or c,revision=(t or c).revision,provider=c.provider)
     return home(org, "channels", channel=c.pk)
 
@@ -223,8 +258,7 @@ def rule_form(ctx,*args,**kwargs):
 def mutate(request, ctx):
     data,user,org = request.POST,request.user,ctx["org"]
     action = data.get("action")
-    if action in ("save_channel","check","pause_channel","resume_channel","revoke","save_recipient",
-                  "verify","confirm","enable","pause"):
+    if action in CONFIGURE:
         return configure(request,ctx,action)
     if action in ("preview_auto", "preview_month", "save_auto"):
         return automation_ui.submit(request, ctx, action == "save_auto", 30 if action == "preview_month" else 7)
@@ -353,7 +387,7 @@ def reviews(ctx, user, params):
     ctx["queue"] = queue
 
 
-@sensitive_post_parameters("token","password","code","ca")
+@sensitive_post_parameters("token","password","code","ca","access","refresh")
 @private
 def notifications(request, ctx, org_name):
     user, org, params = request.user, ctx["org"], request.GET
@@ -399,17 +433,20 @@ def notifications(request, ctx, org_name):
             ctx.update(chosen=project,routes=routes.filter(project=project))
             history=history.filter(route__project=project)
         if ctx["tab"]=="channels":
-            ctx.update(health_rows(org))
+            ctx.update(health_rows(org), matrix_clients=matrix.CLIENTS, matrix_alerts=matrix.ALERTS)
             if ctx["admin"]:
                 for c in connections:
                     c.manage = jobs.administer(user,c)
                     c.status_label = status(c)
                     c.last = c.dispatches.order_by("-created_at").first()
+                    c.session = getattr(c, "sender", None) if c.provider == matrix.PROVIDER else None
                 if "channel_form" not in ctx and params.get("add"):
                     kind = params["add"]
                     c = Channel(provider=kind,organization=org)
                     if kind not in PROVIDERS or not jobs.administer(user,c):
                         raise Http404
+                    if kind == matrix.PROVIDER and matrix.configured():
+                        raise Canceled(matrix.configured())
                     form = forms.ChannelForm(c)
                     if kind=="smtp" and params.get("relay")=="1":
                         form.initial.update(auth="relay",port=25,security="starttls")
@@ -423,6 +460,8 @@ def notifications(request, ctx, org_name):
                     if "recipient_form" not in ctx:
                         t = get_object_or_404(c.recipients,pk=uid(params["target"])) if params.get("target") else None
                         initial = {"address":t.address,"alias":t.alias,"projects":t.projects.all()} if t else {}
+                        if t and hasattr(t, "room"):
+                            initial["quiet"] = t.room.quiet
                         ctx.update(selected=c,editing_target=t,recipient_form=forms.RecipientForm(c,managed,initial=initial))
                 if ctx.get("selected"):
                     ctx["selected"].status_label=status(ctx["selected"])
@@ -430,6 +469,8 @@ def notifications(request, ctx, org_name):
                     for t in ctx["targets"]:
                         t.blocked=jobs.suppressed(t)
                         t.last=t.dispatch_set.order_by("-created_at").first()
+                        if ctx["selected"].provider == matrix.PROVIDER:
+                            t.about = matrix.overview(t)
                 try:
                     providers.key()
                 except providers.Problem as err:

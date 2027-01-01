@@ -215,6 +215,8 @@ services:
       NOTIFY_SECRET_KEY: "${NOTIFY_SECRET_KEY:-}"
       AI_SECRET_KEY: "${AI_SECRET_KEY:-}"
       AI_DESTINATIONS: "${AI_DESTINATIONS:-}"
+      MATRIX_SECRET_KEY: "${MATRIX_SECRET_KEY:-}"
+      MATRIX_DESTINATIONS: "${MATRIX_DESTINATIONS:-}"
     volumes:
       - repositories:/app/repositories:ro
       - staticfiles:/app/static
@@ -297,6 +299,41 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "from pathlib import Path; import time; assert time.time()-Path('/tmp/notification-worker').stat().st_mtime < 240"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # Off by default. One process owns the encrypted sender session, so never scale this service.
+  matrix-worker:
+    <<: *web
+    image: nightwatch-opencve/matrix:1.2.0-rc.3
+    build:
+      context: ./web
+      target: matrix
+    profiles: [matrix]
+    restart: unless-stopped
+    stop_grace_period: 90s
+    mem_limit: "650m"
+    command: ["python", "manage.py", "matrix_worker"]
+    environment:
+      OPENCVE_WEB_BASE_URL: "${PUBLIC_URL:?}"
+      OPENCVE_DATABASE_URL: "postgresql://opencve:${POSTGRES_PASSWORD:?}@postgres:5432/opencve"
+      OPENCVE_SECRET_KEY: "${DJANGO_SECRET_KEY:?}"
+      OPENCVE_KB_REPO_PATH: /app/repositories/opencve-kb
+      OPENCVE_MITRE_REPO_PATH: /app/repositories/cvelistV5
+      FEED_STORAGE: "${FEED_STORAGE:-full}"
+      MATRIX_SECRET_KEY: "${MATRIX_SECRET_KEY:-}"
+      MATRIX_DESTINATIONS: "${MATRIX_DESTINATIONS:-}"
+    volumes:
+      - repositories:/app/repositories:ro
+      - matrix-state:/app/matrix-state
+      - ./docker/matrix-trust:/app/matrix-trust:ro
+    depends_on:
+      web-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; import time; assert time.time()-Path('/tmp/matrix-worker').stat().st_mtime < 240"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -424,3 +461,5 @@ volumes:
   redis-data:
   airflow-logs:
   health-history:
+  # Encrypted sender session. Do not back it up or copy it. A restored installation needs a new session.
+  matrix-state:

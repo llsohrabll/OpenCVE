@@ -55,6 +55,71 @@ jobs:
         if: always()
         run: docker compose down
 
+  encrypted-rooms:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: nightwatch-ci-matrix-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PROFILES: matrix
+      WORKER_CONCURRENCY: '2'
+      # Synapse 1.166.0
+      SYNAPSE: matrixdotorg/synapse@sha256:2cdc84f1de4687af89e4b7b1fe7b5f93e0ee7913243b63f79b05319cb6a8f525
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 deploy.py init
+      - run: python3 deploy.py build
+      - name: Create a temporary certificate authority and homeserver
+        run: |
+          lab="$RUNNER_TEMP/synapse"
+          mkdir -p "$lab"
+          docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" -v "$lab:/lab" matrix-worker \
+            python -c "from pathlib import Path; from dashboards.matrix_lab import authority; authority(Path('/lab'))"
+          cp "$lab/ca.crt" docker/matrix-trust/ca.crt
+          chmod 644 docker/matrix-trust/ca.crt
+          docker run --rm -v "$lab:/data" -e UID="$(id -u)" -e GID="$(id -g)" \
+            -e SYNAPSE_SERVER_NAME=example.org -e SYNAPSE_REPORT_STATS=no "$SYNAPSE" generate
+          cat > "$lab/lab.yaml" <<'YAML'
+          listeners:
+            - {port: 8008, tls: false, type: http, bind_addresses: ['127.0.0.1'], resources: [{names: [client], compress: false}]}
+            - {port: 8448, tls: true, type: http, bind_addresses: ['0.0.0.0'], resources: [{names: [client], compress: false}]}
+          tls_certificate_path: /data/server.pem
+          tls_private_key_path: /data/server.pem
+          registration_shared_secret: nightwatch-ci-only
+          refreshable_access_token_lifetime: 15s
+          trusted_key_servers: []
+          YAML
+          docker compose up -d --wait postgres
+          docker run -d --name "$COMPOSE_PROJECT_NAME-synapse" --network "${COMPOSE_PROJECT_NAME}_default" \
+            --network-alias matrix.example.org -v "$lab:/data" -e UID="$(id -u)" -e GID="$(id -g)" \
+            "$SYNAPSE" run --config-path /data/homeserver.yaml --config-path /data/lab.yaml
+          timeout 90 sh -c 'until docker exec "$COMPOSE_PROJECT_NAME-synapse" curl -fsS http://localhost:8008/health; do sleep 2; done'
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$COMPOSE_PROJECT_NAME-synapse")
+          sed -i "s|^MATRIX_DESTINATIONS=.*|MATRIX_DESTINATIONS=matrix.example.org:8448=$ip|" .env
+      - run: python3 deploy.py up
+      - name: Run the sender tests in the image that has the encryption library
+        run: docker compose run --rm --no-deps -T -e OPENCVE_WEB_BASE_URL=http://testserver matrix-worker python manage.py test dashboards.test_matrix_sender --noinput
+      - name: Send through the running service to the real homeserver
+        run: docker compose run --rm --no-deps -T matrix-worker python manage.py shell -c 'import sys; exec(sys.stdin.read())' < tests/verify_matrix.py
+      - name: Check that the sender logged no secret, address or alert
+        run: |
+          docker compose logs --no-color matrix-worker > "$RUNNER_TEMP/sender.log"
+          ! grep -E 'syt_|syr_|CVE-|example\.org' "$RUNNER_TEMP/sender.log"
+      - name: Show filtered homeserver and sender errors
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail=40 matrix-worker | cut -c 1-300 || true
+          docker logs --tail=200 "$COMPOSE_PROJECT_NAME-synapse" 2>&1 | grep -E 'ERROR|WARNING|Traceback|Error:' |
+            grep -Eiv 'password|token|secret|authorization' | cut -c 1-300 | tail -40 || true
+      - name: Stop temporary runner services
+        if: always()
+        run: |
+          docker rm -f "$COMPOSE_PROJECT_NAME-synapse" || true
+          docker compose down
+
   upgrade:
     strategy:
       fail-fast: false

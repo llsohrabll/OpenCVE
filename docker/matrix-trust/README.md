@@ -1,0 +1,1 @@
+Optionally mount a public PEM trust bundle here as `ca.crt`. Only the optional Matrix sender reads this directory. Keep private keys outside it. Restart `matrix-worker` and check the connection after a change.

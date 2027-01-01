@@ -14,7 +14,7 @@ from dashboards.ai import analysis
 from dashboards.ai.stable_fa import latin
 from dashboards.remediation import briefing
 from mail_styles import FAMILY, head
-from .models import Channel, Recipient
+from .models import PROVIDERS, Channel, Recipient
 
 
 MARKUP = re.compile(r"[*_\x60~|\[\]()\\<>]")
@@ -97,7 +97,7 @@ def headline(data):
 def previews(data, draft):
     # Render through the real adapters without any configured credentials or recipient.
     previews = []
-    for provider in ("smtp", "telegram", "bale"):
+    for provider in PROVIDERS:
         c = Channel(provider=provider, config={"sender": "preview@example.org"})
         target = Recipient(channel=c, canonical="preview@example.org")
         body = build(target, [(data, draft)], preview=True)

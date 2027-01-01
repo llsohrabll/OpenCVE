@@ -590,7 +590,7 @@ class SetupTests(StableCase):
         self.assertEqual(dict(page.context["auto_stable"]["counts"]), {"Would send": 1, "Withheld": 1, "Already alerted": 0})
         self.assertEqual(month.status_code, 200)
         self.assertContains(page, stable.HOLDS["IMPACT_UNMAPPED"])
-        self.assertContains(page, "Layout only, delivery is not connected yet")
+        self.assertNotContains(page, "Layout only")
         for provider in ("smtp", "telegram", "bale", "element"):
             self.assertContains(page, f'data-channel="{provider}"')
         self.assertFalse(AIRun.objects.filter(kind="stable").exists() or Dispatch.objects.exists() or AutomationMatch.objects.exists())

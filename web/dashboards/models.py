@@ -124,6 +124,7 @@ from dashboards.ai.models import AIDraftMatch, AIDraftRule, AIEndpoint, AIPrompt
 from dashboards.reporting.models import DeliveryDay, ModelRate, ReportJob, ReviewAssignment  # noqa: E402,F401
 from dashboards.notify.models import (  # noqa: E402,F401
     AutomationMatch, Channel, FollowUp, Recipient, NoticeRoute, NoticeReview, Dispatch, NoticeAttempt, Suppression, NoticePulse,
+    MatrixRoom, MatrixSender,
 )
 from dashboards.operations import Asset, Event, Finding, ImportBatch, Policy, RuleSet  # noqa: E402,F401
 

@@ -38,12 +38,13 @@
  {% if notification_rows %}
  <section class="sheet">
   <div class="between"><h2>Notification availability</h2><a href="{% url 'notification_admin' %}">Manage connections →</a></div>
-  <p>Worker {% if notification_worker %}online{% else %}heartbeat missing{% endif %} · {{ notification_queued }} queued · {{ notification_issues }} need attention. Checks run every 15 minutes after the first manual check. They send no messages.</p>
+  <p>Worker {% if notification_worker %}online{% else %}heartbeat missing{% endif %} · {{ notification_queued }} queued · {{ notification_issues }} need attention. Checks run every 15 minutes after the first manual check. They send no messages.{% if matrix_used %} Matrix sender {% if matrix_worker %}online{% else %}heartbeat missing{% endif %}.{% endif %}</p>
   <div class="records services">{% for row in notification_rows %}
    <article><h3>{% channel row.provider %}{% if row.alias %} · {{ row.alias }}{% endif %}</h3>
     <div><span class="status {{ row.level }}">{{ row.state }}</span>{% if row.checked %}<p>Checked {{ row.checked|timesince }} ago</p>{% endif %}</div>
     <div>{{ row.detail|default:"Set up and check the connection in Notifications." }}{% if row.ms != None %} · {{ row.ms }} ms{% endif %}
-    {% if row.success %}<p>Last success {{ row.success|date:"Y-m-d H:i T" }} · {{ row.enabled }} enabled recipients</p>{% endif %}</div>
+    {% if row.success %}<p>Last success {{ row.success|date:"Y-m-d H:i T" }} · {{ row.enabled }} enabled recipients</p>{% endif %}
+    {% for room in row.rooms %}<p>{{ room.alias }} · {{ room.state }}{% if room.reason %} · {{ room.reason }}{% endif %} · {% if room.accepted %}Last accepted {{ room.accepted|date:"Y-m-d H:i T" }}{% else %}Nothing accepted yet{% endif %} · {% if room.test %}{{ room.test.client }} {{ room.test.readable|yesno:"readable,not readable" }}{% if room.test.alert == "no" %}, no alert appeared{% elif room.test.alert == "yes" %}, alert appeared{% endif %} on {{ room.test.at|slice:":10" }}{% else %}No client tested{% endif %}</p>{% endfor %}</div>
    </article>{% endfor %}</div>
  </section>
  {% endif %}

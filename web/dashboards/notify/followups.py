@@ -22,7 +22,7 @@ from dashboards.ai.jobs import Canceled
 from dashboards.remediation import briefing
 from dashboards.remediation.vendor_models import OfficialPatch, VendorFeed, VendorRevision
 from dashboards.remediation.vendors import MONTHS, current_rows, stale
-from .models import AutomationMatch, Dispatch, NoticeRoute
+from .models import AutomationMatch, Dispatch, NoticeRoute, same_destination
 
 KIND, RETRACTION = "followup", "retraction"
 KINDS = (KIND, RETRACTION)
@@ -124,9 +124,7 @@ def recent(route, qs):
 def told(route, cves, skip=None):
     """Replay what this mailbox or chat was already told, across every rule that uses it."""
     t = route.recipient
-    rows = Dispatch.objects.filter(cve_id__in=cves, recipient__canonical__iexact=t.canonical,
-        recipient__channel__organization_id=t.channel.organization_id,
-        recipient__channel__provider=t.channel.provider).exclude(pk=skip).select_related("route")
+    rows = Dispatch.objects.filter(cve_id__in=cves, **same_destination(t)).exclude(pk=skip).select_related("route")
     known, other, basis = defaultdict(dict), defaultdict(set), defaultdict(dict)
     for job in sorted(rows, key=lambda j: (j.finished or j.updated_at, j.created_at)):
         keys = {f["key"] for f in job.fixes}

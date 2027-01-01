@@ -5,13 +5,23 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django import forms
 from django.core.validators import validate_email
 
-from dashboards.ai import transport
-from . import followups, providers, smart, stable_alerts
+from dashboards.ai import contract, transport
+from . import followups, matrix, providers, smart, stable_alerts
 from .models import MODES, PRIORITIES
 
 
+def secret_field(label, **kwargs):
+    return forms.CharField(label=label, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), **kwargs)
+
+
 class ChannelForm(forms.Form):
+    FIELDS = {"element": ("server", "user", "access", "refresh"), "telegram": ("token",), "bale": ("token",)}
     name = forms.CharField(max_length=64, label="Connection name")
+    server = forms.ChoiceField(label="Approved homeserver")
+    user = forms.CharField(max_length=255, label="Expected sender account, for example @nightwatch:example.org",
+                           widget=forms.TextInput(attrs={"autocomplete": "off", "dir": "ltr"}))
+    access = secret_field("Access token of a new session made only for Nightwatch", max_length=4096, required=False)
+    refresh = secret_field("Refresh token (only if your homeserver issues one)", max_length=4096, required=False)
     token = forms.CharField(max_length=256, required=False, label="Bot Token", strip=False,
                             widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
     host = forms.CharField(max_length=253, label="SMTP hostname or IP")
@@ -32,9 +42,13 @@ class ChannelForm(forms.Form):
     def __init__(self, channel, *args, **kwargs):
         self.channel = channel
         super().__init__(*args, initial={"name": channel.name, **channel.config}, **kwargs)
+        special = {f for group in self.FIELDS.values() for f in group}
+        wanted = self.FIELDS.get(channel.provider) or set(self.fields) - special
         for field in list(self.fields):
-            if field != "name" and (channel.provider == "smtp") == (field == "token"):
+            if field != "name" and field not in wanted:
                 del self.fields[field]
+        if channel.provider == matrix.PROVIDER:
+            self.fields["server"].choices = [(name, name) for name in matrix.destinations()]
 
     def clean_ca(self):
         value = self.cleaned_data["ca"]
@@ -48,7 +62,18 @@ class ChannelForm(forms.Form):
             return data
         original = self.channel.config
         self.config = {}
-        if self.channel.provider != "smtp":
+        if self.channel.provider == matrix.PROVIDER:
+            self.config = {"server": data["server"], "user": data["user"]}
+            if not matrix.whole(matrix.USER, data["user"]):
+                self.add_error("user", "Enter the full account ID, such as @nightwatch:example.org.")
+            tokens = {k: data[k] for k in ("access", "refresh") if data[k]}
+            for name, value in tokens.items():
+                if not matrix.whole(matrix.TOKEN, value, 4096):
+                    self.add_error(name, "Paste only the token, without spaces or quotes.")
+            if "refresh" in tokens and "access" not in tokens:
+                self.add_error("access", "Enter both tokens of the same session.")
+            self.secret = tokens and contract.dump(tokens)
+        elif self.channel.provider != "smtp":
             self.secret = data["token"]
             if self.secret and not providers.TOKEN.fullmatch(self.secret):
                 self.add_error("token", "Paste only the Bot Token, without a URL or spaces.")
@@ -83,14 +108,16 @@ class ChannelForm(forms.Form):
             if not cfg["username"]:
                 self.add_error("username", "Enter the SMTP username.")
         if not self.secret and (not self.channel.credential or self.config != original):
-            self.add_error("password" if self.channel.provider == "smtp" else "token",
+            self.add_error({"smtp": "password", matrix.PROVIDER: "access"}.get(self.channel.provider, "token"),
                            "Enter a credential for this configuration.")
         return data
 
 
 class RecipientForm(forms.Form):
     alias = forms.CharField(max_length=64, label="Recipient alias")
-    address = forms.CharField(max_length=254)
+    address = forms.CharField(max_length=255)
+    quiet = forms.BooleanField(required=False, label="Send daily and weekly digests as quiet notices",
+                               help_text="Element usually shows these without an alert. Urgent and single alerts are not affected.")
     projects = forms.ModelMultipleChoiceField(queryset=None, widget=forms.CheckboxSelectMultiple,
                                               label="Projects allowed to use this recipient")
 
@@ -99,8 +126,12 @@ class RecipientForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["projects"].queryset = projects
         self.fields["projects"].label_from_instance = lambda p: p.name
-        self.fields["address"].label = ("One email address" if channel.provider == "smtp"
-                                        else "Chat ID or @channel username")
+        self.fields["address"].label = {"smtp": "One email address", matrix.PROVIDER: "Internal room ID, starting with !"}.get(
+            channel.provider, "Chat ID or @channel username")
+        if channel.provider == matrix.PROVIDER:
+            self.fields["address"].widget.attrs["dir"] = "ltr"
+        else:
+            del self.fields["quiet"]
 
     def clean_address(self):
         value = self.cleaned_data["address"]
@@ -108,6 +139,11 @@ class RecipientForm(forms.Form):
             validate_email(value)
             if not value.isascii():
                 raise forms.ValidationError("Use an ASCII mailbox address.")
+        elif self.channel.provider == matrix.PROVIDER:
+            # A name or # alias can be pointed at another room later. The internal ID cannot.
+            if not matrix.whole(matrix.ROOM, value):
+                raise forms.ValidationError("Use the internal room ID from Element: Room settings → Advanced. "
+                                            "It starts with an exclamation mark. Room names and # addresses are not accepted.")
         elif not providers.CHAT.fullmatch(value):
             raise forms.ValidationError("Use the numeric chat ID (including a leading minus) or @channel.")
         return value

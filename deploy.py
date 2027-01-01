@@ -48,6 +48,8 @@ def initialize(url, web_port, airflow_port, path=ENV, feed_storage="full"):
         "NOTIFY_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "AI_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
         "AI_DESTINATIONS": "",
+        "MATRIX_SECRET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+        "MATRIX_DESTINATIONS": "",
         "AIRFLOW_ADMIN_PASSWORD": secrets.token_hex(24),
         "AIRFLOW_SECRET_KEY": secrets.token_hex(32),
         "AIRFLOW_JWT_SECRET": secrets.token_hex(32),
@@ -179,6 +181,20 @@ def initialize_ai(path=ENV):
     print("AI key created. Back up .env before enrolling a credential.")
 
 
+def initialize_matrix(path=ENV):
+    """Add the separate key and the approved server list for the optional Matrix sender."""
+    with path.open("r+", encoding="utf-8") as fh:
+        data = fh.read()
+        if re.search(r"(?m)^\s*(?:export\s+)?MATRIX_SECRET_KEY\s*=", data):
+            print("Existing Matrix key entry preserved.")
+            return
+        fh.seek(0, os.SEEK_END)
+        fh.write("\nMATRIX_SECRET_KEY=" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode() + "\n")
+        if not re.search(r"(?m)^\s*(?:export\s+)?MATRIX_DESTINATIONS\s*=", data):
+            fh.write("MATRIX_DESTINATIONS=\n")
+    print("Matrix key created. Back up .env, then set MATRIX_DESTINATIONS to the approved homeserver.")
+
+
 def initialize_notifications(path=ENV):
     """Preserve the credential encryption key on upgrades."""
     with path.open("r+", encoding="utf-8") as fh:
@@ -204,6 +220,7 @@ def main():
     sub.add_parser("airflow-key", help="Add an Airflow execution API signing key to an existing .env")
     sub.add_parser("notifications-key", help="Add a notification encryption key to an existing .env")
     sub.add_parser("ai-key", help="Add an AI encryption key to an existing .env")
+    sub.add_parser("matrix-key", help="Add a Matrix sender key to an existing .env")
     for name in ("validate", "install", "build", "up", "sync", "admin", "check", "status", "stop"):
         sub.add_parser(name)
     args = parser.parse_args()
@@ -226,6 +243,9 @@ def main():
     if action == "ai-key":
         initialize_ai()
         return
+    if action == "matrix-key":
+        initialize_matrix()
+        return
     if action == "init":
         initialize(args.url or f"http://localhost:{args.web_port}", args.web_port, args.airflow_port,
                    feed_storage=args.feed_storage)
@@ -235,7 +255,8 @@ def main():
         return
     public, port = validate()
     if action in ("build", "install"):
-        compose("build", "webserver", "airflow-scheduler")
+        enabled = compose("config", "--services", capture=True).split()
+        compose("build", "webserver", "airflow-scheduler", *(s for s in ("matrix-worker",) if s in enabled))
     if action in ("up", "install"):
         compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "600")
     if action in ("install", "check"):

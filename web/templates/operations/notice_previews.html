@@ -1,5 +1,5 @@
 {% for name,body in previews %}
- <details{% if forloop.first and provider == "smtp" or forloop.counter == 2 and provider == "telegram" or forloop.last and provider == "bale" %} open{% endif %}>
+ <details{% if forloop.counter == 1 and provider == "smtp" or forloop.counter == 2 and provider == "telegram" or forloop.counter == 3 and provider == "bale" or forloop.counter == 4 and provider == "element" %} open{% endif %}>
   <summary>{{ name }} preview</summary>
   {% if forloop.first %}
    {% include "operations/mail_fonts.html" with web_url="" only %}

@@ -22,7 +22,7 @@ def fingerprint(root=WEB_ROOT):
         relative = path.relative_to(root)
         if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
             continue
-        if path.suffix not in SOURCE_TYPES and relative.as_posix() != "requirements.lock":
+        if path.suffix not in SOURCE_TYPES and relative.as_posix() not in ("requirements.lock", "requirements-matrix.lock"):
             continue
         if path.is_symlink() or not path.is_file():
             continue
