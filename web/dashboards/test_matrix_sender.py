@@ -754,7 +754,10 @@ class Delivery(SenderCase):
         stray = matrix_device.root()/("0"*32)
         stray.mkdir()
         os.utime(stray, (1, 1))
-        call_command("matrix_worker", once=True)
+        # The worker replaces old database connections. This test runs inside one.
+        with patch("dashboards.management.commands.matrix_worker.close_old_connections") as refresh:
+            call_command("matrix_worker", once=True)
+        refresh.assert_called_once_with()
         self.assertTrue(matrix.sender_online())
         self.assertFalse(stray.exists())
         self.assertTrue((matrix_device.root()/MatrixSender.objects.get().store.hex).exists())
