@@ -16,6 +16,7 @@ from cves.models import Cve
 from dashboards import selection
 from dashboards.ai import contract
 from dashboards.ai.jobs import Canceled, public_record
+from dashboards.remediation import briefing
 from projects.models import Notification
 from . import auto_email, providers, render, smart
 from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, NoticeReview, Suppression, NoticePulse, AutomationMatch
@@ -23,6 +24,10 @@ from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, No
 PENDING = ("queued", "held")
 CHECK_INTERVAL = timedelta(minutes=15)
 REQUIRED = {PROJECT_NOTIFICATIONS_VIEW, PROJECT_NOTIFICATIONS_MANAGE, PROJECT_AUTOMATIONS_MANAGE}
+
+
+class PatchesChanged(Canceled):
+    """The approved email showed different official fixes from the current publisher data."""
 
 
 def manager(user, org):
@@ -175,6 +180,12 @@ def eligible_correction(route, cid):
     return any(current.intersection(keys) for keys in old.values_list("matched_keys", flat=True))
 
 
+def approval(content, target, cid):
+    """A reviewer approves the text together with the official fixes shown beside it."""
+    shown = briefing.section(cid) if target.channel.provider == "smtp" else None
+    return contract.digest([content, shown] if shown else content)
+
+
 def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None, event=None, automatic_hash=""):
     t = route.recipient
     c = t.channel
@@ -202,7 +213,7 @@ def enqueue(route, data, review=None, *, matched=(), correction=False, decision=
         channel=c, recipient=t, route=route, actor=review.author if review else route.owner, kind=kind,
         cve_id=data["cve_id"], evidence_hash=evidence, review=review,
         matched_keys=sorted(contract.digest(k) for k in matched),
-        approved_hash=contract.digest(review.content) if review else automatic_hash, versions=versions(c, t, route),
+        approved_hash=approval(review.content, t, data["cve_id"]) if review else automatic_hash, versions=versions(c, t, route),
         decision=decision, due=due, quiet_until=quiet, event_at=decision.event if decision else event))
     if created and job.event_at:
         from dashboards.reporting.tracking import refresh_time
@@ -258,7 +269,7 @@ def review(route, run, reviewer, action, form):
 def proof(route, run, content):
     t = route.recipient
     return contract.digest([str(route.pk), str(run.pk), versions(t.channel, t, route),
-                            run.evidence_hash, fingerprint(t), content])
+                            run.evidence_hash, fingerprint(t), approval(content, t, run.cve_id)])
 
 
 def scan(route):
@@ -355,9 +366,10 @@ def inspect(job):
     if job.review_id:
         review = job.review
         if (review.route_id != r.pk or review.state != "queued" or job.actor_id != review.author_id
-                or contract.digest(review.content) != job.approved_hash
                 or NoticeReview.objects.filter(route=r, run=review.run, version__gt=review.version).exists()):
             raise Canceled("Approval superseded.")
+        if approval(review.content, t, job.cve_id) != job.approved_hash:
+            raise PatchesChanged("Official patch information changed after approval. Review the draft again.")
         record = review_data(r, review.run, job.actor, approved=True)
         draft = contract.validate(contract.dump(review.content), record)
     else:
@@ -371,7 +383,7 @@ def inspect(job):
         record, draft = contract.evidence(rows[0].cve), None
     if job.evidence_hash != contract.digest(record) or not priority(r.priority, record):
         raise Canceled("Evidence or eligibility changed.")
-    return record, draft
+    return (briefing.attach(record) if draft else record), draft
 
 @transaction.atomic
 def claim():
@@ -442,6 +454,10 @@ def process():
         except (Canceled, contract.InvalidOutput) as err:
             if job.decision_id and job.decision.state == "fallback" and not smart.fallback_allowed(job.decision):
                 AutomationMatch.objects.filter(pk=job.decision_id, state="fallback").update(state="waiting")
+            if isinstance(err, PatchesChanged):
+                # Nothing was accepted. Free the delivery so the reviewer can approve current guidance.
+                job.unique_key = None
+                AutomationMatch.objects.filter(pk=job.decision_id, state="approved").update(state="waiting")
             ledger(job, "canceled", str(err))
             smart.reassign(job)
             continue

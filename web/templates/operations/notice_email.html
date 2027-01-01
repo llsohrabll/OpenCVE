@@ -12,7 +12,8 @@
  </td></tr>
  <tr><td style="font-family:Vazir,Tahoma,Arial,sans-serif;padding:18px 20px;overflow-wrap:anywhere;word-break:normal;color:#17263a">
   <div style="font-size:18px;font-weight:700;color:{{ t.ink }};line-height:1.75">{{ card.html_heading }}</div>
-  <div style="margin-top:8px;color:#24374a">{{ card.html_summary }}</div>
+  <div style="margin-top:8px;color:#24374a">{{ card.html_summary }}</div>{% if card.remedies %}
+  {% include "operations/notice_patches.html" with patches=card.remedies ink=t.ink detail=card.detail only %}{% endif %}
   {% for heading,text in card.html_sections %}
    <div style="font-weight:bold;color:{{ t.ink }};padding-top:14px">{{ heading }}</div>
    <div style="color:#24374a">{{ text }}</div>

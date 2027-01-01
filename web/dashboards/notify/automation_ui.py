@@ -13,6 +13,7 @@ from dashboards import selection
 from dashboards.ai import contract, transport
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIDraftRule
+from dashboards.remediation import briefing
 from . import auto_email, forms, jobs, smart
 from .models import AutomationMatch, NoticeRoute
 
@@ -123,19 +124,24 @@ def submit(request, ctx, save):
         messages.success(request, "Automation enabled for new events only.")
         return home(ctx["org"], "automation")
     end = now()
-    counts, examples = Counter(), []
+    counts, examples, patches = Counter(), [], None
     for row, data, matched, action, reason in smart.rows(route, end-timedelta(days=7), end, preview=True):
         label = smart.ACTIONS.get(action, "Patch notice")
         counts[label] += 1
         if len(examples) < 30:
             examples.append(dict(cid=data["cve_id"], score=row.score, reason=reason, label=label))
+            if action == auto_email.ACTION and not (patches and patches["section"]["entries"]):
+                # Show the block exactly as the email would. Prefer a CVE with publisher rows.
+                found = briefing.section(data["cve_id"])
+                if found and (found["entries"] or not patches):
+                    patches = dict(cid=data["cve_id"], section=found)
     zone = ZoneInfo(route.timezone)
     ticks = []
     for label, weekly in [("Daily",False), ("Weekly",True)]:
         due = jobs.schedule(route, end, daily=not weekly, weekly=weekly)
         ticks.append((label, due.astimezone(zone).strftime("%a %d %b, %H:%M %Z"), due))
     ctx.update(simulated=True, auto_target=t, auto_project=p, auto_counts=counts.most_common(),
-        auto_examples=examples, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
+        auto_examples=examples, auto_patches=patches, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
         existing=old, auto_reviewer=reviewer, auto_backup=backup, selection_summary=selection.describe(selection.rules_for(p)),
         token=None if blocking else signing.dumps(proof(route, old), salt="automation.preview"),
         auto_email=automatic, needs_ai=needs or automatic, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,

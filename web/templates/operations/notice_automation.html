@@ -49,6 +49,9 @@
    <p><label><input type="checkbox" name="authorize" value="yes" form="automation-config"> Authorize this recipient for new events only</label></p>
    <button name="action" value="save_auto" form="automation-config">Confirm and enable</button>
   {% endif %}
+  {% if auto_patches %}<details open><summary>Official fixes shown in the email · {{ auto_patches.cid }}</summary>
+   <div lang="fa" dir="rtl" style="background:#ffffff;color:#24374a;padding:4px 14px 12px;border-radius:8px">{% url 'cve' auto_patches.cid as auto_detail %}{% include "operations/notice_patches.html" with patches=auto_patches.section ink="#94152a" detail=auto_detail only %}</div>
+  </details>{% endif %}
   {% if auto_examples %}<details open><summary>Latest {{ auto_examples|length }} matches</summary>
    {% for item in auto_examples %}<p><a href="{% url 'cve' item.cid %}">{{ item.cid }}</a> · {{ item.score|default:"Unscored" }}<small>{{ item.reason }} → {{ item.label }}</small></p>{% endfor %}
   </details>{% endif %}

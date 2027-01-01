@@ -81,6 +81,23 @@ def previews(data, draft):
     return previews
 
 
+def patch_lines(patches, detail):
+    """The plain part repeats each link target that the HTML part puts behind a label."""
+    yield "وصله‌ها و پیوندهای رسمی"
+    if patches["unconfirmed"]:
+        yield patches["unconfirmed"]
+    if patches["outdated"]:
+        yield "آخرین بررسی برخی منابع سازنده قدیمی است. پیش از اقدام، اطلاعیهٔ سازنده را دوباره بررسی کنید."
+    for item in patches["entries"]:
+        yield "\n".join([item["product"], "شاخه · " + item["branch"], item["status"],
+            *(label + " · " + item[key] for label, key in (("نسخهٔ اصلاح‌شده", "fixed"), ("شناسهٔ وصله", "kb"))
+              if item[key]),
+            *filter(None, [item["restart"]]), *(label + " · " + href for label, href in item["links"])])
+    more = str(patches["more"]) + " مورد دیگر در Nightwatch موجود است. " if patches["more"] else ""
+    yield more + "انتشار وصله به معنی نصب آن روی سامانه‌های شما نیست."
+    yield "مشاهده جزئیات در Nightwatch · " + detail
+
+
 def isolate(text):
     """Keep Latin identifiers and version numbers readable inside Persian prose."""
     parts = re.split(r"([a-zA-Z0-9][a-zA-Z0-9_./:-]*)", text)
@@ -130,7 +147,7 @@ def mail_card(data, draft):
                 heading=heading, summary=summary, sections=sections,
                 html_heading=isolate(heading), html_summary=isolate(summary),
                 html_sections=[(key, isolate(text)) for key, text in sections],
-                references=analysis.references(data),
+                references=analysis.references(data), remedies=data.get("remedies") if draft else None,
                 detail=settings.WEB_BASE_URL.rstrip("/") + "/cve/" + cid)
 
 
@@ -148,6 +165,7 @@ def build(target, items, *, preview=False, cadence=None):
             chat.append(card["title"] + "\n" + summary[:(100 if is_digest else 450)] + "\n" + card["references"][0][1])
             continue
         plain.append("\n\n".join([card["title"], facts(data), card["heading"], card["summary"],
+                     *(patch_lines(card["remedies"], card["detail"]) if card["remedies"] else ()),
                      *(key + "\n" + value for key, value in card["sections"]),
                      *(label + " · " + href for label, href in card["references"]), card["detail"]]))
         rich.append(render_to_string("operations/notice_email.html", {"card": card}))

@@ -11,7 +11,7 @@
   {% endif %}
   {% if records %}
   <div class="cs-head cs-grid">
-   <a class="cs-new" href="{{ orders.0.2 }}" title="Newest first">CVE ID</a><span>Product / summary</span>
+   <a class="cs-new" href="{{ orders.0.2 }}" title="Newest first">CVE ID</a><span class="cs-product">Vendor / Product</span><span class="cs-summary">Summary</span>
    <a href="{{ orders.1.2 }}" title="Highest CVSS first"{% if order == 'cvss' %} aria-current="true"{% endif %}>CVSS {% if order == 'cvss' %}↓{% else %}⇅{% endif %}</a>
    <a href="{{ orders.2.2 }}" title="Highest EPSS first"{% if order == 'epss' %} aria-current="true"{% endif %}>EPSS {% if order == 'epss' %}↓{% else %}⇅{% endif %}</a>
    <a href="{{ orders.0.2 }}" title="Newest first"{% if order == 'new' %} aria-current="true"{% endif %}>{% if kev_list %}Added{% else %}UTC{% endif %}{% if order == 'new' %} ↓{% endif %}</a>
@@ -19,10 +19,10 @@
   {% for record in records %}
   <a class="cs-grid cs-row" href="{% url 'cve' record.row.cid %}" data-severity="{{ record.row.level }}" aria-controls="cs-record-{{ forloop.counter }}">
    <b>{{ record.row.cid }}</b>
-   {% if record.product %}<span title="{{ record.product }}">{{ record.product }}{% if record.additional %} +{{ record.additional }}{% endif %}</span>
-   {% else %}<span class="cs-summary" title="{{ record.title }}">{{ record.title }}</span>{% endif %}
+   <span class="cs-product" title="{{ record.product }}"><span>{{ record.product }}</span>{% if record.additional %} <i>+{{ record.additional }}<span class="cs-sr"> more</span></i>{% endif %}</span>
+   <span class="cs-summary" title="{{ record.title }}">{{ record.title }}</span>
    <strong title="CVSS {{ record.row.version }} · {{ record.severity }}">{{ record.row.score|default:"—" }}</strong>
-   {% if record.epss %}<span>{{ record.epss }}</span>{% else %}<span class="cs-pending" title="No EPSS estimate in the catalog">N/A</span>{% endif %}
+   {% if record.epss %}<span class="cs-epss">{{ record.epss }}</span>{% else %}<span class="cs-epss cs-pending" title="No EPSS estimate in the catalog">N/A</span>{% endif %}
    <time title="{{ record.row.time|date:'j M Y, H:i' }} UTC">{% if kev_list %}{{ record.row.added }}{% else %}{{ record.row.time|date:"j M H:i" }}{% endif %}</time>
   </a>
   {% endfor %}
@@ -37,7 +37,9 @@
   <article id="cs-record-{{ forloop.counter }}" data-severity="{{ record.row.level }}"{% if not forloop.first %} hidden{% endif %}>
    <a href="{% url 'cve' record.row.cid %}">{{ record.row.cid }}</a>
    <h2{% if record.title|length > 72 %} class="cs-long"{% endif %}>{{ record.title|truncatechars:165 }}</h2>
-   {% if record.product %}<p>{{ record.product }}{% if record.additional %} +{{ record.additional }}{% endif %}</p>{% endif %}
+   {% if record.affected|length > 1 %}<details class="cs-affected"><summary>{{ record.product }}{% if record.additional %} +{{ record.additional }}{% endif %}<span class="cs-sr"> · All affected products</span></summary>
+    <ul>{% for name in record.affected %}<li>{{ name }}</li>{% endfor %}{% if record.unlisted %}<li><a href="{% url 'cve' record.row.cid %}">{{ record.unlisted }} more in the full record</a></li>{% endif %}</ul></details>
+   {% else %}<p>{{ record.product }}</p>{% endif %}
    <div class="cs-scores">
     <div><small>CVSS {{ record.row.version }}</small><b>{{ record.row.score|default:"—" }}</b> <span>{{ record.severity }}</span><div><i style="width:{{ record.cvss_pct }}%"></i></div></div>
     <div><small>EPSS</small>{% if record.epss %}<b>{{ record.epss }}</b>{% else %}<b class="cs-pending">Unavailable</b>{% endif %}<div><i style="width:{{ record.epss_pct }}%"></i></div></div>

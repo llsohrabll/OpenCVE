@@ -41,6 +41,10 @@ ALIASES = {"red_hat": "redhat", "apache_software_foundation": "apache",
            "palo_alto_networks": "paloaltonetworks", "palo_alto": "paloaltonetworks",
            "microsoft_corporation": "microsoft", "cisco_systems": "cisco"}
 CWE_ID = re.compile(r"CWE-[1-9][0-9]{0,9}")
+# Placeholders in public records that name no vendor or product.
+UNNAMED = {"", "*", "n/a", "unknown", "unspecified"}
+# Long hardware lists stay complete on the CVE page. Bound the page preview only.
+NAMES_SHOWN = 200
 
 
 class Entry(NamedTuple):
@@ -361,15 +365,33 @@ def in_band(row, level):
     return row.level == level
 
 
+def affected(row):
+    """Names from the public vendor and product fields. Never infer one from the text."""
+    products, named = {}, set()
+    for pair in row.products:
+        vendor, _, product = pair.partition(PRODUCT_SEPARATOR)
+        vendor = ALIASES.get(vendor, vendor)
+        if fold(product) in UNNAMED:
+            continue
+        named.add(vendor)
+        label, firm = name_for(product), name_for(vendor)
+        # "Linux Kernel" already names its vendor.
+        if fold(vendor) not in UNNAMED and not (fold(label) + " ").startswith(fold(firm) + " "):
+            label = firm + " · " + label
+        products[fold(label)] = label
+    vendors = {fold(name_for(key)): name_for(key) for key in row.vendors - named if fold(key) not in UNNAMED}
+    ordered = [group[key] for group in (products, vendors) for key in sorted(group)]
+    return ordered, max(len(products or vendors) - 1, 0)
+
+
 def record(row, title, scope):
     selected = next((eco for key, eco in ECOSYSTEMS.items() if scope in (key, eco.mention)), None)
     # Catalog entries can have multiple affected products. Keep the preview stable.
-    labels = sorted(name_for(key.split(PRODUCT_SEPARATOR, 1)[-1]) for key in row.products)
-    if not labels:
-        labels = sorted(name_for(key) for key in row.vendors)
+    labels, additional = affected(row)
     return dict(
-        product=labels[0] if labels else "",
-        additional=len(labels) - 1 if labels else 0,
+        product=labels[0] if labels else "Unknown",
+        additional=additional,
+        affected=labels[:NAMES_SHOWN], unlisted=max(len(labels) - NAMES_SHOWN, 0),
         cvss_pct=round(float(row.score or 0) * 10, 2),
         epss_pct=round((row.epss or 0) * 100, 4),
         row=row, title=title, severity=LEVELS[row.level],
@@ -550,10 +572,11 @@ def overview(request):
     if order == "cvss":
         matches_list.sort(key=lambda r: float(r.score or -1), reverse=True)
     page = Paginator(matches_list, 10).get_page(query.get("page"))
-    titles = {cid: (title or description or "No summary available")[:420]
+    titles = {cid: (" ".join((title or "").split()) or " ".join((description or "").split())
+                    or "Summary unavailable")[:420]
               for cid, title, description in Cve.objects.filter(
                   cve_id__in=[r.cid for r in page]).values_list("cve_id", "title", "description")}
-    records = [record(r, titles.get(r.cid, ""), scope) for r in page]
+    records = [record(r, titles.get(r.cid, "Summary unavailable"), scope) for r in page]
 
     def page_url(num, ordering=order):
         return link("#records", page=num, chart=kind, key=key if kind else "", level=level, slot=slot["i"] if slot else "",

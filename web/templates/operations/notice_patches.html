@@ -1,0 +1,19 @@
+{# Server-owned rows only. Expects patches, ink and detail. #}
+<div style="font-weight:bold;color:{{ ink }};padding-top:16px">وصله‌ها و پیوندهای رسمی</div>
+{% if patches.unconfirmed %}<div style="color:#24374a">{{ patches.unconfirmed }}</div>{% endif %}
+{% if patches.outdated %}<div style="color:#24374a">آخرین بررسی برخی منابع سازنده قدیمی است. پیش از اقدام، اطلاعیهٔ سازنده را دوباره بررسی کنید.</div>{% endif %}
+{% for item in patches.entries %}
+<table dir="rtl" role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;margin-top:9px;border:1px solid #dce3eb;border-collapse:separate;border-radius:8px">
+ <tr><td style="border:0;font-family:Vazir,Tahoma,Arial,sans-serif;font-size:14px;line-height:1.9;padding:10px 14px;text-align:right;color:#24374a;overflow-wrap:anywhere">
+  <div style="font-weight:700;color:#17263a"><bdi dir="ltr">{{ item.product }}</bdi></div>
+  <div>شاخه · <bdi dir="ltr">{{ item.branch }}</bdi></div>
+  <div>{{ item.status }}</div>
+  {% if item.fixed %}<div>نسخهٔ اصلاح‌شده · <bdi dir="ltr" style="font-weight:700">{{ item.fixed }}</bdi></div>{% endif %}
+  {% if item.kb %}<div>شناسهٔ وصله · <bdi dir="ltr" style="font-weight:700">{{ item.kb }}</bdi></div>{% endif %}
+  {% if item.restart %}<div>{{ item.restart }}</div>{% endif %}
+  {% for label,href in item.links %}<div><a href="{{ href }}" style="color:{{ ink }};text-decoration:underline"><bdi dir="ltr">{{ label }}</bdi></a></div>{% endfor %}
+ </td></tr>
+</table>
+{% endfor %}
+<div style="padding-top:8px;color:#475569;font-size:13px">{% if patches.more %}<bdi dir="ltr">{{ patches.more }}</bdi> مورد دیگر در Nightwatch موجود است. {% endif %}انتشار وصله به معنی نصب آن روی سامانه‌های شما نیست.</div>
+<div><a href="{{ detail }}" style="color:{{ ink }};text-decoration:underline">مشاهده جزئیات در Nightwatch</a></div>

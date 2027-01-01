@@ -26,7 +26,7 @@ Paths in this guide are relative to your OpenCVE address. Use public identifiers
 3. In **Filter CVEs…**, choose a suggestion or type a product and press Enter. On a narrow screen, expand **Filter feed** first.
 4. Open **Advanced filters**, select **Network** under **Attack vector** and **None** under **Privileges required**, then **Apply**. The feed now requires both CVSS fields. Unknown values drop out of this selection.
 5. Inspect a peak on the line chart or switch to bars for a severity breakdown. Use the left and right arrow keys on the timeline to move between intervals. On touch screens, inspect the interval and choose **View CVEs**.
-6. In the records list, select a row and inspect **Record details**. Follow **Open record** to read the full advisory evidence. Use the browser’s Back command to return to the same selection.
+6. In the records list, read **Vendor / Product** and **Summary** to decide whether a CVE concerns you, then select a row and inspect **Record details**. Follow **Open record** to read the full advisory evidence. Use the browser’s Back command to return to the same selection.
 
 **To start over**, use **All** or **Clear** in the records list to remove the chart selection. **Clear filter** removes the scope or text filter. Use **Edit filters** to restore **All vectors** and **All privileges**. For a complete reset, open `/overview/` without parameters.
 
@@ -96,7 +96,7 @@ The selected period and advanced vector filters apply across the feed. The techn
 
 **Two KEV counts answer different questions.** The **KEV** tab lists records published in the selected window that are currently in CISA’s Known Exploited Vulnerabilities catalog. **Newly added to CISA KEV** (also reached through **KEV watch** on the feed) uses the listing date across all publication years stored locally. It includes the UTC calendar dates touched by the window. An older CVE listed today can appear only in the second view when reviewing today’s publications.
 
-The records list shows ten entries at a time. Use **CVSS** or **EPSS** for highest score first, or **UTC** for newest publications. In the additions view, use **Added** for newest listings. The inspector’s product name is a preview. Open the full record to check additional products.
+The records list shows ten entries at a time. Use **CVSS** or **EPSS** for highest score first, or **UTC** for newest publications. In the additions view, use **Added** for newest listings. Every row, in **All**, **KEV** and **High severity**, shows the vendor and product separately from the summary. **+2** beside a product means that two more are affected. On a wide screen, select the row and expand the product name in **Record details** to list them. On a narrower screen, open the record. **Unknown** means that the record names no vendor or product. Nightwatch does not guess one from the description. **Summary unavailable** means that the record has neither a title nor a description.
 
 ## CVE catalog and query builder
 

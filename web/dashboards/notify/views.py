@@ -20,6 +20,7 @@ from authorization.policies import get_project_permissions
 from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled, enqueue as generate, public_record
 from dashboards.ai.models import AIRun, AIEndpoint
+from dashboards.remediation import briefing
 from dashboards.workspace import private
 from dashboards.governance.audit import log as journal
 from organizations.models import Membership, Organization
@@ -347,7 +348,7 @@ def reviews(ctx, user, params):
                 source = jobs.review_data(r,run,user)
                 draft = last.content if last else run.draft
                 checked = contract.validate(contract.dump(draft),source)
-                ctx.update(analysis.context(source, checked))
+                ctx.update(analysis.context(briefing.attach(source), checked))
                 ctx.update(detail=item, draft=checked, proof=jobs.proof(r,run,draft),
                            fields=[(k,draft[k]) for k in (*contract.FIELDS, "analysis_fa") if k in draft])
     ctx["queue"] = queue

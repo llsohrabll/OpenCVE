@@ -13,6 +13,7 @@ from django.utils.timezone import now
 from django.views.decorators.debug import sensitive_post_parameters
 
 from dashboards.selection_views import authorized, decorate, sync_time
+from dashboards.remediation import briefing
 from dashboards.workspace import private
 from dashboards.governance.audit import log as journal
 from organizations.models import Organization
@@ -259,7 +260,7 @@ def add_status(ctx, ep, runs, request):
             if (contract.digest(record) == run.evidence_hash and run.revision == ep.revision
                     and run.prompt_version == ep.prompt_version):
                 checked_draft = contract.validate(contract.dump(run.draft), record)
-                ctx.update(analysis.context(record, checked_draft))
+                ctx.update(analysis.context(briefing.attach(record), checked_draft))
         except (jobs.Canceled, contract.InvalidOutput):
             pass
     elif run and run.kind == Kind.SAMPLE and run.draft:

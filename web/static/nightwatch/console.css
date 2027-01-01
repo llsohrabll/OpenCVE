@@ -147,7 +147,7 @@ html:root[data-theme=dark] {
 .cs-filter-link{margin-left:auto;width:32px;justify-content:flex-end}
 .cs-selection{height:auto;min-height:43px;justify-content:space-between;font-size:12px;background:var(--soft);padding-block:9px;overflow-wrap:anywhere}
 .cs-selection a{color:var(--accent);white-space:nowrap}
-.cs-grid{display:grid;grid-template-columns:1.55fr 1.85fr .8fr .8fr auto;align-items:center;gap:12px;padding:0 19px}
+.cs-grid{display:grid;grid-template-columns:122px minmax(0,1fr) minmax(0,1.7fr) 54px 60px auto;align-items:center;gap:12px;padding:0 19px}
 .cs-grid>*{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cs-grid>:last-child{width:93px;text-align:right}
 .cs-head{background:color-mix(in srgb,var(--bg) 67%,var(--surface));height:35px;font:11px var(--mono);color:var(--muted);text-transform:uppercase}
@@ -156,7 +156,18 @@ html:root[data-theme=dark] {
 .cs-row{min-height:48px;color:var(--muted);font:500 12.5px/1.35 var(--mono)}
 .cs-row+.cs-row{border-top:1px solid var(--line)}
 .cs-row b{color:var(--ink);font-weight:550}
-.cs-row span:nth-child(2){font:480 13px/1.45 Inter,system-ui,sans-serif}
+.cs-row{padding-block:9px}
+.cs-row :is(.cs-product,.cs-summary){font:480 13px/1.45 Inter,system-ui,sans-serif;white-space:normal}
+.cs-row .cs-product{display:flex;align-items:baseline;gap:6px;color:var(--ink)}
+.cs-row .cs-product i{flex:none;font:500 11.5px var(--mono);color:var(--accent)}
+.cs-row :is(.cs-product>span,.cs-summary){
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;min-width:0
+}
+.cs-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cs-affected summary{cursor:pointer;color:var(--muted);font-size:13px}
+.cs-affected summary:hover{color:var(--accent)}
+.cs-affected ul{max-height:210px;overflow:auto;margin:9px 0 0;padding:0 0 0 17px;color:var(--ink);font-size:12.5px;line-height:1.7}
+.cs-affected li a{color:var(--accent);text-decoration:underline}
 .cs-row:hover,.cs-row:focus-visible{background:var(--raised);color:var(--ink)}
 :root body .cs-row:focus-visible{outline-offset:-2px}
 .cs-row[aria-current]{box-shadow:inset 3px 0 var(--accent);background:var(--soft)}
@@ -250,15 +261,22 @@ html:root:has(#header #site-name){
   .cs-dates{display:none}
   :root .ts-public .tools{margin-left:auto}
   :root .ts-public .trend .axis.aux{display:block}
-  .cs-grid{grid-template-columns:1.55fr 1.3fr .7fr .8fr auto;gap:8px;padding-inline:14px}
+  .cs-grid{grid-template-columns:118px minmax(0,1fr) minmax(0,1.7fr) 48px 54px auto;gap:8px;padding-inline:14px}
   .cs-inspector article{padding:18px}
   .cs-scores{gap:10px}
   .cs-row{font-size:12px}
 }
+@media (min-width:1130px) and (max-width:1400px){
+  .cs-grid{grid-template-columns:120px minmax(0,1fr) 52px 58px auto}
+  .cs-head .cs-summary{display:none}
+  .cs-row{row-gap:2px}
+  .cs-row .cs-product{grid-area:1/2}
+  .cs-row .cs-summary{grid-area:2/2}
+  .cs-row>:not(.cs-product,.cs-summary){grid-row:1/3}
+}
 @media (max-width:1129px){
   .cs-inspector{display:none}
   .cs-crumb{display:none}
-  .cs-grid{grid-template-columns:1.5fr 1.7fr .8fr .9fr auto}
   :root .ts-public .ts-open span{display:none}
 }
 @media (max-width:1000px){
@@ -306,8 +324,11 @@ html:root:has(#header #site-name){
   :root .ts-public .trend .rule span{display:none}
   :root .ts-public .trend .axis{font-size:10px}
   :root .ts-public .trend .axis.aux{display:none}
-  .cs-grid{grid-template-columns:1.75fr 1.35fr .8fr .85fr}
-  .cs-grid>:last-child{display:none}
+  .cs-grid{grid-template-columns:minmax(0,1fr) 64px 65px;gap:4px 7px}
+  .cs-grid>:last-child,.cs-head :is(.cs-product,.cs-summary){display:none}
+  .cs-row .cs-product{grid-area:2/1/auto/-1}
+  .cs-row .cs-summary{grid-area:3/1/auto/-1;-webkit-line-clamp:4}
+  .cs-row .cs-epss,.cs-head a:nth-last-child(2){text-align:right}
   .cs-panes{margin-bottom:16px}
   .cs-inspector article{padding:16px}
   .cs-tabs{height:46px;padding:0 12px;gap:18px}
@@ -325,14 +346,11 @@ html:root:has(#header #site-name){
   :root .ts-public .ts-filter:target,:root .ts-public .ts-filter:focus-within{display:block}
   .cs-tabs a{font-size:12px}
   .cs-tabs{gap:16px}
-  .cs-grid{grid-template-columns:minmax(0,1fr) 64px 65px;padding-inline:12px;gap:4px 7px}
+  .cs-grid{padding-inline:12px}
   .cs-row{min-height:58px;padding-block:10px}
   .cs-row b{grid-area:1/1}
-  .cs-row span:nth-child(2){grid-area:2/1;font-size:11px}
-  .cs-row strong{grid-area:1/2/3}
-  .cs-row span:nth-child(4){grid-area:1/3/3;text-align:right}
-  .cs-head span{display:none}
-  .cs-head a:nth-child(4){text-align:right}
+  .cs-row strong{grid-area:1/2}
+  .cs-row .cs-epss{grid-area:1/3}
   .cs-head{font-size:10.5px}
   :root body :is(.nw-brand,.brand) img{width:24px}
   :root body :is(.nw-top,.mast) .ts-theme{width:32px;height:33px;flex-basis:32px}
@@ -375,9 +393,9 @@ html:root body.ops-page .ops :is(.notice,.sheet){border-radius:8px}
 :root body #header #branding{min-width:0;flex-shrink:0}
 :root body #header #user-tools{white-space:normal;overflow-wrap:anywhere;line-height:1.75;min-width:0;margin:0}
 :root body .cs-edit{color:var(--accent);cursor:pointer}
-:root body .cs-grid .cs-summary{font-size:12px}
+:root body .cs-row .cs-summary{font-size:12.5px}
 :root .cs-inspector article h2.cs-long{font-size:16px;line-height:1.44}
-.cs-inspector article h2.cs-long+p{font-size:12px}
+.cs-inspector article h2.cs-long+:is(p,details){font-size:12px}
 :root body .cs-row .cs-pending{font-size:11px;color:var(--muted)}
 :root body .cs-scores .cs-pending{font:500 13px/1.6 Inter,sans-serif;color:var(--muted);letter-spacing:0}
 @media(max-width:1024px){
@@ -394,7 +412,7 @@ html:root body.ops-page .ops :is(.notice,.sheet){border-radius:8px}
   :root body.nw-auth .nw-auth-nav .nw-brand{gap:6px}
   :root body.nw-auth .nw-auth-nav .nw-brand img{width:24px}
   :root body .nw-auth-card .nw-input #id_login{padding-right:10px}
-  :root body .cs-row .cs-summary{font-size:11px}
+  :root body .cs-row .cs-summary{font-size:12px}
 }
 
 html:root body #container #header,html:root body #container .breadcrumbs{flex:none}

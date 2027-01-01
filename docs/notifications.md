@@ -200,6 +200,19 @@ For example, an eligible CVE scored 8.3 requests a Persian summary. A score of 9
 
 **When delivery stops.** Unattended mail requires a validated automatic draft with current evidence. A review flag, conflicting evidence, malformed output, a rejected draft for that evidence or a failed AI call prevents automatic delivery. There is no facts-only fallback for this action. Check **Recent decisions** for **Withheld** and inspect AI Manager. For human review use a separate **Approved AI summaries** route. Changes to project consent, subscriptions, the AI configuration or a destination can pause the rule. Verify the affected settings, re-enroll the project when needed and confirm a fresh preview.
 
+### Official fixes in AI emails
+
+When an enabled [vendor feed](level8/official-patches.md#start-the-feeds) covers the CVE, its AI email includes the section «وصله‌ها و پیوندهای رسمی». Each entry gives one product and release, the publisher's status, the fixed version or KB, the restart requirement and links to the publisher. Nightwatch builds this section from stored advisories. The AI service does not write it or supply its links. If no enabled feed covers the CVE, the email keeps its previous layout.
+
+- **KB links stay with their release.** Microsoft Support and Update Catalog links appear only on the Windows row that lists that KB. A row without a confirmed KB links to the Microsoft Security Response Center.
+- **A workaround is not shown as a patch.** Mitigations, open issues and releases without a fix each have their own wording.
+- **Old feed data is flagged.** Rows from a feed that has missed its refresh window are left out, and the email asks the reader to check the publisher again.
+- **The section lists up to eight entries.** The link to the Nightwatch record shows the rest.
+
+To see it before enabling a rule, run **Preview last 7 days** in **Automation** and check **Official fixes shown in the email**. This appears when a matching CVE has advisory data. Previews in **Review** and AI Manager show the same section.
+
+If a publisher changes or withdraws a fix before delivery, the result depends on the route. An automatic email still goes out and shows the current data. A reviewed email is held and its item returns to **Review**, because the approval covered the earlier fixes. Telegram and Bale messages do not include this section.
+
 ### Run a local simulation
 
 1. In **Rule builder**, choose a project you manage. Leave **Recipient** blank to estimate volume without a connection. With no recipient the simulator cannot use that recipient's prior delivery history.
@@ -281,7 +294,7 @@ If evidence sources disagree about versions, save a reviewed edit with the resol
 | Low | Green |
 | Zero, unknown or withdrawn | Neutral styling with a distinct label or correction notice |
 
-- **Email** uses the supplied Vazir 16.1.0 regular and bold files, right-to-left Persian text, left-to-right technical identifiers, CVSS, EPSS, KEV, timestamps, references and a plain-text alternative. Approved AI drafts include a concise explanation, conditions, impact and actions.
+- **Email** uses the supplied Vazir 16.1.0 regular and bold files, right-to-left Persian text, left-to-right technical identifiers, CVSS, EPSS, KEV, timestamps, references and a plain-text alternative. Approved AI drafts include a concise explanation, conditions, impact and actions, plus [official fixes](#official-fixes-in-ai-emails) when a vendor feed covers the CVE.
 - **Telegram and Bale** use compact text, a severity marker, an identifier, a short summary and an official reference. Chat clients control typography. A single summary uses up to 450 characters. In a grouped digest the excerpt per record is shorter.
 - **Digests** group up to 20 items in one email or three in a bot message. Larger sets split into multiple messages. One item can use a single-CVE subject even if it came from a scheduled route.
 
