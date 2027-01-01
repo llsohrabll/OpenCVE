@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
 from dashboards.ai import analysis
+from dashboards.ai.stable_fa import latin
 from dashboards.remediation import briefing
 from mail_styles import FAMILY, head
 from .models import Channel, Recipient
@@ -208,9 +209,33 @@ def mail_card(data, draft):
                 detail=settings.WEB_BASE_URL.rstrip("/") + "/cve/" + cid)
 
 
+def stable(target, content, *, preview=False):
+    """Send the frozen text as it is. Only the recipient's own opt-out link is added to an email."""
+    if target.channel.provider != "smtp":
+        return content["text"]
+    return mail(target, content["subject"], content["text"], content.get("html") or stable_html(content), preview)
+
+
+def stable_html(content):
+    lines = format_html_join("", '<p style="margin:0 0 12px">{}</p>', ((latin(p),) for p in content["text"].split("\n\n")))
+    return format_html('<div lang="fa" dir="rtl" style="background:#ffffff;border:1px solid #dce3eb;border-radius:10px;'
+                       'padding:16px 20px;text-align:right;overflow-wrap:anywhere">{}</div>', lines)
+
+
+def mail(target, subject, plain, rich, preview):
+    optout = "" if preview else unsubscribe_link(target)
+    footer = '<p style="color:#475569">تیم پایش امنیت</p>'
+    if optout:
+        footer += '<a style="color:#334155" href="' + escape(optout) + '">لغو اشتراک</a>'
+    return message(target.channel, target.canonical, subject, plain + ("\n\nلغو اشتراک\n" + optout if optout else ""),
+                   rich + footer, alert=True)
+
+
 def build(target, items, *, preview=False, cadence=None):
     """Items are (public record, authorized draft or None) pairs."""
     c = target.channel
+    if items[0][0].get("payload"):
+        return stable(target, items[0][0]["payload"], preview=preview)
     is_digest = len(items) > 1
     plain, rich, chat = [], [], []
     for data, draft in items:
@@ -241,10 +266,4 @@ def build(target, items, *, preview=False, cadence=None):
         return body
     digest_title = {"weekly": "گزارش هفتگی آسیب‌پذیری‌ها", "followup": "اصلاحیه‌های رسمی تأییدشده"}.get(
         cadence, "گزارش روزانهٔ آسیب‌پذیری‌ها")
-    subject = digest_title if is_digest else card["subject"]
-    optout = "" if preview else unsubscribe_link(target)
-    footer = '<p style="color:#475569">تیم پایش امنیت</p>'
-    if optout:
-        footer += '<a style="color:#334155" href="' + escape(optout) + '">لغو اشتراک</a>'
-    return message(c, target.canonical, subject, "\n\n".join(plain) + ("\n\nلغو اشتراک\n" + optout if optout else ""),
-                   "".join(rich) + footer, alert=True)
+    return mail(target, digest_title if is_digest else card["subject"], "\n\n".join(plain), "".join(rich), preview)

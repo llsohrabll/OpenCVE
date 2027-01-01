@@ -1,7 +1,7 @@
-{% for t in targets %}
+{% load nightwatch_ui %}{% for t in targets %}
 <article class="op-box">
  <div class="op-line"><h3>{{ t.alias }}</h3><span class="ai-status">{% if t.blocked %}Unsubscribed{% elif t.enabled %}Enabled{% elif t.verified %}Verified · Paused{% else %}Unverified{% endif %}</span></div>
- <p>{{ t.address }} · <a href="?channel={{ selected.pk }}&amp;target={{ t.pk }}">Edit recipient</a></p>
+ <p>{% channel selected.provider %} · {{ t.address }} · <a href="?channel={{ selected.pk }}&amp;target={{ t.pk }}">Edit recipient</a></p>
  <small>{% for project in t.projects.all %}{{ project.name }}{% if not forloop.last %} · {% endif %}{% endfor %}</small>
  {% if t.last %}<p>{{ t.last.get_state_display }} · {{ t.last.note }}</p>{% endif %}
  {% if not t.blocked %}

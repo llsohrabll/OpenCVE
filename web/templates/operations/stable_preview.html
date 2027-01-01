@@ -1,0 +1,7 @@
+{% load nightwatch_ui %}<h4>Stable alerts</h4>
+ <p>Up to {{ auto_stable.cap }} a day · Stops after {{ auto_stable.hours }} hours{% if auto_stable.escalate %} · One escalation from High to Critical{% endif %}</p>
+ <dl class="ai-stats">{% for name,count in auto_stable.counts %}<div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl>
+ <small>“Would send” assumes that the model returns exactly the facts in the evidence. Any other answer is withheld.</small>
+ {% for item in auto_stable.samples %}<details{% if forloop.first %} open{% endif %}><summary>{{ item.cid }} · {{ item.score }} · Exact text</summary>
+  {% for m in item.messages %}{% include "operations/stable_message.html" %}{% endfor %}</details>{% endfor %}
+ {% if auto_stable.held %}<details open><summary>Withheld</summary>{% for item in auto_stable.held %}<p><a href="{% url 'cve' item.cid %}">{{ item.cid }}</a> · {{ item.score }}<small>{{ item.reason }}</small></p>{% endfor %}</details>{% endif %}

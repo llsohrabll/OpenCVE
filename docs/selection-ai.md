@@ -14,6 +14,7 @@ Use this guide to answer three questions. Which events matter to my projects? Wh
 | Compare an email with the evidence | [Persian intelligence](#persian-intelligence) | Opens private previews. |
 | See what failed or which prompt ran | [Activity](#activity) | Reads the organization's run history. |
 | Automate High and Critical email | [Notifications → Automation](notifications.md#automatic-ai-email) | Deliver validated AI summaries to a verified SMTP recipient with a dedicated rule. |
+| Approve the fixed Persian wording or compare two models | [Output profiles](#output-profiles) | A comparison sends fictional examples to the model. It sends no notification. |
 | Approve a message | [Notifications → Review](notifications.md#review) | Approval can queue delivery to one specific recipient. |
 
 **For a first pilot**, pick one project with a narrow subscription. Run a seven-day preview, then a synthetic AI sample. Inspect one real record before enabling automatic drafts. Leave delivery rules off until you have a verified test recipient.
@@ -103,7 +104,7 @@ In **Preview only** or **Selected matches**, select one or more events. **Any se
 
 Find **AI Manager** in the sidebar under **Settings** or open `/admin/ai-manager/`. You need an active staff superuser account with an accepted owner or admin membership in the selected organization. If the entry appears but the page is unavailable, check both sets of permissions and the active organization.
 
-Each organization has its own endpoint, prompt versions, quota and history. The model connects through `ai-worker`. It can draft text. A separate notification worker rechecks recipient authorization. AI text requires human approval unless you have explicitly enabled [automatic High and Critical email](notifications.md#automatic-ai-email).
+Each organization has its own endpoint, prompt versions, quota and history. The model connects through `ai-worker`. It can draft text. A separate notification worker rechecks recipient authorization. AI text requires human approval unless you have explicitly enabled [automatic High and Critical email](notifications.md#automatic-ai-email) or [stable alerts](notifications.md#stable-alerts).
 
 ### Connection
 
@@ -239,6 +240,20 @@ Open `/admin/ai-manager/?tab=intelligence`. Search **CVE ID** by the full identi
 - **Evidence changed** means the old content is hidden. Reinspect the current record before requesting a fresh preview.
 - Choose **Review assigned destinations** to open the corresponding [review queue](notifications.md#review). With no eligible route or reviewer there may be no deliverable item.
 
+### Output profiles
+
+Open `/admin/ai-manager/?tab=profiles`. **Stable Persian v1** is the wording used by [stable alerts](notifications.md#stable-alerts). The page lists 24 fictional examples with the exact text for email, Telegram, Bale and Element, including examples that must be withheld.
+
+1. **Approve the wording.** Two different people read every example and choose **Approve wording**. Organization administrators and people who manage a project's notifications can review. Reviewers without AI Manager access open the page from **Notifications → Review** and see only the examples. Any **Reject** needs a reason and turns stable alerts off at once.
+2. **Check the model.** Confirm the number of requests and choose **Start check**. The worker sends the examples three times, one request at a time and only when no other AI work is waiting. Each answer must lead to the approved decision and the approved text in all four layouts. Three differences stop the check. Provider charges apply.
+3. **Activate.** Choose **Activate** after both steps pass. This sends nothing. Each destination still needs its own [rule](notifications.md#stable-alerts).
+
+**Compare another model.** Enter its exact ID before you start the check. It uses the same approved address and token, and both models answer the same examples. That makes 144 results and 576 layout comparisons. If every result matches, **Use this model** changes the connection. Then run a sample, enable previews, activate the profile and confirm the project and rules again. To go back, compare and adopt the earlier model the same way.
+
+**What ends an activation.** A changed connection, token, model or approved address. A new Nightwatch version with different wording, rules or layouts. A rejected wording or model check. Three wrong answers in a row. Messages that were already accepted stay in History, and nothing old is sent again after you reactivate.
+
+The profile number covers the claim rules, the Persian wording, the email layout, the examples and their approved output. Developers see every difference with `python manage.py stable_outputs`. Adding `--accept` stores the new output and creates a new number, which needs two new approvals.
+
 ### Activity
 
 ![Run status and history](images/ai-activity.png)
@@ -255,7 +270,7 @@ Open `/admin/ai-manager/?tab=activity`. Check the daily budget, queue, draft cou
 | Failed | Review the failed stage, correct configuration or capacity, then reverify. |
 | Canceled | Check for changed projects, permissions, consent, evidence or connection revisions. Inspect again. |
 | Cooling down | After three consecutive failures, calls pause for five minutes before a possible model-list recovery check. A new successful sample may still be required. |
-| Daily limit reached | Budget resets at 00:00 UTC. Nonshared previews are counted by unique CVE, including unsuccessful jobs. The same CVE has a separate three-attempt daily limit. Deferred automatic matches can wait until the next UTC day. Waiting matches expire after 30 days. |
+| Daily limit reached | Budget resets at 00:00 UTC. Nonshared previews and stable alert checks are counted by unique CVE, including unsuccessful jobs. The same CVE has a separate three-attempt daily limit. Deferred automatic matches can wait until the next UTC day. Waiting matches expire after 30 days. |
 
 ### Troubleshoot connection stages
 
@@ -279,5 +294,5 @@ Open `/admin/ai-manager/?tab=activity`. Check the daily budget, queue, draft cou
 For isolated regression testing, run the following from `web/` with a disposable PostgreSQL test database. The test suites use synthetic records and mocked provider responses.
 
 ```sh
-python manage.py test dashboards.test_selection dashboards.test_ai dashboards.test_ai_streaming dashboards.test_intelligence
+python manage.py test dashboards.test_selection dashboards.test_ai dashboards.test_ai_streaming dashboards.test_intelligence dashboards.test_stable_language dashboards.test_stable_alerts
 ```

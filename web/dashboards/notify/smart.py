@@ -8,12 +8,14 @@ from dashboards import selection
 from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIRun, AIDraftRule
-from . import auto_email, followups
+from . import auto_email, followups, stable_alerts
 from .models import AutomationMatch, Dispatch, NoticeReview
 
 ACTIONS = {"off": "Dashboard only", "instant": "Immediate facts", "daily": "Daily facts",
            "weekly": "Weekly facts", "ai_instant": "AI · after approval", "ai_daily": "AI · daily report",
-           "ai_weekly": "AI · weekly report", auto_email.ACTION: "AI · automatic email"}
+           "ai_weekly": "AI · weekly report", auto_email.ACTION: "AI · automatic email",
+           stable_alerts.ACTION: "Stable AI · automatic"}
+AUTOMATIC = (auto_email.KIND, stable_alerts.KIND)  # Sent without a per-message review.
 CONDITIONS = {
     "kev": ("New CISA KEV entry", "instant"),
     "critical": ("Critical · 9.0–10", "instant"),
@@ -27,7 +29,7 @@ DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 
 
 def urgent(ticket):
-    return ticket.reason in ("New CISA KEV entry", CONDITIONS["critical"][0])
+    return ticket.reason in ("New CISA KEV entry", CONDITIONS["critical"][0], stable_alerts.ESCALATION)
 
 
 def material(data):
@@ -63,6 +65,10 @@ def decide(route, row, data, keys):
     automatic_band = auto_email.band(data)
     if automatic_band and cfg[automatic_band] == auto_email.ACTION:
         return auto_email.ACTION, CONDITIONS[automatic_band][0]
+    if automatic_band and cfg[automatic_band] == stable_alerts.ACTION:
+        found = stable_alerts.decide(route, data["cve_id"], automatic_band, events)
+        if found:
+            return found
     if "kev" in times and data.get("kev") and (not route.scanned or times["kev"] >= route.scanned or "kev" in events):
         return cfg["kev"], "New CISA KEV entry"
     if events & {"fix", "affected", "score"}:
@@ -75,6 +81,8 @@ def decide(route, row, data, keys):
             return "ai_daily", "Significant change · updated analysis"
     band = {analysis.CRITICAL:"critical", analysis.HIGH:"high", analysis.MEDIUM:"medium",
             analysis.LOW:"low"}.get(severity, "unknown")
+    if cfg[band] == stable_alerts.ACTION:
+        return "off", stable_alerts.REPEAT
     return cfg[band], CONDITIONS[band][0]
 
 
@@ -156,6 +164,8 @@ def reassign(job):
     """Promote a surviving factual match only before the first attempted submission."""
     from django.db import transaction
     from .jobs import eligible, assignee, fingerprint, administer
+    if job.kind == stable_alerts.KIND:
+        return stable_alerts.reassign(job)
     if job.kind == auto_email.KIND or not job.decision_id or job.attempts or job.submitted or job.review_id or not job.unique_key:
         return
     with transaction.atomic():
@@ -200,8 +210,10 @@ def scan(route, start, end):
         ai = action.startswith("ai_")
         if ai:
             data = analysis.enrich(row.cve)
+        stable = action == stable_alerts.ACTION
+        proof = stable_alerts.evidence(row.cve) if stable else contract.digest(data if ai else material(data))
         ticket = route.decisions.create(revision=route.revision, cve_id=cid, event=row.latest,
-            evidence=contract.digest(data if ai else material(data)), action=action, reason=reason,
+            evidence=proof, action=action, reason=reason,
             state="dashboard" if action=="off" else "waiting")
         if cid in last:
             history.filter(cve_id=cid, event__lt=row.latest, state="waiting").update(state="superseded")
@@ -214,10 +226,12 @@ def scan(route, start, end):
         if action == "patch" and followups.covers(route, cid):
             ticket.state = "duplicate"
             ticket.save(update_fields=["state", "updated_at"])
-        elif action != "off" and not action.startswith("ai_"):
+        elif action != "off" and not ai and not stable:
             queue(ticket, data, matched)
     if auto_email.enabled(route):
         auto_email.collect(route)
+    if stable_alerts.enabled(route):
+        stable_alerts.collect(route)
     # Revisit pending summaries independently of the overlapping event scan.
     if route.automation["fallback"]:
         pending = route.decisions.filter(revision=route.revision, state="waiting",
@@ -233,7 +247,8 @@ def scan(route, start, end):
             ticket.save(update_fields=["state","updated_at"])
 
 
-def current(ticket, route):
+def latest(ticket, route):
+    """The project event behind a decision, if it is still the newest one in scope."""
     from .jobs import subscription_keys
     end = now()
     if (ticket.route_id != route.pk or ticket.revision != route.revision or ticket.event < route.starts
@@ -243,7 +258,11 @@ def current(ticket, route):
     if not result.rows or result.rows[0].latest != ticket.event:
         raise Canceled("No longer the latest qualifying project event.")
     row = result.rows[0]
-    keys = subscription_keys(route).intersection(selection.strings(row.cve.vendors))
+    return row, subscription_keys(route).intersection(selection.strings(row.cve.vendors))
+
+
+def current(ticket, route):
+    row, keys = latest(ticket, route)
     ai = ticket.action.startswith("ai_")
     data = analysis.enrich(row.cve) if ai else contract.evidence(row.cve)
     if not keys or contract.digest(data if ai else material(data)) != ticket.evidence:

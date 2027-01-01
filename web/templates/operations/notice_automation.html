@@ -1,4 +1,4 @@
-<header class="op-line">
+{% load nightwatch_ui %}<header class="op-line">
  <div><h2>Intelligent automation</h2><p>Choose how each project handles new CVEs. Preview the last 7 or 30 days before activating a destination.</p></div>
  <a href="{% url 'selection' %}">Smart CVE selection →</a>
 </header>
@@ -11,22 +11,28 @@
    <div class="op-line"><h3>{% if editing_auto %}Edit rule{% else %}Rule builder{% endif %}</h3><span class="ai-status">Preview first</span></div>
    <p><a href="?tab=automation&amp;preset=high-email{% if chosen %}&amp;project={{ chosen.pk }}{% endif %}">Use High + Critical AI email preset</a>
    <small>Choose a project and verified SMTP recipient. This preset sends validated Persian summaries automatically for High and Critical CVEs only. All other severity levels stay on the dashboard.</small></p>
+   <p><a href="?tab=automation&amp;preset=stable{% if chosen %}&amp;project={{ chosen.pk }}{% endif %}">Use High + Critical stable alert preset</a>
+   <small>Fixed Persian wording for {% channel "smtp" %}, {% channel "telegram" %} or {% channel "bale" %}. Each recipient needs its own rule and confirmation.</small></p>
+   {% if copying_auto %}<p class="ai-note">Settings copied from {{ copying_auto.project.name }} · {{ copying_auto.recipient }}. Choose another recipient, then preview and confirm.</p>{% endif %}
    {{ auto_form.non_field_errors }}
    {% for field in auto_form %}
     {% if field.name == "kev" %}<hr><h3>Event and severity</h3><small>Automatic email for High or Critical takes precedence for that severity, including new KEV listings. Other CVEs follow KEV, update and severity rules in order.</small>{% endif %}
     {% if field.name == "patch" %}<hr><h3>Updates and review</h3>{% endif %}
+    {% if field.name == "stable_escalate" %}<hr><h3>Stable alert limits</h3><small>Used only when High or Critical is set to Stable AI. A CVE is sent once per address, even if its wording or model changes later.</small>{% endif %}
     {% if field.name == "followup" %}<hr><h3>Official fixes after an alert</h3><small>A recipient can receive one follow-up when a publisher confirms a fix within 30 days of an accepted alert. The setting is off by default. Quiet hours always apply.</small>{% endif %}
     {% if field.name == "timezone" %}<hr><h3>Delivery window</h3>{% endif %}
-    {% if field.name == "project" or field.name == "kev" or field.name == "followup" or field.name == "timezone" %}<div class="ai-pair">{% endif %}
+    {% if field.name == "project" or field.name == "kev" or field.name == "stable_cap" or field.name == "followup" or field.name == "timezone" %}<div class="ai-pair">{% endif %}
     <div>{{ field.errors }}{% if field.field.widget.input_type == "checkbox" %}<label>{{ field }} {{ field.label }}</label>
     {% else %}{{ field.label_tag }} {{ field }}{% endif %}
     {% if field.name == "recipient" %}<small>Optional for simulation. <a href="?tab=channels">Verify a recipient</a> for delivery.</small>{% endif %}
     {% if field.name == "fallback" %}<small>Fallback applies only to reviewed AI actions. Automatic email never substitutes a facts-only message.</small>{% endif %}
+    {% if field.name == "stable_cap" %}<small>Extra alerts wait for the next day unless they expire.</small>{% endif %}
+    {% if field.name == "stable_hours" %}<small>An alert that could not be sent in time is withheld, never sent late.</small>{% endif %}
     {% if field.name == "followup" %}<small>A correction is sent if the publisher no longer confirms a fix you were told about.</small>{% endif %}
     {% if field.name == "followup_releases" %}<small>Optional. Separate names with commas. Leave blank for every product and release.</small>{% endif %}
     {% if field.name == "followup_cap" %}<small>Extra messages wait for the next day. Corrections are not limited.</small>{% endif %}
     {% if field.name == "quiet_end" %}<small>Leave both quiet hours blank to deliver at any time.</small>{% endif %}</div>
-    {% if field.name == "recipient" or field.name == "unknown" or field.name == "followup_cap" or field.name == "quiet_end" %}</div>{% endif %}
+    {% if field.name == "recipient" or field.name == "unknown" or field.name == "stable_hours" or field.name == "followup_cap" or field.name == "quiet_end" %}</div>{% endif %}
    {% endfor %}
    <button name="action" value="preview_auto" formnovalidate>Preview last 7 days</button>
    <button name="action" value="preview_month" formnovalidate>Preview last 30 days</button>
@@ -42,8 +48,10 @@
   <p>{{ selection_summary }}</p>
   <small>Simulation only. Each count represents CVEs before delivery batching. No messages or AI calls were made.</small>
   <dl class="ai-stats">{% for name,count in auto_counts %}<div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>{% empty %}<p>No matches in this period.</p>{% endfor %}</dl>
-  <p>{{ auto_target|default:"No recipient" }}{% if auto_reviewer %} · Review by {{ auto_reviewer.get_username }}{% if auto_backup %} or {{ auto_backup.get_username }}{% endif %}{% endif %}</p>
+  <p>{% if auto_target %}{% channel auto_target.channel.provider %} · {% endif %}{{ auto_target|default:"No recipient" }}{% if auto_reviewer %} · Review by {{ auto_reviewer.get_username }}{% if auto_backup %} or {{ auto_backup.get_username }}{% endif %}{% endif %}</p>
   {% if auto_email %}<p>Automatic email is queued after AI validation. Quiet hours still apply unless you enable an applicable exception.</p>{% endif %}
+  {% if auto_stable %}{% include "operations/stable_preview.html" %}{% endif %}
+  {% for o in auto_overlap %}<p class="ai-note">{% if o.blocking %}Overlap · {% else %}Same address · {% endif %}{{ o.rule.project.name }} · {{ o.rule.recipient.alias }} · {% channel o.rule.recipient.channel.provider %} · {% if o.stable %}Stable AI{% elif o.legacy %}Automatic AI email{% else %}{{ o.rule.get_mode_display }}{% endif %}{% if not o.blocking %}<small>A CVE that matches both rules is sent once as an automatic AI alert. Factual and reviewed messages stay separate.</small>{% endif %}</p>{% endfor %}
   {% if auto_follow_rule %}<h4>Official fixes after an alert</h4>
    <p>{{ auto_follow_rule.mode }} · {{ auto_follow_rule.severity }}{% if auto_follow_rule.releases %} · {{ auto_follow_rule.releases }}{% endif %} · Up to {{ auto_follow_rule.cap }} message{{ auto_follow_rule.cap|pluralize }} a day</p>
    {% if auto_follow %}<small>Based on alerts this recipient already received and the publishers' current data. Nothing was sent.</small>
@@ -58,6 +66,7 @@
    <input type="hidden" name="preview_token" value="{{ token }}" form="automation-config">
    {% if existing %}<p class="ai-note">This replaces the existing automation rule for this project and recipient and cancels its pending messages.</p>{% endif %}
    {% if auto_email %}<p class="ai-note"><label><input type="checkbox" required name="authorize_email" value="yes" form="automation-config"> Send validated AI summaries for the selected High or Critical levels by SMTP without individual approval.</label><small>Conflicting evidence or output requiring review will stop delivery. Check Recent decisions for withheld items.</small></p>{% endif %}
+   {% if auto_stable %}<p class="ai-note"><label><input type="checkbox" required name="authorize_stable" value="yes" form="automation-config"> Send stable AI alerts for the selected levels to {{ auto_target.alias }} ({{ auto_target.masked }}) by {{ auto_target.channel.get_provider_display }} without individual approval.</label><small>This covers only this recipient. A change to the model, wording, recipient or limits needs a new confirmation.</small></p>{% endif %}
    {% if auto_follow_rule %}<p class="ai-note"><label><input type="checkbox" required name="authorize_followup" value="yes" form="automation-config"> Send follow-ups about official fixes to this recipient without individual approval.</label><small>Includes corrections when a fix is no longer confirmed. Only fixes confirmed after activation are sent.</small></p>{% endif %}
    <p><label><input type="checkbox" name="authorize" value="yes" form="automation-config"> Authorize this recipient for new events only</label></p>
    <button name="action" value="save_auto" form="automation-config">Confirm and enable</button>
@@ -80,23 +89,26 @@
  <article class="op-box"><div class="op-line"><h3>Saved rules</h3><a href="?tab=automation">New rule</a></div>
  {% for r in smart_rules %}
   <div class="op-line"><h4>{{ r.project.name }}</h4><b class="ai-status">{% if r.active %}Active{% else %}Paused{% endif %}</b></div>
-  <p>{{ r.recipient }}<small>{{ r.timezone }} · {{ r.daily_at|time:"H:i" }}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% if r.backup %} · Backup {{ r.backup.get_username }}{% endif %}{% endif %}</small>
+  <p>{% channel r.recipient.channel.provider %} · {{ r.recipient }}<small>{{ r.timezone }} · {{ r.daily_at|time:"H:i" }}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% if r.backup %} · Backup {{ r.backup.get_username }}{% endif %}{% endif %}</small>
    {% if r.automation.smtp_consent %}<small>Automatic AI email{% if r.automation.critical == "ai_auto_email" %} · Critical{% endif %}{% if r.automation.high == "ai_auto_email" %} · High{% endif %}</small>{% endif %}
+   {% if r.automation.stable_consent %}<small>Stable AI alerts{% if r.automation.critical == "stable" %} · Critical{% endif %}{% if r.automation.high == "stable" %} · High{% endif %} · Up to {{ r.automation.stable_cap }} a day{% if r.automation.stable_escalate %} · One escalation{% endif %}</small>{% endif %}
    {% if r.automation.followup %}<small>Official fix follow-ups{% if r.automation.followup == "changes" %} · Including later changes{% endif %}</small>{% endif %}
    <small>{% if r.scanned %}Checked {{ r.scanned|timesince }} ago{% else %}Awaiting scan{% endif %}</small></p>
   {% if admin and r.project in manageable %}
    <form method="post">{% include 'operations/notice_fields.html' %}
     {% if not r.active %}{% include 'operations/notice_backlog.html' %}{% endif %}
     <div class="op-line">{% if r.active %}<button name="action" value="pause_rule">Pause rule</button>{% else %}<button name="action" value="resume_rule">Resume rule</button>{% endif %}
-    <a href="?tab=automation&amp;edit={{ r.pk }}">Edit and preview</a></div></form>
+    <a href="?tab=automation&amp;edit={{ r.pk }}">Edit and preview</a>
+    <a href="?tab=automation&amp;copy={{ r.pk }}">Use for another recipient</a></div></form>
   {% endif %}
  {% empty %}<p>No automation rules yet. Preview a project without connecting a provider.</p>{% endfor %}
  </article>
  <article class="op-box"><div class="op-line"><h3>Recent decisions</h3><a href="?tab=review">Review →</a></div>
  {% for item in decisions %}
   <p><a href="{% url 'cve' item.cve_id %}">{{ item.cve_id }}</a> · {{ item.get_action_label }}
-  <small>{{ item.route.project.name }} · {{ item.route.recipient.alias }} · {{ item.reason }}</small>
-  <small>{{ item.event|date:"d M H:i T" }} · {% with delivery=item.deliveries.all.0 %}{% if delivery and item.state != "waiting" %}{{ delivery.get_state_display }}{% else %}{{ item.state|capfirst }}{% endif %}{% endwith %}{% if item.state == "withheld" %} · Check AI Manager for evidence, validation or approval requirements{% elif item.state != "dashboard" %} · <a href="?tab=history&amp;cve={{ item.cve_id }}">History</a>{% endif %}</small></p>
+  <small>{{ item.route.project.name }} · {% channel item.route.recipient.channel.provider item.route.recipient.alias %} · {{ item.reason }}</small>
+  {% if item.note %}<small>{{ item.note }}</small>{% endif %}
+  <small>{{ item.event|date:"d M H:i T" }} · {% with delivery=item.deliveries.all.0 %}{% if delivery and item.state != "waiting" %}{{ delivery.get_state_display }}{% else %}{{ item.state|capfirst }}{% endif %}{% endwith %}{% if item.state == "withheld" and not item.note %} · Check AI Manager for evidence, validation or approval requirements{% elif item.state != "dashboard" and item.state != "withheld" %} · <a href="?tab=history&amp;cve={{ item.cve_id }}">History</a>{% endif %}</small></p>
  {% empty %}<p>After activation, each decision will show the CVE, the reason and the action taken.</p>{% endfor %}
  </article>
  {% if followups %}<article class="op-box"><div class="op-line"><h3>Official fix decisions</h3><a href="?tab=history">History →</a></div>

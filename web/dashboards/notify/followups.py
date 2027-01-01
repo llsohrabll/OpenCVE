@@ -112,7 +112,8 @@ def retained(old):
     """Keep what is needed to explain day 31, only for rules that opted in."""
     opted = NoticeRoute.objects.filter(project=OuterRef("route__project"), recipient=OuterRef("recipient"),
                                        mode="smart", automation__followup__in=["first", "changes"])
-    return old.exclude(Exists(opted), state="accepted", finished__gte=now()-KEEP)
+    return old.exclude(Exists(opted), state="accepted", finished__gte=now()-KEEP).exclude(
+        kind="stable", finished__gte=now()-KEEP)
 
 
 def recent(route, qs):
@@ -417,6 +418,11 @@ def inspect(job):
     if not match or match.action != SEND:
         raise Outdated(match)
     entries = [i["entry"] for i in match.items]
+    if job.kind == RETRACTION:
+        from .stable_alerts import correction
+        approved = correction(job, entries, [i["feed"] for i in match.items])
+        if approved:
+            return dict(match.data, notice=job.kind, told=True, payload=approved), None
     return dict(match.data, notice=job.kind, told=True, changed=all(i.get("change") for i in match.items),
                 remedies=dict(entries=entries[:briefing.LIMIT], more=max(len(entries)-briefing.LIMIT, 0),
                               outdated=False, unconfirmed="", retracted=job.kind == RETRACTION)), None

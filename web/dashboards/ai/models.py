@@ -28,6 +28,8 @@ class AIEndpoint(BaseModel):
     prompt_version = models.PositiveIntegerField(default=1)
     failures = models.PositiveIntegerField(default=0)
     recover_at = models.DateTimeField(null=True)
+    # The activated stable profile. It lists IDs and digests, never a prompt or a key.
+    stable = models.JSONField(default=dict, blank=True)
 
     @property
     def authority(self):
@@ -65,6 +67,7 @@ class AIRun(BaseModel):
         RECOVERY = "recovery", "Recovery check"
         PREVIEW = "preview", "Private preview"
         CONFIG = "config", "Settings"
+        STABLE = "stable", "Stable alert check"
 
     endpoint = models.ForeignKey(AIEndpoint, on_delete=models.CASCADE, related_name="runs")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
@@ -81,6 +84,7 @@ class AIRun(BaseModel):
     evidence_hash = models.CharField(max_length=64, blank=True)
     policy_revision = models.PositiveIntegerField(null=True)
     draft = models.JSONField(default=dict)
+    facts = models.JSONField(default=dict, blank=True)
     origin = models.CharField(max_length=12, default="manual")
     material_hash = models.CharField(max_length=64, blank=True, db_index=True)
     usage = models.JSONField(default=dict, blank=True)
@@ -123,3 +127,42 @@ class AIDraftMatch(BaseModel):
             models.UniqueConstraint(fields=["rule", "cve_id", "event"], name="ai_distinct_match"),
         ]
         indexes = [models.Index(fields=["state", "deferred_until"], name="ai_match_backlog")]
+
+
+class StableReview(BaseModel):
+    """One person's latest verdict on the exact wording, rules and examples behind a profile digest."""
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    profile = models.CharField(max_length=64)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    approved = models.BooleanField(default=False)
+    note = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["organization", "profile", "reviewer"], name="stable_one_verdict")]
+
+
+class StableCheck(BaseModel):
+    """Frozen examples sent to one or two model configurations. Never sends a notification."""
+    class State(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        PASSED = "passed", "Passed"
+        FAILED = "failed", "Differences found"
+        CANCELED = "canceled", "Canceled"
+
+    endpoint = models.ForeignKey(AIEndpoint, on_delete=models.CASCADE, related_name="stable_checks")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    state = models.CharField(max_length=12, choices=State.choices, default=State.QUEUED)
+    revision = models.PositiveIntegerField()
+    profile = models.CharField(max_length=64)
+    # One entry per model: role, model, response_model and the configuration digest it was tested with.
+    targets = models.JSONField(default=list)
+    rounds = models.PositiveSmallIntegerField(default=3)
+    results = models.JSONField(default=list)
+    note = models.CharField(max_length=180, blank=True)
+    rejected = models.BooleanField(default=False)
+    finished_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["endpoint"], condition=models.Q(state__in=["queued", "running"]),
+                                               name="stable_one_check")]

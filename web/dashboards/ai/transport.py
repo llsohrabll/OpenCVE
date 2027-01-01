@@ -51,6 +51,12 @@ def signature(ep):
                    digest(os.environ.get("AI_SECRET_KEY", ""))])
 
 
+def configuration(ep):
+    """What decides a model's answers. A saved revision, token or limit is not part of it."""
+    return digest([destination(ep), ep.model, ep.response_model or ep.model, ep.reasoning_effort,
+                   os.environ.get("AI_DESTINATIONS", ""), digest(ca().hex())])
+
+
 def encrypt(ep, token):
     if not re.fullmatch(r"[!-~]{1,2048}", token):
         raise Failure("Enter a token without spaces or a Bearer prefix.")
@@ -204,6 +210,38 @@ def request(ep, body, progress, guard):
         raise Failure(STAGES[stage] + " connection failed.") from None
 
 
+def ask(ep, prompt, record, progress, guard):
+    """Make one chat request and return the complete message text. Never retried here."""
+    body = {"model": ep.model, "stream": True, "stream_options": {"include_usage": True}, "messages": [
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": dump(record)},
+    ]}
+    if ep.reasoning_effort:
+        body["reasoning_effort"] = ep.reasoning_effort
+    calls = getattr(progress, "calls", None)
+    if isinstance(calls, list):
+        calls.append(None)
+    data = request(ep, body, progress, guard)
+    usage = data.get("usage")
+    if isinstance(calls, list) and isinstance(usage, dict):
+        pair = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
+        if all(type(x) is int and 0 <= x < 10**9 for x in pair):
+            calls[-1] = pair
+    progress(3, "Chat API accepted request")
+    try:
+        if data.get("model") != (ep.response_model or ep.model):
+            raise Failure("Response model does not match the configured ID.")
+        choice = data["choices"][0]
+        if choice.get("finish_reason") not in (None, "stop"):
+            raise Failure("Model stopped before producing a complete draft.")
+        message = choice["message"]
+        if message.get("tool_calls") or message.get("function_call") or message.get("refusal"):
+            raise Failure("Unexpected tool call.")
+        return message["content"]
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise Failure("Invalid chat response format.") from None
+
+
 def execute(ep, prompt, record, progress, guard):
     if record is None:
         data = request(ep, None, progress, guard)
@@ -213,33 +251,10 @@ def execute(ep, prompt, record, progress, guard):
             raise Failure("Model ID missing from the list. Verify its exact name.")
         progress(3, "Model listed. Run a sample to verify generation.")
         return {}
-    body = {"model": ep.model, "stream": True, "stream_options": {"include_usage": True}, "messages": [
-        {"role": "system", "content": prompt},
-        {"role": "user", "content": dump(record)},
-    ]}
-    if ep.reasoning_effort:
-        body["reasoning_effort"] = ep.reasoning_effort
     for attempt in range(2):
-        calls = getattr(progress, "calls", None)
-        if isinstance(calls, list):
-            calls.append(None)
-        data = request(ep, body, progress, guard)
-        usage = data.get("usage")
-        if isinstance(calls, list) and isinstance(usage, dict):
-            pair = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
-            if all(type(x) is int and 0 <= x < 10**9 for x in pair):
-                calls[-1] = pair
-        progress(3, "Chat API accepted request")
+        content = ask(ep, prompt, record, progress, guard)
         try:
-            if data.get("model") != (ep.response_model or ep.model):
-                raise Failure("Response model does not match the configured ID.")
-            choice = data["choices"][0]
-            if choice.get("finish_reason") not in (None, "stop"):
-                raise Failure("Model stopped before producing a complete draft.")
-            message = choice["message"]
-            if message.get("tool_calls") or message.get("function_call") or message.get("refusal"):
-                raise Failure("Unexpected tool call.")
-            result = validate(message["content"], record)
+            result = validate(content, record)
             if prompt.strip() == DEFAULT_PROMPT and "analysis_fa" in result:
                 sections = [result[k] for k in FIELDS[1:4]] + result["actions_fa"] + result["uncertainties_fa"]
                 if (len(result["actions_fa"]) != 1 or len(result["analysis_fa"].split()) > 120

@@ -1,7 +1,10 @@
 """Presentation helpers. Use only database fields already fetched by OpenCVE."""
 from collections import defaultdict
 from django import template
+from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from cves.constants import PRODUCT_SEPARATOR
+from dashboards.ai.stable_fa import CHANNELS as NAMES
 from dashboards.public_overview import rating, name_for
 
 register = template.Library()
@@ -63,3 +66,30 @@ def nw_products(cve):
         groups.append({"key": vendor, "name": name_for(vendor), "entries": entries,
                        "more": max(len(entries)-2, 0)})
     return groups
+
+
+# Neutral outlines drawn for Nightwatch on a 24-unit grid. No provider artwork or remote file is used.
+# The full name always follows the symbol, so a missing or unknown symbol never hides a destination.
+SYMBOLS = {
+    "smtp": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6.5L20.5 7"/>',
+    "telegram": '<path d="M21 3.5 2.8 10.6l6.4 2.5L21 3.5Z"/><path d="m21 3.5-4.2 16-7.6-6.4v6.4l3-3.9"/>',
+    "bale": '<path d="M12 4c5 0 9 3.3 9 7.5S17 19 12 19c-1 0-2-.1-2.9-.4L4 21l1.3-4.2C3.9 15.4 3 13.6 3 11.5 3 7.3 7 4 12 4Z"/><path d="m8.5 11.5 2.5 2.5 4.5-4.5"/>',
+    "element": '<path d="M8 3H4v18h4M16 3h4v18h-4"/><path d="M8.5 15v-4.5M12 15v-3.5a1.8 1.8 0 0 0-3.5 0M15.5 15v-3.5a1.8 1.8 0 0 0-3.5 0"/>',
+}
+FALLBACK = '<path d="M4 5h16v11H9l-5 4V5Z"/>'
+
+
+@register.filter
+def at(values, index):
+    """The heading of a report column."""
+    return values[index] if index < len(values) else ""
+
+
+@register.simple_tag
+def channel(provider, text=""):
+    """A decorative symbol followed by the visible provider name."""
+    name = NAMES.get(provider) or str(provider or "Message").capitalize()
+    return format_html('<span data-channel="{}">'
+                       '<svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" '
+                       'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+                       'style="vertical-align:-.2em;margin-inline-end:.4em">{}</svg><span>{}</span></span>', provider, mark_safe(SYMBOLS.get(provider, FALLBACK)), text or name)

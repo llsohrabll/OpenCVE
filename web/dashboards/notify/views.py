@@ -65,10 +65,10 @@ def health_rows(org):
     for kind, title in PROVIDERS.items():
         found = [c for c in channels if c.provider == kind]
         if not found:
-            rows.append(dict(title=title, state="Not configured", level="unknown"))
+            rows.append(dict(provider=kind, title=title, state="Not configured", level="unknown"))
         for c in found:
             state = status(c)
-            rows.append(dict(title=title, alias=c.name, state=state, checked=c.checked, detail=c.detail,
+            rows.append(dict(provider=kind, title=title, alias=c.name, state=state, checked=c.checked, detail=c.detail,
                              success=c.success, ms=c.latency, enabled=c.recipients.filter(enabled=True).count(),
                              level={"Available":"healthy","Unavailable":"critical","Stale":"warning"}.get(state,"unknown")))
     pulse = NoticePulse.objects.first()

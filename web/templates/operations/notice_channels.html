@@ -1,8 +1,8 @@
-<div class="ai-layout">
+{% load nightwatch_ui %}<div class="ai-layout">
  <div class="ai-stack">
  {% if channel_form %}
  <article class="op-box">
-  <div class="op-line"><h2>{{ editing.get_provider_display }} connection</h2><a href="?tab=channels">Close</a></div>
+  <div class="op-line"><h2>{% channel editing.provider %} connection</h2><a href="?tab=channels">Close</a></div>
   {% if editing.provider == "smtp" %}<p>Use the relay hostname on the TLS certificate. For an internal relay also enter its destination IP. Ask the mail administrator to allow the notification worker’s outgoing IP.</p>
   <div id="relay-guidance" class="ai-note"><b>Anonymous relay</b> · No AD account needed. Confirm the port, TLS mode and allowed From address with the mail team. Port 25 with STARTTLS is a starting point. Plain SMTP is disabled.</div>
   {% else %}<p>Enter the Bot Token issued by {{ editing.get_provider_display }}. You’ll choose the chat after checking the bot’s identity.</p>{% endif %}
@@ -42,13 +42,13 @@
   <div class="op-line"><h2>Connections</h2><a href="{% if selected %}?channel={{ selected.pk }}{% else %}?tab=channels{% endif %}">Refresh status</a></div>
   <p>Choose a channel to set up a new connection. Only verified recipients can receive alerts.</p>
   {% for key,title in providers.items %}
-  <div class="op-line"><h3>{{ title }}</h3>{% if key != "smtp" or site_admin %}<span>{% if key == 'smtp' %}<a href="?add=smtp&amp;relay=1">+ Anonymous relay</a> · {% endif %}<a href="?add={{ key }}">+ Add connection</a></span>{% else %}<small>Site administrator required</small>{% endif %}</div>
+  <div class="op-line"><h3>{% channel key %}</h3>{% if key != "smtp" or site_admin %}<span>{% if key == 'smtp' %}<a href="?add=smtp&amp;relay=1">+ Anonymous relay</a> · {% endif %}<a href="?add={{ key }}">+ Add connection</a></span>{% else %}<small>Site administrator required</small>{% endif %}</div>
   {% for row in notification_rows %}{% if row.title == title %}<p>{{ row.alias|default:"" }}{% if row.alias %} · {% endif %}{{ row.state }}{% if row.alias %} · {{ row.enabled }} enabled{% endif %}</p>{% endif %}{% endfor %}
   {% endfor %}
  </article>
  {% for c in channels %}{% if c.manage and not selected or c.manage and selected == c %}
  <article class="op-box"><div class="op-line"><h2>{{ c.name }}</h2><span class="ai-status">{{ c.status_label }}</span></div>
-  <p>{{ c.get_provider_display }}{% if c.config.auth == 'relay' %} · Anonymous relay · {{ c.config.security|upper }} · {{ c.config.port }}{% endif %}{% if c.identity %} · {{ c.identity }}{% endif %} · <a href="?channel={{ c.pk }}&amp;edit=1">Edit or replace secret</a></p>
+  <p>{% channel c.provider %}{% if c.config.auth == 'relay' %} · Anonymous relay · {{ c.config.security|upper }} · {{ c.config.port }}{% endif %}{% if c.identity %} · {{ c.identity }}{% endif %} · <a href="?channel={{ c.pk }}&amp;edit=1">Edit or replace secret</a></p>
   {% if c.checked %}<p>{{ c.detail }} · {{ c.latency }} ms · {{ c.checked|timesince }} ago</p>{% endif %}
   {% if c.last %}<small>Latest {{ c.last.kind }} · {{ c.last.get_state_display }} · {{ c.last.note }}</small>{% endif %}
   {% for recipient in c.recipients.all %}<small>{{ recipient.alias }} · {{ recipient.masked }} · {% if recipient.enabled %}Enabled{% elif recipient.verified %}Paused{% else %}Unverified{% endif %}</small>{% endfor %}
@@ -82,7 +82,7 @@
   <ol class="ai-steps">
    <li><span>1</span><div><b>Check the connection</b><small>Verify TLS and authentication or the bot identity. Refresh to see the result.</small></div></li>
    <li><span>2</span><div><b>Verify the destination</b><small>Choose the allowed projects, send a code and enter it here. Enable the recipient when ready.</small></div></li>
-   <li><span>3</span><div><b><a href="?tab=routing">Create a routing rule</a></b><small>Choose factual or reviewed alerts in Routing. For unattended delivery, <a href="?tab=automation&amp;preset=high-email">set up High and Critical AI email</a>.</small></div></li>
+   <li><span>3</span><div><b><a href="?tab=routing">Create a routing rule</a></b><small>Choose factual or reviewed alerts in Routing. For unattended delivery, <a href="?tab=automation&amp;preset=high-email">set up High and Critical AI email</a> or <a href="?tab=automation&amp;preset=stable">stable alerts for any channel</a>.</small></div></li>
   </ol>
   {% include 'operations/notice_mail.html' %}
  </article>

@@ -6,7 +6,7 @@ from django import forms
 from django.core.validators import validate_email
 
 from dashboards.ai import transport
-from . import followups, providers, smart
+from . import followups, providers, smart, stable_alerts
 from .models import MODES, PRIORITIES
 
 
@@ -172,6 +172,12 @@ class AutomationForm(RouteForm):
         widget=forms.TextInput(attrs={"placeholder": "Windows 11, bookworm"}))
     followup_cap = forms.IntegerField(min_value=1, max_value=50, required=False, initial=followups.CAP,
         label="Follow-up messages per day")
+    stable_escalate = forms.BooleanField(required=False,
+        label="Send one more alert if a High CVE becomes Critical")
+    stable_cap = forms.IntegerField(min_value=1, max_value=200, required=False, initial=stable_alerts.CAP,
+        label="Stable alerts per day")
+    stable_hours = forms.IntegerField(min_value=1, max_value=168, required=False, initial=stable_alerts.HOURS,
+        label="Stop trying after (hours)")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -184,10 +190,10 @@ class AutomationForm(RouteForm):
         self.fields["quiet_end"].label = "Quiet hours end"
         for key, (label, initial) in smart.CONDITIONS.items():
             choices = {action: title for action, title in smart.ACTIONS.items()
-                       if action != smart.auto_email.ACTION or key in smart.auto_email.BANDS}
+                       if action not in (smart.auto_email.ACTION, stable_alerts.ACTION) or key in smart.auto_email.BANDS}
             self.fields[key] = forms.ChoiceField(label=label, choices=choices, initial=initial)
         self.order_fields(["project", "recipient", *smart.CONDITIONS, "patch", "updates", "reviewer", "backup",
-                           "fallback", *followups.OPTIONS, "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])
+                           "fallback", *stable_alerts.OPTIONS, *followups.OPTIONS, "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])
 
     def followup_options(self):
         """Rules without follow-ups keep the exact stored shape they had before this option existed."""
@@ -197,3 +203,17 @@ class AutomationForm(RouteForm):
         return dict(followup=v["followup"], followup_severity=v["followup_severity"] or "high",
                     followup_releases=", ".join(filter(None, map(str.strip, v["followup_releases"].split(",")))),
                     followup_cap=v["followup_cap"] or followups.CAP)
+
+    def clean(self):
+        data = super().clean()
+        if {data.get(k) for k in stable_alerts.BANDS} == {stable_alerts.ACTION, smart.auto_email.ACTION}:
+            raise forms.ValidationError("Use either stable alerts or automatic email in one rule, not both.")
+        return data
+
+    def stable_options(self):
+        """Stored only when a rule uses stable alerts, so every other rule keeps its exact shape."""
+        v = self.cleaned_data
+        if stable_alerts.ACTION not in (v["critical"], v["high"]):
+            return {}
+        return dict(stable_escalate=v["stable_escalate"], stable_cap=v["stable_cap"] or stable_alerts.CAP,
+                    stable_hours=v["stable_hours"] or stable_alerts.HOURS)

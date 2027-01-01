@@ -123,7 +123,7 @@
 <td><a href="?{{ query }}&amp;detail=routes&amp;filter=shared{% if not forloop.last %}&amp;scenario={{ row.name|urlencode }}{% endif %}#records">{{ row.shared }}</a></td>
 <td><a href="?{{ query }}&amp;detail=routes&amp;filter=review{% if not forloop.last %}&amp;scenario={{ row.name|urlencode }}{% endif %}#records">{{ row.reviews }}</a></td></tr>{% endfor %}</tbody></table></div>
 <details><summary>All stages, exclusions and quiet hours</summary>{% include "operations/report_table.html" with t=tables.forecast rows=tables.forecast.rows %}</details>
-<p>Combined removes duplicate deliveries. Review counts exclude automatic AI emails, which remain pending until validation passes. The forecast groups up to 20 email or 3 chat items per route and window. Ready includes facts and verified queued approvals. The last column assumes timely approval of available drafts.</p>
+<p>Combined removes duplicate deliveries. Review counts exclude automatic AI messages, which remain pending until validation passes. The forecast groups up to 20 email or 3 chat items per route and window. Ready includes facts and verified queued approvals. The last column assumes timely approval of available drafts.</p>
 <p>Remaining daily AI quota · {{ quota|default_if_none:"Unknown" }}. A late approval moves to the next eligible cutoff. All cutoffs use the current clock.</p>
 {% if legacy %}<p role="status">Legacy actions are also enabled. Check for duplicate notifications before activating a rule.</p>{% endif %}
 <nav class="jump"><a href="?{{ query }}&amp;detail=routes#records">CVE decisions →</a><a href="?{{ query }}&amp;detail=schedule#records">Reviewer workload &amp; cutoffs →</a><a href="?{{ query }}&amp;detail=waiting#records">{{ waiting }} pending now{% if oldest %} · since {{ oldest|date:"d M H:i" }}{% endif %}</a></nav>
@@ -136,6 +136,8 @@
 <p>Refresh is the first successful local KB processing completion observed after the source event. Missing timestamps and older message IDs are excluded from measured samples. Raw delivery records expire after 30 days. Archived UTC completion days are reported separately.</p>
 <h3>AI activity &amp; estimated cost</h3>
 {% include "operations/report_table.html" with t=tables.activity rows=tables.activity.rows %}
+{% if tables.stable.rows %}<h3>Stable alert checks</h3>{% include "operations/report_table.html" with t=tables.stable rows=tables.stable.rows %}
+<p>Withheld means the model's answer did not match the evidence, so nothing was sent. It is not a delivery failure.</p>{% endif %}
 <p>Shared drafts consume no additional generation. Estimates use measured input and output tokens with the effective UTC price. Unpriced runs are excluded. Samples are separate and only visible in an organization-wide admin report.</p>
 <div class="jump"><a href="?{{ query }}&amp;detail=runs#records">Generation records →</a><a href="?{{ query }}&amp;detail=deferred#records">Deferred requests →</a></div>
 {% if can_price %}<details {% if form.errors %}open{% endif %}><summary>Manage prices per million tokens</summary>

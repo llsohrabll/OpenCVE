@@ -4,7 +4,7 @@ from django.db.models import Exists, OuterRef
 from dashboards.ai import analysis, automatic, contract
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIDraftMatch, AIDraftRule
-from .models import NoticeReview
+from .models import Dispatch as NoticeJob, NoticeReview
 
 KIND = "auto_email"
 ACTION = "ai_" + KIND
@@ -78,7 +78,7 @@ def result(ticket, record):
 
 def collect(route):
     """Pick up finished AI work independently of the overlapping event window."""
-    from . import jobs, smart
+    from . import jobs, smart, stable_alerts
     complete = AIDraftMatch.objects.filter(rule__project=route.project,
         cve_id=OuterRef("cve_id"), event=OuterRef("event")).exclude(state="waiting").exclude(
         run__state__in=("queued", "running"))
@@ -90,6 +90,11 @@ def collect(route):
         except (Canceled, contract.InvalidOutput):
             ticket.state = "withheld"
         else:
+            if route.recipient_id and NoticeJob.objects.filter(cve_id=ticket.cve_id, kind=stable_alerts.KIND,
+                    state__in=(*stable_alerts.TOLD, *jobs.PENDING), **stable_alerts.same_audience(route.recipient)).exists():
+                ticket.state = "duplicate"
+                ticket.save(update_fields=["state", "updated_at"])
+                continue
             _, created = jobs.enqueue(route, record, matched=keys, decision=ticket, automatic_hash=proof)
             ticket.state = "queued" if created else "duplicate"
         ticket.save(update_fields=["state", "updated_at"])

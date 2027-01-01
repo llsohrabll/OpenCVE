@@ -5,7 +5,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
-from dashboards.ai import automatic
+from dashboards.ai import automatic, profile, stable_jobs
 from dashboards.ai.jobs import process
 
 
@@ -24,8 +24,10 @@ class Command(BaseCommand):
                 automatic.maintain(heartbeat)
                 next_scan = time.monotonic() + 45
             worked = process(heartbeat=heartbeat)
-            if not worked and automatic.next_draft():
+            if not worked and (stable_jobs.queue() or automatic.next_draft()):
                 worked = process(heartbeat=heartbeat)
+            if not worked:
+                worked = profile.step(heartbeat)
             if options["once"]:
                 return
             if not worked:

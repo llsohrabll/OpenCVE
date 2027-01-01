@@ -5,6 +5,7 @@ from decimal import Decimal
 from math import ceil
 from statistics import median
 from django.db.models import Q
+from dashboards.ai.jobs import METERED
 from dashboards.ai.models import AIRun, AIDraftMatch
 from dashboards.notify import auto_email
 from dashboards.notify.models import Dispatch, AutomationMatch, NoticeReview
@@ -73,13 +74,13 @@ def providers(ctx):
 
 def generation(ctx):
     org, ps, ep = ctx["org"],ctx["selected"],ctx["endpoint"]
-    scope = Q(project__in=ps, kind="preview")
+    scope = Q(project__in=ps, kind__in=METERED)
     if ctx["full"] and ctx["admin"]:
         scope |= Q(project=None, kind="sample")
     runs = AIRun.objects.filter(scope, endpoint__organization=org,
         created_at__gte=ctx["start"],created_at__lt=ctx["end"]).select_related("project").order_by("-created_at")
     rates = bounded(ep.modelrate_set.order_by("-effective")) if ep and ctx["admin"] else []
-    totals, amounts = Counter(), Counter()
+    totals, amounts, checks = Counter(), Counter(), Counter()
     rows, elapsed_ms, ids = [],[],set()
     for r in bounded(runs):
         model = r.usage.get("model")
@@ -92,6 +93,8 @@ def generation(ctx):
                 currency, effective = rate.currency, rate.effective
                 cost = (rate.input_per_million*total_in + rate.output_per_million*total_out)/Decimal(1000000)
         sample = r.kind=="sample"
+        if r.kind=="stable":
+            checks[r.state] += 1
         count = len(calls) if calls else (0 if r.origin=="shared" else None)
         if sample:
             totals["samples"] += 1
@@ -109,7 +112,7 @@ def generation(ctx):
                     amounts[currency] += cost
                 elapsed_ms.append(r.elapsed_ms)
         rows.append([r.cve_id or "Sample",r.project.name if r.project_id else "Synthetic", r.created_at,
-                     r.origin,r.state,r.revision,r.prompt_version,r.elapsed_ms,count,total_in,total_out,
+                     r.origin,r.state,r.revision,None if r.kind=="stable" else r.prompt_version,r.elapsed_ms,count,total_in,total_out,
                      cost,currency,effective])
     deferred = AIDraftMatch.objects.filter(rule__project__in=ps, rule__endpoint__organization=org,
         state="waiting",deferred_until__isnull=False,event__gte=ctx["start"],event__lt=ctx["end"]).select_related("rule__project")
@@ -121,6 +124,9 @@ def generation(ctx):
     table(ctx,"activity","AI activity","Real CVEs|Known attempts|Retries|Unmeasured runs|Succeeded|Held|Failed|Shared|Deferred|Samples|Median ms|P95 ms|Measured runs|Priced subtotal|Unpriced runs",
         [[*[totals[k] for k in ("distinct","attempts","retries","unknown","ok","held","failed","shared","deferred")],
          totals["samples"] if ctx["admin"] and ctx["full"] else None,*percentiles(elapsed_ms),ctx["cost"],totals["unpriced"]]])
+    done = checks["ok"]+checks["held"]
+    table(ctx,"stable","Stable alert checks","Passed|Withheld|Withheld %|Failed calls",
+        [[checks["ok"],checks["held"],round(100*checks["held"]/max(done,1),1),checks["failed"]]] if done or checks["failed"] else [])
     table(ctx,"runs","AI requests","CVE|Project|Created|Origin|State|Endpoint rev|Prompt rev|Elapsed ms|Attempts|Input tokens|Output tokens|Estimate|Currency|Rate date UTC",rows)
 
 

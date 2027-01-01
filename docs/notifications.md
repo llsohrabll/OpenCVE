@@ -13,6 +13,7 @@ Open **Settings → Notifications** in the correct organization. The address is 
 | Receive an immediate factual alert or daily digest | [Routing](#routing) |
 | Send critical alerts now and medium alerts weekly | [Automation](#automation) |
 | Send High and Critical summaries automatically | [Automatic AI email](#automatic-ai-email) |
+| Send the same approved Persian text by email, Telegram or Bale | [Stable alerts](#stable-alerts) |
 | Approve a Persian AI summary | [Review](#review) |
 | Check whether a message was accepted | [History](#history) |
 | Stop a send, change credentials or unsubscribe | [Pause, edit and revoke](#pause-edit-and-revoke) |
@@ -66,6 +67,15 @@ Open **Channels** at `?tab=channels`. An administrator sees a worker indicator, 
 2. Enter a recognizable connection name, up to 64 characters. Use one identity per connection. Never put a token in the connection name.
 3. **Save connection** stores the settings locally. **Check connection** makes an external request without posting or sending a message. **Refresh status** to see the result.
 4. Confirm the sender or bot identity. Then **Manage recipients** and verify a single approved destination.
+
+**Channel symbols.** Each channel has a small symbol next to its full name on connections, recipients, rules, previews, History, System health and reports. The symbols are neutral outlines drawn for Nightwatch and stored in `web/cves/templatetags/nightwatch_ui.py`. They are not provider logos, they load nothing from another site and screen readers skip them because the name follows. An unknown channel gets a plain message symbol. To use a provider's own logo, check its usage terms first and record the source and permission here.
+
+| Channel | Symbol | Source |
+| --- | --- | --- |
+| Email · SMTP | Envelope | Drawn for Nightwatch |
+| Telegram | Paper plane | Drawn for Nightwatch |
+| Bale · بله | Speech bubble with a check mark | Drawn for Nightwatch |
+| Element · Matrix | Letter between brackets | Drawn for Nightwatch |
 
 ### Anonymous SMTP relay
 
@@ -200,6 +210,33 @@ For example, an eligible CVE scored 8.3 requests a Persian summary. A score of 9
 
 **When delivery stops.** Unattended mail requires a validated automatic draft with current evidence. A review flag, conflicting evidence, malformed output, a rejected draft for that evidence or a failed AI call prevents automatic delivery. There is no facts-only fallback for this action. Check **Recent decisions** for **Withheld** and inspect AI Manager. For human review use a separate **Approved AI summaries** route. Changes to project consent, subscriptions, the AI configuration or a destination can pause the rule. Verify the affected settings, re-enroll the project when needed and confirm a fresh preview.
 
+### Stable alerts
+
+A stable alert has fixed Persian wording. The model only confirms facts from a closed list, each tied to a source. Nightwatch checks that the answer matches the evidence exactly, then writes every sentence, number, version and link itself. A different model gives the same message or no message. The alert can go to a verified mailbox, Telegram chat or Bale chat, and it is off until you turn it on for each one.
+
+**Before you start.** Two people approve the exact wording, the current model passes the comparison and an administrator activates the profile. See [Output profiles](selection-ai.md#output-profiles). The project also needs an active [enrollment](selection-ai.md#projects).
+
+1. In **Automation**, choose **Use High + Critical stable alert preset**, then select the project and one verified recipient. Both severity rows use **Stable AI · automatic**. Other severities and the new KEV row cannot use it.
+2. Set the limits for this recipient. **Stable alerts per day** is 20 by default, and extra alerts wait for the next day. **Stop trying after** is 72 hours. An alert that is still unsent by then is withheld. **Send one more alert if a High CVE becomes Critical** is off by default and needs score events without a CVSS threshold in Smart CVE selection.
+3. Choose **Preview last 7 days** or **Preview last 30 days**. The preview shows the exact text for this recipient's channel and how many alerts would be sent, withheld or skipped as already sent. It assumes that the model returns the facts in the evidence. It makes no AI or provider request.
+4. Confirm the stable alert permission and the recipient, then choose **Confirm and enable**. To add another mailbox or chat, choose **Use for another recipient** on the saved rule. Each recipient needs its own preview and confirmation.
+
+| Situation | Result |
+| --- | --- |
+| Several recipients for one project | One model check. Each recipient gets its own message, limits, quiet hours and receipt. |
+| Two projects match the same CVE for the same address | One alert. If the first rule loses permission before sending, the other rule can take over. |
+| The wording, model or CVE text changes after an alert | No second alert. Records that prevent a repeat stay for 90 days. |
+| A rule already sends automatic AI email for the same project and address | The new rule is refused. Edit the existing rule to move to stable alerts. |
+| One provider limits or rejects a message | Only that message waits or fails. Another channel never replaces it. |
+| The receipt is unknown | It stays **Uncertain** and is not repeated. [Reconcile](#retry-and-reconcile) it with the recipient. |
+| A reviewer rejected an earlier summary for the CVE | The alert is withheld for that project. |
+| The facts change before sending | Nothing is sent. The same event is checked again with the new facts. |
+| A publisher withdraws a fix that an alert named | With [follow-ups](#follow-up-when-a-fix-is-confirmed-later) on, the recipient gets a correction in the approved wording. |
+
+**When an alert is withheld.** **Recent decisions** shows the reason. Common reasons are an impact or condition that has no approved wording, sources that disagree, an unclear version range, a missing score, a text longer than the chat limit and a product name that Bale would change. There is no facts-only fallback. Three wrong answers in a row pause stable alerts until a new model check passes. Existing rules and reviewed drafts keep working.
+
+Element is shown as a layout only. It cannot be connected or selected in this version.
+
 ### Official fixes in AI emails
 
 When an enabled [vendor feed](level8/official-patches.md#start-the-feeds) covers the CVE, its AI email includes the section «وصله‌ها و پیوندهای رسمی». Each entry gives one product and release, the publisher's status, the fixed version or KB, the restart requirement and links to the publisher. Nightwatch builds this section from stored advisories. The AI service does not write it or supply its links. If no enabled feed covers the CVE, the email keeps its previous layout.
@@ -332,7 +369,7 @@ If evidence sources disagree about versions, save a reviewed edit with the resol
 
 Open **History** at `?tab=history`. **Delivery history** shows the latest 100 matching jobs. Filter by **Project**, **State**, exact **CVE**, partial **Recipient alias** and **Created · UTC**. The date refers to job creation rather than local inbox time. Choose **Clear filters** to start over.
 
-Expand **Activity** to inspect attempts, notes, due time, approval author and revision where available. Connection checks and verification jobs appear for administrators. Check **Review** for editorial decisions that did not queue a delivery.
+Expand **Activity** to inspect attempts, notes, due time, approval author and revision where available. A stable alert also shows the exact message that was prepared for that recipient. Connection checks and verification jobs appear for administrators. Check **Review** for editorial decisions that did not queue a delivery.
 
 | Job state | Interpretation | Next action |
 | --- | --- | --- |
@@ -379,6 +416,8 @@ The **Held deliveries** selector defaults to **Discard held messages**. Choose *
 | Recipient missing from Routing | Verify and enable the recipient. Check its allowed projects, connection pause state, project permissions, unsubscribe status and any disabled legacy email subscription for that address and project. |
 | No matching CVEs | Run the same [selection preview](selection-ai.md#smart-cve-selection). Check the last successful import, selection mode, events, scope and missing scores. Existing history is not replayed for new rules. |
 | No AI draft in Review | Confirm the reviewer assignment, project enrollment, AI budget and current prompt. For automation, look for a waiting decision for the same evidence. Check **AI Manager → Activity**. |
+| A stable alert stays at **Waiting for the AI check** | Check the project enrollment, daily AI limit and **AI Manager → Output profiles**. The AI worker handles one check at a time, with Critical first. |
+| A stable alert rule was paused | The model, wording, enrollment, recipient or limits changed. Check **Output profiles**, then preview and confirm the rule again. |
 | Automation requires a reviewer on a factual pilot | Clear the updated daily analysis option and check each severity row, including new KEV. |
 | Same recipient gets two messages | Compare project actions, basic Routing and Automation. Check whether different modes or schedules intentionally covered the same event. |
 | Vazir is missing in an email | Test the configured public site from the recipient network. Check `/static/mailfonts/v16.1.0/Vazir.woff2` and `/static/mailfonts/v16.1.0/Vazir-Bold.woff2`. Clients that block downloaded fonts use local Vazir, Tahoma, Arial or a system sans serif. Plain text follows the mail app's own font settings. |

@@ -1,0 +1,71 @@
+{% load nightwatch_ui %}<div class="ai-layout">
+ <div class="ai-stack">
+  <article class="op-box">
+   <div class="op-line"><h2>{{ profile_name }}</h2>{% if admin_view %}<span class="ai-status">{% if profile_on %}Active{% else %}Off{% endif %}</span>{% endif %}</div>
+   <p>The model only confirms facts from a fixed list. Nightwatch writes every word, number and link, so another model gives the same message or none.</p>
+   <small>Profile {{ profile_id|slice:":10" }}. Any change to the wording, rules or layouts gets a new number and needs new approvals.</small>
+   {% if profile_drift %}<p class="op-error" role="alert">These examples no longer match their approved text. Stable alerts are blocked. {{ profile_drift|join:", " }}</p>{% endif %}
+   {% if admin_view and not profile_on and ep.stable.note %}<p class="ai-note">{{ ep.stable.note }}</p>{% endif %}
+   <ol class="ai-steps">
+    <li><span>1</span><div><b>Two people approve the wording</b><small>{% if reviewed %}Approved{% elif needed %}{{ needed }} more approval{{ needed|pluralize }} needed{% else %}A reviewer rejected it{% endif %}</small></div></li>
+    {% if admin_view %}<li><span>2</span><div><b>The current model matches every example</b><small>{% if qualified %}Passed {{ qualified.finished_at|date:"j M Y, H:i T" }}{% else %}Not checked for this connection{% endif %}</small></div></li>
+    <li><span>3</span><div><b>Activate, then authorize each destination</b><small>{% if profile_on %}Active. <a href="{% url 'organization_notifications' org_name=org.name %}?tab=automation&amp;preset=stable">Set up a destination →</a>{% else %}No stable alert can be sent before this step.{% endif %}</small></div></li>{% endif %}
+   </ol>
+   {% if admin_view and ep %}<form method="post">{% include "operations/ai_fields.html" %}
+    {% if profile_on %}<button name="action" value="profile_off">Pause stable alerts</button>
+    {% elif reviewed and qualified %}<label><input type="checkbox" name="confirm" value="yes" required> Allow authorized rules to use {{ profile_name }} with {{ ep.model }}.</label><button name="action" value="profile_on">Activate</button>{% endif %}
+   </form>{% endif %}
+  </article>
+  <article class="op-box">
+   <h2>Examples · Exact text</h2>
+   <p>{{ profile_name }} is tested with these 24 fictional cases. Read the Persian text in every channel before you approve it.</p>
+   {% for group,cases in sheet %}<h3>{{ group }}</h3>
+    {% for case in cases %}<details><summary>{{ case.title }}{% if case.held %} · Withheld{% endif %}</summary>
+     <small>{{ case.answer }}{% if case.escalated %} Shown as an escalation from High to Critical.{% endif %}</small>
+     {% for m in case.messages %}{% include "operations/stable_message.html" %}{% endfor %}
+     {% if case.claims %}<details><summary>Claims</summary>{% for code in case.claims %}<small>{{ code }}</small>{% endfor %}</details>{% endif %}
+    </details>{% endfor %}{% endfor %}
+  </article>
+ </div>
+ <aside class="ai-stack">
+  <article class="op-box">
+   <h2>Wording review</h2>
+   {% for v in verdicts %}<p>{{ v.reviewer.get_username }} · {% if v.approved %}Approved{% else %}Rejected{% endif %}<small>{{ v.updated_at|date:"j M Y, H:i T" }}{% if v.note %} · {{ v.note }}{% endif %}</small></p>
+   {% empty %}<p>No one has reviewed this version yet.</p>{% endfor %}
+   <form method="post">{% include "operations/ai_fields.html" %}<input type="hidden" name="seen" value="{{ profile_id }}">
+    <label>Note{% if not mine %} · required to reject{% endif %}<input name="note" maxlength="240" value="{{ mine.note }}"></label>
+    <label><input type="checkbox" name="read" value="yes"> I read the Persian text of every example.</label>
+    <div class="op-line"><button name="action" value="profile_approve">Approve wording</button><button class="ai-light" name="action" value="profile_reject">Reject</button></div>
+   </form>
+   <small>Two different people are required. A rejection turns stable alerts off at once.</small>
+  </article>
+  {% if admin_view %}
+  <article class="op-box">
+   <h2>Model check</h2>
+   <p>Sends the fictional examples three times and compares each result with the approved text. No notification is sent and no real CVE is used.</p>
+   {% if checking %}<div class="ai-running" role="status">{{ checking.get_state_display }} · Reload for progress.</div>
+    <form method="post">{% include "operations/ai_fields.html" %}<input type="hidden" name="check" value="{{ checking.pk }}"><button name="action" value="profile_cancel">Cancel check</button></form>
+   {% elif ready and ep.enabled %}
+    <form method="post">{% include "operations/ai_fields.html" %}
+     <label>Compare with another model ID (optional)<input name="model" maxlength="150" placeholder="Exact model ID"></label>
+     <label>Its expected response ID (optional)<input name="response_model" maxlength="150" placeholder="Same as request"></label>
+     <label><input type="checkbox" name="cost" value="yes" required> Send up to {{ single }} requests to {{ ep.model }}, or {{ double }} in total with a second model. Provider charges apply.</label>
+     <button name="action" value="profile_check">Start check</button>
+    </form><small>The second model uses the same approved address and token. It stops after three differences.</small>
+   {% else %}<p class="ai-note">Pass a <a href="?tab=connection">sample and enable private previews</a> first.</p>{% endif %}
+  </article>
+  {% for check in checks %}<article class="op-box">
+   <div class="op-line"><h3>{{ check.created_at|date:"j M Y, H:i T" }}</h3><span class="ai-status">{% if check.rejected %}Rejected{% else %}{{ check.get_state_display }}{% endif %}</span></div>
+   {% if check.note %}<p>{{ check.note }}</p>{% endif %}
+   {% if check.stale %}<small>Made for earlier settings or wording. It can no longer be used.</small>{% endif %}
+   {% for c in check.columns %}<p>{{ c.role|capfirst }} · {{ c.model }}<small>{{ c.good }} of {{ c.total }} match · {{ c.done }} done</small></p>
+    {% for r in c.wrong|slice:":6" %}<small>Round {{ r.round }} · {{ r.case }} · {{ r.note }}</small>{% endfor %}{% endfor %}
+   {% if check.switchable %}<form method="post">{% include "operations/ai_fields.html" %}<input type="hidden" name="check" value="{{ check.pk }}">
+    <label><input type="checkbox" name="confirm" value="yes" required> Change the connection to {{ check.targets.1.model }}. This pauses drafts and stable alerts until you confirm them again.</label>
+    <button name="action" value="profile_switch">Use this model</button></form>{% endif %}
+   {% if check.state == "passed" and not check.rejected %}<form method="post">{% include "operations/ai_fields.html" %}<input type="hidden" name="check" value="{{ check.pk }}"><button class="ai-light" name="action" value="profile_dismiss">Reject result</button></form>{% endif %}
+  </article>{% endfor %}
+  {% if stable_health.total %}<article class="op-box"><h3>Last 30 days</h3><dl class="ai-stats"><div><dt>Passed</dt><dd>{{ stable_health.passed }}</dd></div><div><dt>Withheld</dt><dd>{{ stable_health.held }}</dd></div><div><dt>Failed calls</dt><dd>{{ stable_health.failed }}</dd></div></dl></article>{% endif %}
+  {% endif %}
+ </aside>
+</div>

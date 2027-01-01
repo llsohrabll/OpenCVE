@@ -14,7 +14,7 @@ from dashboards.ai import contract, transport
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIDraftRule
 from dashboards.remediation import briefing
-from . import auto_email, followups, forms, jobs, smart
+from . import auto_email, followups, forms, jobs, smart, stable_alerts
 from .models import AutomationMatch, FollowUp, NoticeRoute
 
 
@@ -37,6 +37,16 @@ def page(ctx, params):
         initial.update({name: auto_email.ACTION if name in auto_email.BANDS else "off"
                         for name in smart.CONDITIONS})
         initial.update(patch=False, updates=False, fallback=False)
+    if params.get("preset") == "stable":
+        initial.update({name: stable_alerts.ACTION if name in stable_alerts.BANDS else "off" for name in smart.CONDITIONS})
+        initial.update(patch=False, updates=False, fallback=False)
+    if params.get("copy"):
+        # Everything except the destination. The new recipient still needs its own preview and confirmation.
+        r = get_object_or_404(routes.filter(project__in=ctx["manageable"]), pk=uid(params["copy"]))
+        initial.update({name:getattr(r, name) for name in
+            ("project", "reviewer", "backup", "timezone", "daily_at", "quiet_start", "quiet_end")})
+        initial.update(r.automation)
+        ctx["copying_auto"] = r
     if params.get("edit"):
         r = get_object_or_404(routes.filter(project__in=ctx["manageable"]), pk=uid(params["edit"]))
         initial.update({name:getattr(r, name) for name in
@@ -83,6 +93,7 @@ def submit(request, ctx, save, days=7):
     v = form.cleaned_data
     p, t = v["project"], v["recipient"]
     cfg = {key:v[key] for key in (*smart.CONDITIONS, *smart.OPTIONS)}
+    cfg.update(form.stable_options())
     cfg.update(form.followup_options())
     automatic = any(cfg[k] == auto_email.ACTION for k in auto_email.BANDS)
     needs = cfg["updates"] or any(cfg[k].startswith("ai_") and cfg[k] != auto_email.ACTION
@@ -116,6 +127,24 @@ def submit(request, ctx, save, days=7):
             cfg["smtp_consent"] = auto_email.grant(route, preview=True)
         except (Canceled, transport.Failure) as exc:
             blocking.append(str(exc))
+    stable_on, overlap = stable_alerts.enabled(route), []
+    if (stable_on or automatic) and t:
+        overlap = stable_alerts.overlaps(route, old)
+        if any(o["blocking"] and (stable_on or o["stable"]) for o in overlap):
+            blocking.append("Another rule already sends automatic AI alerts for this project to the same address. Pause one of them first.")
+    if stable_on:
+        if cfg["stable_escalate"] and cfg["critical"] != stable_alerts.ACTION:
+            blocking.append("Use stable alerts for Critical to allow an escalation from High.")
+        if cfg["stable_escalate"] and policy and "score" not in selection.rules_for(p)["events"]:
+            blocking.append("Include CVSS threshold changes in Smart CVE selection to allow an escalation from High.")
+        elif cfg["stable_escalate"] and policy and selection.rules_for(p)["cvss"] is not None:
+            blocking.append("Clear the CVSS threshold in Smart CVE selection to allow an escalation from High. "
+                            "With a threshold, a later rise to 9.0 is not reported as a change.")
+        try:
+            if t:
+                cfg["stable_consent"] = stable_alerts.grant(route, preview=True)
+        except (Canceled, transport.Failure) as exc:
+            blocking.append(str(exc))
     if needs and not reviewer:
         blocking.append("Assign an authorized reviewer for AI summaries.")
     if save:
@@ -127,6 +156,8 @@ def submit(request, ctx, save, days=7):
             raise Canceled("Preview the rule again before enabling it.") from None
         if automatic and request.POST.get("authorize_email") != "yes":
             raise Canceled("Confirm automatic email without per-message approval.")
+        if stable_on and request.POST.get("authorize_stable") != "yes":
+            raise Canceled("Confirm stable alerts to this recipient without per-message approval.")
         if follow and request.POST.get("authorize_followup") != "yes":
             raise Canceled("Confirm follow-up messages about official fixes.")
         if token != proof(route, old) or request.POST.get("authorize") != "yes":
@@ -134,7 +165,7 @@ def submit(request, ctx, save, days=7):
         if old:
             inactive(old.dispatch_set)
             jobs.control(old.dispatch_set, "cancel")
-            old.decisions.filter(state="waiting").update(state="superseded")
+            old.decisions.filter(state__in=("waiting", "withheld") if stable_alerts.enabled(old) else ("waiting",)).update(state="superseded")
             route.pk, route.created_at, route.revision = old.pk, old.created_at, old.revision+1
         route.starts, route.active = now(), True
         route.save(force_update=bool(old))
@@ -148,8 +179,19 @@ def submit(request, ctx, save, days=7):
         return home(ctx["org"], "automation")
     end = now()
     counts, examples, patches = Counter(), [], None
+    stable_counts, samples, held = Counter(), [], []
     for row, data, matched, action, reason in smart.rows(route, end-timedelta(days=days), end, preview=True):
         label = smart.ACTIONS.get(action, "Patch notice")
+        if action == stable_alerts.ACTION:
+            sample = dict(stable_alerts.rehearse(route, row, reason), cid=data["cve_id"], score=row.score)
+            stable_counts["Would send" if sample["send"] else "Withheld"] += 1
+            group = samples if sample["send"] else held
+            if len(group) < (3 if sample["send"] else 10):
+                group.append(sample)
+            label = "Stable alert if the AI check matches" if sample["send"] else "Withheld"
+            reason = sample["reason"]
+        elif reason == stable_alerts.REPEAT:
+            stable_counts["Already alerted"] += 1
         counts[label] += 1
         if len(examples) < 30:
             examples.append(dict(cid=data["cve_id"], score=row.score, reason=reason, label=label))
@@ -171,5 +213,8 @@ def submit(request, ctx, save, days=7):
         auto_examples=examples, auto_patches=patches, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
         existing=old, auto_reviewer=reviewer, auto_backup=backup, selection_summary=selection.describe(selection.rules_for(p)),
         token=None if blocking else signing.dumps(proof(route, old), salt="automation.preview"),
-        auto_email=automatic, needs_ai=needs or automatic, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,
+        auto_stable=stable_on and dict(counts=[(k, stable_counts[k]) for k in ("Would send", "Withheld", "Already alerted")],
+            samples=samples, held=held, cap=cfg["stable_cap"], hours=cfg["stable_hours"], escalate=cfg["stable_escalate"]),
+        auto_overlap=[o for o in overlap if stable_on or o["stable"]],
+        auto_email=automatic, needs_ai=needs or automatic or stable_on, ai_enrolled=AIDraftRule.objects.filter(project=p, enabled=True,
             endpoint__organization=ctx["org"], endpoint__enabled=True).exists())

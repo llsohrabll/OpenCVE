@@ -6,7 +6,7 @@
  {% for message in messages %}<div class="ai-running" role="status">{{ message }}</div>{% endfor %}
  {% if error %}<p class="op-error" role="alert">{{ error }}</p>{% endif %}
  <header class="op-line"><span>{{ org.name }} · Private previews · <a href="{% url 'organization_notifications' org_name=org.name %}?tab=review">Notifications</a></span>
- <b class="ai-status">{% if cooling %}Cooling down{% elif ready and ep.enabled %}Private previews enabled{% elif ready %}Ready · Previews off{% elif ep.model %}Verification required{% else %}Not configured{% endif %}</b></header>
+ {% if admin_view %}<b class="ai-status">{% if cooling %}Cooling down{% elif ready and ep.enabled %}Private previews enabled{% elif ready %}Ready · Previews off{% elif ep.model %}Verification required{% else %}Not configured{% endif %}</b>{% else %}<b class="ai-status">Wording review</b>{% endif %}</header>
  <nav class="ai-tabs" aria-label="AI settings">
   {% for key,value in tabs.items %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ value }}</a>{% endfor %}
  </nav>
@@ -78,6 +78,8 @@
  {% include 'operations/ai_projects.html' %}
  {% elif tab == "intelligence" %}
  {% include 'operations/ai_intelligence.html' %}
+ {% elif tab == "profiles" %}
+ {% include 'operations/ai_profiles.html' %}
  {% elif tab == "prompt" %}
  {% include 'operations/ai_prompt.html' %}
  {% else %}
@@ -92,18 +94,18 @@
    <div><dt>Catalog sync</dt><dd>{{ synced|date:"j M, H:i T"|default:"—" }}</dd></div></dl>
    {% if last_failure %}<p>Latest failure · {{ last_failure.note }} · {{ last_failure.finished_at|date:"j M, H:i T" }}</p>{% endif %}
    {% for entry in history %}<div class="op-item">
-    <div><b>{{ entry.get_kind_display }} {% if entry.kind == "preview" %} · {{ entry.origin|capfirst }} · {{ entry.project.name }}{% endif %}{% if entry.cve_id %}· {{ entry.cve_id }}{% endif %} · {{ entry.get_state_display }}</b>
-     <small>{{ entry.created_at|date:"j M Y, H:i:s T" }} · {{ entry.actor.username|default:"Worker" }} · revision {{ entry.revision }} · prompt v{{ entry.prompt_version }}{% if entry.elapsed_ms != None %} · {{ entry.elapsed_ms }} ms{% endif %}</small>
+    <div><b>{{ entry.get_kind_display }} {% if entry.kind == "preview" or entry.kind == "stable" %} · {{ entry.origin|capfirst }} · {{ entry.project.name }}{% endif %}{% if entry.cve_id %}· {{ entry.cve_id }}{% endif %} · {{ entry.get_state_display }}</b>
+     <small>{{ entry.created_at|date:"j M Y, H:i:s T" }} · {{ entry.actor.username|default:"Worker" }} · revision {{ entry.revision }}{% if entry.kind != "stable" %} · prompt v{{ entry.prompt_version }}{% endif %}{% if entry.elapsed_ms != None %} · {{ entry.elapsed_ms }} ms{% endif %}</small>
      {{ entry.note }}</div>
     {% if entry.kind != "config" %}<a href="?tab=activity&amp;run={{ entry.pk }}#draft">Inspect {{ entry.pk|stringformat:"s"|slice:":8" }} →</a>{% endif %}
    </div>{% endfor %}
   {% else %}<p>Save a connection to start the activity log.</p>{% endif %}
  </article>
  {% endif %}
- {% if used_prompt and tab == "activity" %}
+ {% if used_prompt and tab == "activity" and run.kind != "stable" %}
  <details class="op-box"><summary>System prompt used for this run · v{{ used_prompt.version }}</summary>
  <pre dir="rtl" lang="fa">{{ used_prompt.text }}</pre></details>
  {% endif %}
- {% if run and tab != "projects" and tab != "intelligence" %}{% include 'operations/ai_draft.html' %}{% endif %}
+ {% if run and tab != "projects" and tab != "intelligence" and tab != "profiles" %}{% include 'operations/ai_draft.html' %}{% endif %}
 </section>
 {% endblock %}

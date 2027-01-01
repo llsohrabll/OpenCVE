@@ -1,0 +1,11 @@
+{% autoescape on %}<table lang="fa" dir="rtl" role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;margin:0 0 16px;border:1px solid #dce3eb;border-collapse:separate;border-spacing:0;border-radius:10px;overflow:hidden;font-family:Vazir,Tahoma,Arial,sans-serif;font-size:15px;line-height:1.95;text-align:right;background:#ffffff;color:#17263a">
+{% for b in blocks %}{% if b.kind == "head" %} <tr><td bgcolor="{{ t.background }}" style="font-family:Vazir,Tahoma,Arial,sans-serif;padding:13px 18px;background:{{ t.background }};color:{{ t.foreground }};font-size:17px;font-weight:bold">{{ b.a }}</td></tr>
+ <tr><td style="font-family:Vazir,Tahoma,Arial,sans-serif;padding:14px 20px;overflow-wrap:anywhere;word-break:normal;color:#24374a">
+{% elif b.kind == "title" %}  <div style="font-weight:bold;color:{{ t.ink }};padding-top:16px;margin-top:12px;border-top:1px solid #e2e8f0">{{ b.a }}</div>
+{% elif b.kind == "item" %}  <div style="font-weight:bold;color:#17263a;padding-top:8px">{{ b.a }}</div>
+{% elif b.kind == "row" %}  <div><span style="color:#475569">{{ b.a }}</span> — <span style="font-weight:bold;color:#17263a">{{ b.b }}</span></div>
+{% elif b.kind == "step" %}  <div style="padding-top:4px"><bdi dir="ltr">{{ b.b }}</bdi>. {{ b.a }}</div>
+{% elif b.kind == "link" %}  <div><a href="{{ b.b }}" style="color:{{ t.ink }};text-decoration:underline">{{ b.a }}</a></div>
+{% else %}  <div style="padding-top:8px">{{ b.a }}</div>
+{% endif %}{% endfor %} </td></tr>
+</table>{% endautoescape %}

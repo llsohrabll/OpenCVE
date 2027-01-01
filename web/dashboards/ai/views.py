@@ -17,11 +17,12 @@ from dashboards.remediation import briefing
 from dashboards.workspace import private
 from dashboards.governance.audit import log as journal
 from organizations.models import Organization
-from . import analysis, automatic, contract, jobs, transport
+from . import analysis, automatic, contract, jobs, profile, stable, transport
 from .models import AIEndpoint, AIRun
 from .streaming import MAX_SECONDS
 
-TABS = {"connection": "Connection", "projects": "Projects", "prompt": "Prompt & preview", "intelligence": "Persian intelligence", "activity": "Activity"}
+TABS = {"connection": "Connection", "projects": "Projects", "prompt": "Prompt & preview", "intelligence": "Persian intelligence",
+        "profiles": "Output profiles", "activity": "Activity"}
 Kind = AIRun.Kind
 State = AIRun.State
 
@@ -113,8 +114,90 @@ def save_connection(request, ep, org):
     return None
 
 
+PROFILE_ACTIONS = ("profile_approve", "profile_reject", "profile_check", "profile_cancel", "profile_dismiss",
+                   "profile_switch", "profile_on", "profile_off")
+# These only stop work or record a person's verdict, so a running call does not block them.
+ANYTIME = ("revoke", "pause", "stop_drafts", "profile_approve", "profile_reject", "profile_cancel", "profile_dismiss", "profile_off")
+
+
+def output_profile(request, ep, org, action):
+    """Wording reviews, the model comparison and activation. Nothing here sends a notification."""
+    user, data = request.user, request.POST
+    if action in ("profile_approve", "profile_reject"):
+        good = action == "profile_approve"
+        if good and data.get("read") != "yes":
+            raise jobs.Canceled("Confirm that you read every example.")
+        profile.review(org, user, good, data.get("note", ""), data.get("seen"))
+        note = "Wording approved." if good else "Wording rejected. Stable alerts are off until it is resolved."
+    elif not jobs.manager(user, org):
+        raise Http404
+    elif not ep:
+        raise jobs.Canceled("Save a connection first.")
+    elif action == "profile_check":
+        if data.get("cost") != "yes":
+            raise jobs.Canceled("Confirm the number of model requests first.")
+        profile.start(ep, user, data.get("model", "").strip(), data.get("response_model", "").strip())
+        note = "Model check queued. No notification will be sent."
+    elif action in ("profile_cancel", "profile_dismiss", "profile_switch"):
+        try:
+            pk = uuid.UUID(data.get("check", ""))
+        except ValueError:
+            raise Http404
+        check = get_object_or_404(ep.stable_checks.select_for_update(), pk=pk)
+        if action == "profile_cancel":
+            if check.state not in ("queued", "running"):
+                raise jobs.Canceled("This check already finished.")
+            profile.close(check, "canceled", "Canceled by administrator.")
+            note = "Model check canceled."
+        elif action == "profile_dismiss":
+            check.rejected = True
+            check.save()
+            if ep.stable.get("check") == str(check.pk):
+                profile.deactivate(ep, "The model check behind it was rejected.")
+            note = "Result rejected. It cannot be used to activate or switch a model."
+        else:
+            if data.get("confirm") != "yes":
+                raise jobs.Canceled("Confirm the model change first.")
+            profile.switch(ep, user, check)
+            note = "Model changed. Run a sample, enable previews, then activate the profile again."
+    elif action == "profile_on":
+        if data.get("confirm") != "yes":
+            raise jobs.Canceled("Confirm the activation first.")
+        profile.activate(ep, user)
+        note = f"{profile.NAME} activated. Each destination still needs its own rule."
+    else:
+        profile.deactivate(ep, "Paused by administrator.")
+        note = f"{profile.NAME} paused. Pending alerts stop."
+    if ep:
+        jobs.event(ep, user, note)
+    messages.success(request, note)
+    return go("profiles")
+
+
+def add_profiles(ctx, ep, user):
+    org = ctx["org"]
+    rows = profile.verdicts(org)
+    ctx.update(profile_name=profile.NAME, profile_id=profile.current(), profile_drift=profile.drift(), verdicts=rows,
+               reviewed=profile.reviewed(org), needed=max(profile.REVIEWERS-sum(r.approved for r in rows), 0),
+               mine=next((r for r in rows if r.reviewer_id == user.pk), None), sheet=profile.sheet())
+    if not ep or not ctx["admin_view"]:
+        return
+    checks = list(ep.stable_checks.select_related("actor").order_by("-created_at")[:6])
+    for check in checks:
+        check.columns = profile.scorecard(check)
+        check.stale = check.profile != profile.current() or check.revision != ep.revision and not any(
+            c["configuration"] == ctx["configuration"] for c in check.columns)
+        check.switchable = (check.state == "passed" and not check.rejected and check.profile == profile.current()
+                            and len(check.targets) > 1 and check.targets[1]["model"] != ep.model)
+    ctx.update(checks=checks, checking=next((c for c in checks if c.state in ("queued", "running")), None),
+               qualified=profile.qualified(ep) if ctx["configuration"] else None, profile_on=profile.active(ep),
+               single=profile.calls(), double=profile.calls(2), stable_health=profile.health(ep))
+
+
 def mutate(request, ctx, ep, action):
     user, data = request.user, request.POST
+    if action in PROFILE_ACTIONS:
+        return output_profile(request, ep, ctx["org"], action)
     if action == "save":
         form = save_connection(request, ep, ctx["org"])
         if form:
@@ -212,7 +295,7 @@ def mutate(request, ctx, ep, action):
 
 
 def permitted_runs(ep, projects):
-    return ep.runs.filter(~Q(kind=Kind.PREVIEW) | Q(project__in=projects.filter(active=True))).order_by("-created_at")
+    return ep.runs.filter(~Q(kind__in=jobs.METERED) | Q(project__in=projects.filter(active=True))).order_by("-created_at")
 
 
 def add_status(ctx, ep, runs, request):
@@ -263,6 +346,8 @@ def add_status(ctx, ep, runs, request):
                 ctx.update(analysis.context(briefing.attach(record), checked_draft))
         except (jobs.Canceled, contract.InvalidOutput):
             pass
+    elif run and run.kind == Kind.STABLE and run.facts:
+        ctx["sent"] = contract.dump(stable.request(run.facts))
     elif run and run.kind == Kind.SAMPLE and run.draft:
         ctx.update(analysis.context(contract.SAMPLE, run.draft))
     ctx["can_test"] = (ctx.get("permitted") and not ctx["active"] and not ctx["cooling"]
@@ -284,12 +369,14 @@ def add_status(ctx, ep, runs, request):
 @private
 def manager(request, ctx):
     org = ctx["org"]
-    if not jobs.manager(request.user, org):
-        raise Http404
+    admin = jobs.manager(request.user, org)
     tab = request.GET.get("tab", "connection")
-    if tab not in TABS:
+    # Wording reviewers see only the examples. They get no connection, project or activity details.
+    tabs = TABS if admin else {"profiles": TABS["profiles"]}
+    if tab not in tabs or not admin and (request.GET.get("poll") or not profile.may_review(request.user, org) or
+            request.method == "POST" and request.POST.get("action") not in ("profile_approve", "profile_reject")):
         raise Http404
-    ctx.update(tabs=TABS, tab=tab, sample=contract.dump(contract.SAMPLE),
+    ctx.update(tabs=tabs, admin_view=admin, tab=tab, sample=contract.dump(contract.SAMPLE),
                default_prompt=contract.DEFAULT_PROMPT)
     if request.method == "POST":
         action = request.POST.get("action")
@@ -299,11 +386,14 @@ def manager(request, ctx):
                 ep = AIEndpoint.objects.select_for_update().filter(organization=org).first()
                 if request.POST.get("revision") != str(ep.revision if ep else 0):
                     return HttpResponse("Configuration changed. Reload before continuing.", status=409)
-                if ep and ep.runs.filter(state__in=jobs.ACTIVE).exists() and action not in ("revoke", "pause", "stop_drafts"):
+                if ep and ep.runs.filter(state__in=jobs.ACTIVE).exists() and action not in ANYTIME:
                     raise jobs.Canceled("A call is still in progress.")
                 response = mutate(request, ctx, ep, action)
                 if response:
-                    saved = AIEndpoint.objects.get(organization=org)
+                    saved = AIEndpoint.objects.filter(organization=org).first()
+                    if not saved:
+                        journal(org,request.user,"ai",action)
+                        return response
                     revision = saved.prompt_version if action in ("prompt","recommended","rollback") else saved.revision
                     project_id = request.POST.get("project") if action in ("start_drafts","stop_drafts","preview") else None
                     journal(org,request.user,"ai",action,saved,revision=revision,project=project_id)
@@ -323,7 +413,13 @@ def manager(request, ctx):
         ctx["choices"] = [decorate(p) for p in projects]
     if tab == "activity":
         ctx["synced"] = sync_time()
-    if ep:
+    if tab == "profiles":
+        try:
+            ctx["configuration"] = transport.configuration(ep) if ep and admin else ""
+        except transport.Failure:
+            ctx["configuration"] = ""
+        add_profiles(ctx, ep, request.user)
+    if ep and admin:
         add_status(ctx, ep, permitted_runs(ep, projects), request)
         if tab == "projects":
             can_start = ctx.get("ready") and ep.enabled and automatic.sample_passed(ep)

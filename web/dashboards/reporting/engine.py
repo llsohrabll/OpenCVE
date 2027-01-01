@@ -6,9 +6,9 @@ from datetime import time
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 from dashboards import selection
-from dashboards.ai import analysis, contract, jobs as ai
+from dashboards.ai import analysis, contract, jobs as ai, profile
 from dashboards.ai.models import AIRun
-from dashboards.notify import auto_email, jobs, smart
+from dashboards.notify import jobs, smart, stable_alerts
 from dashboards.notify.models import NoticeRoute, Dispatch
 from projects.models import Automation, Notification
 from . import queue
@@ -106,14 +106,17 @@ def forecast(ctx, report):
     routes = scopes(ctx)
     stamp, ep = ctx["stamp"], ctx["endpoint"]
     ids = [r.cve.cve_id for r in report.rows]
-    prior, attempts, existing = defaultdict(list), Counter(), {}
+    prior, attempts, existing, checked = defaultdict(list), Counter(), {}, set()
     if ep and ctx["admin"]:
-        runs = AIRun.objects.filter(endpoint=ep, project__in=ctx["selected"], kind="preview", cve_id__in=ids)
+        every = AIRun.objects.filter(endpoint=ep, project__in=ctx["selected"], cve_id__in=ids)
+        runs = every.filter(kind="preview")
         today = stamp.replace(hour=0,minute=0,second=0,microsecond=0)
-        attempts.update(queue.bounded(runs.filter(created_at__gte=today).exclude(origin="shared").values_list("cve_id",flat=True)))
+        attempts.update(queue.bounded(every.filter(kind__in=ai.METERED, created_at__gte=today).exclude(origin="shared").values_list("cve_id",flat=True)))
         for run in queue.bounded(runs.filter(revision=ep.revision, prompt_version=ep.prompt_version, signature=ep.verified,
                 state="ok", draft__has_key="analysis_fa").only("cve_id","draft","evidence_hash","material_hash")):
             prior[run.cve_id].append(run)
+        checked = set(every.filter(kind="stable", state="ok", revision=ep.revision, signature=ep.verified,
+            material_hash=profile.current()).values_list("project_id", "evidence_hash"))
     if ctx["mode"]=="saved":
         for d in queue.bounded(Dispatch.objects.filter(route__project__in=ctx["selected"],channel__organization=ctx["org"],
                 cve_id__in=ids).exclude(unique_key=None).select_related("review")):
@@ -125,7 +128,7 @@ def forecast(ctx, report):
         if not contract.IDENTIFIER.fullmatch(cid):
             continue
         data = contract.evidence(row.cve)
-        enriched = None
+        enriched = public = None
         for match in row.matches:
             p = match["project"]
             local = replace(row, matches=[match], latest=max(match["event_times"].values()))
@@ -137,11 +140,17 @@ def forecast(ctx, report):
                 if blocked:
                     action, reason = "off", blocked
                 kind = action.removeprefix("ai_")
-                draft = action.startswith("ai_")
+                stable = action == stable_alerts.ACTION
+                draft = stable or action.startswith("ai_")
                 source = data
                 reusable = False
-                material = ""
-                if draft:
+                material = held = ""
+                if stable:
+                    public = public or stable_alerts.forecast(row.cve)
+                    held = public["held"]
+                    material = contract.digest([str(p.pk), public["evidence"], stable_alerts.KIND])
+                    reusable = (p.pk, public["evidence"]) in checked
+                elif draft:
                     if enriched is None:
                         enriched = analysis.enrich(row.cve)
                     source = enriched
@@ -154,7 +163,7 @@ def forecast(ctx, report):
                                 continue
                             reusable = True
                             break
-                urgent = kind in ("instant", auto_email.KIND) and smart.urgent(SimpleNamespace(reason=reason))
+                urgent = kind in ("instant", *smart.AUTOMATIC) and smart.urgent(SimpleNamespace(reason=reason))
                 cutoff, timing = due(route,stamp,kind,urgent)
                 dest = destination(route)
                 provider = route.recipient.channel.provider if route.recipient_id else ctx["mode"]
@@ -163,9 +172,10 @@ def forecast(ctx, report):
                     facts["reference_event"] = local.latest.isoformat()
                 purpose = "review" if draft else kind
                 fingerprint = jobs.fingerprint(route.recipient) if route.recipient_id else dest
-                unique = contract.digest([fingerprint, cid, facts, purpose])
+                unique = (stable_alerts.unique(fingerprint, cid, reason == stable_alerts.ESCALATION) if stable
+                          else contract.digest([fingerprint, cid, facts, purpose]))
                 old = existing.get(unique)
-                status = ""
+                status = "Withheld" if held else ""
                 if old:
                     status = "Already " + old.state
                     if old.route_id == route.pk and old.state=="queued":
@@ -212,6 +222,10 @@ def totals(rows, quota):
             continue
         if r["draft"]:
             key = r["material"]
+            if r["status"] == "Withheld":
+                r["outcome"] = "Withheld"
+                counters["suppressed"] += 1
+                continue
             if key in drafts:
                 generation = "Shared" if drafts[key] != "Deferred" else "Deferred"
             elif r["reusable"]:
@@ -227,7 +241,7 @@ def totals(rows, quota):
                 counters["Shared"] += 1
             r["generation"] = generation
             counters["eligible"] += 1
-            if r["kind"] != auto_email.KIND and not r["status"] and generation != "Deferred":
+            if r["kind"] not in smart.AUTOMATIC and not r["status"] and generation != "Deferred":
                 counters["reviews"] += 1
         if r["unique"] in seen or r["status"] not in ("","Approved","Queued"):
             r["outcome"] = r["status"] or "Duplicate"
@@ -241,7 +255,7 @@ def totals(rows, quota):
         r["included"] = True
         counters["digest" if r["digest"] else "instant"] += 1
         counters[r["timing"]] += 1
-        if r["kind"] == auto_email.KIND and not r["status"]:
+        if r["kind"] in smart.AUTOMATIC and not r["status"]:
             r["outcome"] = "Automatic after validation"
         elif r["draft"] and r["status"] != "Approved":
             r["outcome"] = "Needs approval"

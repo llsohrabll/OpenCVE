@@ -1,4 +1,4 @@
-{% extends "admin/base_site.html" %}{% load static %}
+{% extends "admin/base_site.html" %}{% load static nightwatch_ui %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'nightwatch/health.css' %}?v=1">{% endblock %}
 {% block bodyclass %}ops-page{% endblock %}
 {% block nav-sidebar %}{% endblock %}
@@ -40,7 +40,7 @@
   <div class="between"><h2>Notification availability</h2><a href="{% url 'notification_admin' %}">Manage connections →</a></div>
   <p>Worker {% if notification_worker %}online{% else %}heartbeat missing{% endif %} · {{ notification_queued }} queued · {{ notification_issues }} need attention. Checks run every 15 minutes after the first manual check. They send no messages.</p>
   <div class="records services">{% for row in notification_rows %}
-   <article><h3>{{ row.title }}{% if row.alias %} · {{ row.alias }}{% endif %}</h3>
+   <article><h3>{% channel row.provider %}{% if row.alias %} · {{ row.alias }}{% endif %}</h3>
     <div><span class="status {{ row.level }}">{{ row.state }}</span>{% if row.checked %}<p>Checked {{ row.checked|timesince }} ago</p>{% endif %}</div>
     <div>{{ row.detail|default:"Set up and check the connection in Notifications." }}{% if row.ms != None %} · {{ row.ms }} ms{% endif %}
     {% if row.success %}<p>Last success {{ row.success|date:"Y-m-d H:i T" }} · {{ row.enabled }} enabled recipients</p>{% endif %}</div>

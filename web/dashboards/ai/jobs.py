@@ -8,13 +8,14 @@ from django.utils.timezone import now
 from authorization.policies import get_active_membership, is_org_admin_or_owner
 from authorization.querysets import accessible_projects
 from dashboards import selection
-from . import analysis, contract, transport
+from . import analysis, contract, stable, transport
 from .models import AIEndpoint, AIRun
 
 State = AIRun.State
 Kind = AIRun.Kind
 ACTIVE = (State.QUEUED, State.RUNNING)
 CHECKS = (Kind.CHECK, Kind.SAMPLE, Kind.RECOVERY)
+METERED = (Kind.PREVIEW, Kind.STABLE)
 
 
 class Canceled(Exception):
@@ -33,7 +34,7 @@ def ready(ep):
 
 
 def spent(ep):
-    return ep.runs.exclude(origin="shared").filter(kind=Kind.PREVIEW, created_at__gte=now().replace(
+    return ep.runs.exclude(origin="shared").filter(kind__in=METERED, created_at__gte=now().replace(
         hour=0, minute=0, second=0, microsecond=0)).values("cve_id").distinct().count()
 
 
@@ -148,6 +149,9 @@ def guard(run):
     if (fresh.state != State.RUNNING or run.revision != ep.revision
             or run.signature != transport.signature(ep) or not manager(fresh.actor, ep.organization)):
         raise Canceled("Settings or permissions changed.")
+    if run.kind == Kind.STABLE:
+        from .stable_jobs import verify
+        return verify(fresh)
     if run.kind == Kind.PREVIEW:
         if not ep.enabled or not ready(ep):
             raise Canceled("Previews paused.")
@@ -178,7 +182,7 @@ def finish(run, state, note, ms, result):
                 ep.credential, ep.pending = ep.pending, ""
                 ep.rotated_at = now()
             ep.verified = run.signature
-    elif state in (State.FAILED, State.HELD):
+    elif state in (State.FAILED, State.HELD) and not (state == State.HELD and run.kind == Kind.STABLE):
         ep.failures += 1
         if run.origin != "automatic" or state == State.FAILED or ep.failures >= 3:
             from .automatic import stop_all
@@ -196,6 +200,10 @@ def finish(run, state, note, ms, result):
     current.state = state
     current.draft = result if state == State.OK else {}
     current.save()
+    if run.kind == Kind.STABLE and state == State.HELD:
+        # A withheld alert is not an outage. Existing drafts and reviews keep working.
+        from .profile import strike
+        strike(ep)
 
 
 def process(heartbeat=None):
@@ -216,18 +224,25 @@ def process(heartbeat=None):
     try:
         record = guard(run)
         ep = run.endpoint
-        prompt = ep.prompts.get(version=run.prompt_version).text
-        result = transport.execute(ep, prompt, record, progress, lambda: guard(run))
-        guard(run)
-        if run.origin == "automatic" and "analysis_fa" not in result:
+        if run.kind == Kind.STABLE:
+            reply = transport.ask(ep, stable.PROMPT, stable.request(record), progress, lambda: guard(run))
+            guard(run)
+            result = stable.accept(reply, record)
+            progress(4, "Every claim matches the evidence")
+        else:
+            prompt = ep.prompts.get(version=run.prompt_version).text
+            result = transport.execute(ep, prompt, record, progress, lambda: guard(run))
+            guard(run)
+        if run.kind != Kind.STABLE and run.origin == "automatic" and "analysis_fa" not in result:
             raise contract.InvalidOutput("Missing Persian technical analysis.")
         state = State.OK
         note = "Model listed. Generation untested."
         if record:
-            note = "Synthetic sample passed." if run.kind == Kind.SAMPLE else "Draft awaiting human review."
+            note = {Kind.SAMPLE: "Synthetic sample passed.", Kind.STABLE: "Every claim matches the evidence."}.get(
+                run.kind, "Draft awaiting human review.")
     except Canceled as error:
         state, note = State.CANCELED, str(error)
-    except contract.InvalidOutput as error:
+    except (contract.InvalidOutput, stable.Hold) as error:
         state, note = State.HELD, str(error)
     except transport.Failure as error:
         state, note = State.FAILED, str(error)

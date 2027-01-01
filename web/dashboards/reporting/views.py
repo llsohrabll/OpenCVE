@@ -17,7 +17,7 @@ from dashboards.governance.audit import log as journal
 from dashboards.ai import jobs
 from dashboards.ai.models import AIEndpoint
 from dashboards.selection_views import sync_time
-from dashboards.notify import auto_email
+from dashboards.notify import smart
 from . import engine, metrics, queue
 from .metrics import table
 from .models import ModelRate
@@ -92,13 +92,13 @@ def report(ctx):
             "CVE|Project|Rule rev|Destination|Provider|Reviewer|Backup|Action|Reason|Draft|Outcome|Route time|Cutoff UTC|Timing|Ready|Included|Decision needed",
             ([r[k] for k in ("cid","project","revision","target","provider","reviewer","backup","action","reason",
               "generation","outcome","local","cutoff","timing","ready","included")] +
-              [r["draft"] and r["kind"] != auto_email.KIND and not r["status"] and r["generation"] != "Deferred"] for r in source))
+              [r["draft"] and r["kind"] not in smart.AUTOMATIC and not r["status"] and r["generation"] != "Deferred"] for r in source))
     workloads = defaultdict(list)
     for r in detailed:
         if r["kind"]!="off":
             workloads[r["project"],r["reviewer"],r["target"],r["provider"],r["kind"],r["local"],r["cutoff"]].append(r)
     table(ctx,"schedule","Reviewer workload","Project|Analyst|Target|Provider|Cadence|Route time|Cutoff UTC|Decisions|Ready batches|If approved",
-        ([*k,sum(r["draft"] and r["kind"] != auto_email.KIND and not r["status"] and r["generation"] != "Deferred" for r in v),engine.batches([r for r in v if r["ready"]]),
+        ([*k,sum(r["draft"] and r["kind"] not in smart.AUTOMATIC and not r["status"] and r["generation"] != "Deferred" for r in v),engine.batches([r for r in v if r["ready"]]),
           engine.batches([r for r in v if r["included"]])] for k,v in workloads.items()))
     ctx["legacy"] = any(s["legacy"] for s in scopes)
     ctx["changed"] = [s["name"] for s in scopes if s["modified"] and s["modified"] >= start-(end-start)]

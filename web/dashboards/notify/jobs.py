@@ -18,7 +18,7 @@ from dashboards.ai import contract
 from dashboards.ai.jobs import Canceled, public_record
 from dashboards.remediation import briefing
 from projects.models import Notification
-from . import auto_email, followups, providers, render, smart
+from . import auto_email, followups, providers, render, smart, stable_alerts
 from .models import (Channel, Recipient, Dispatch, FollowUp, NoticeAttempt, NoticeRoute, NoticeReview, Suppression,
                      NoticePulse, AutomationMatch)
 
@@ -144,6 +144,8 @@ def eligible(route, reviewer=None):
         raise Canceled("Route or recipient paused.")
     if auto_email.enabled(route):
         auto_email.check_grant(route)
+    if stable_alerts.enabled(route):
+        stable_alerts.check_grant(route)
 
 
 def review_data(route, run, reviewer, *, approved=False):
@@ -358,6 +360,8 @@ def inspect(job):
         return data, None
     if r.mode == "smart":
         eligible(r, assignee(r))
+        if job.kind == stable_alerts.KIND:
+            return stable_alerts.inspect(job)
         d = job.decision
         if (not d or job.kind != d.action.removeprefix("ai_") or d.cve_id != job.cve_id
                 or job.evidence_hash != d.evidence or d.state not in ("queued","approved","fallback")):
@@ -468,17 +472,18 @@ def process():
             ledger(job, "held", "Paused. Revalidate or cancel before resuming.")
             continue
         if r:
-            bypass = job.decision_id and job.kind in ("instant", auto_email.KIND) and smart.urgent(job.decision)
+            bypass = job.decision_id and job.kind in ("instant", *smart.AUTOMATIC) and smart.urgent(job.decision)
             due = schedule(r, now(), urgent=bypass)
             if due > now():
                 job.due = job.quiet_until = due
                 ledger(job, "queued", "Quiet hours.")
                 continue
-            later = followups.allowance(job)
+            later = followups.allowance(job) or stable_alerts.allowance(job)
             if later:
                 # Let tomorrow's items share one message again.
                 job.due, job.message_id = later, None
-                ledger(job, "queued", "Daily follow-up limit reached. Due the next day.")
+                ledger(job, "queued", ("Daily limit for this destination reached. Due the next day."
+                                        if job.kind == stable_alerts.KIND else "Daily follow-up limit reached. Due the next day."))
                 continue
         try:
             result = inspect(job)
@@ -490,6 +495,7 @@ def process():
                 job.unique_key = None
                 AutomationMatch.objects.filter(pk=job.decision_id, state="approved").update(state="waiting")
             followups.release(job, err)
+            stable_alerts.release(job, err)
             ledger(job, "canceled", str(err))
             smart.reassign(job)
             continue

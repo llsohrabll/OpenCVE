@@ -20,4 +20,6 @@
 {% elif run.kind == 'preview' and run.draft %}
 <p class="op-error" id="draft">Evidence or selection changed. The previous draft is hidden. Inspect the record again.</p>
 {% elif tab == 'activity' %}<article id="draft" class="op-box"><h3>{{ run.get_kind_display }} · {{ run.get_state_display }}</h3>
- <p>{{ run.note }}</p>{% for label,result in steps %}<small>{{ label }} · {{ result|default:"Untested" }}</small>{% endfor %}</article>{% endif %}
+ <p>{{ run.note }}</p>{% for label,result in steps %}<small>{{ label }} · {{ result|default:"Untested" }}</small>{% endfor %}
+ {% if run.kind == "stable" %}{% if run.draft %}<h3>Accepted claims</h3>{% for claim in run.draft.claims %}<small>{{ claim.code }} · {{ claim.source_ids|join:", " }}</small>{% endfor %}{% endif %}
+ <p><a href="{% url 'cve' run.cve_id %}">{{ run.cve_id }} →</a></p><details><summary>Public evidence sent</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ sent }}</pre></details>{% endif %}</article>{% endif %}

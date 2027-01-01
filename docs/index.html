@@ -2414,6 +2414,11 @@ docker compose logs --tail=80 inventory-worker
 <td>Deliver validated AI summaries to a verified SMTP recipient with a dedicated rule.</td>
 </tr>
 <tr>
+<td>Approve the fixed Persian wording or compare two models</td>
+<td><a href="#selection-ai--output-profiles">Output profiles</a></td>
+<td>A comparison sends fictional examples to the model. It sends no notification.</td>
+</tr>
+<tr>
 <td>Approve a message</td>
 <td><a href="#notifications--review">Notifications → Review</a></td>
 <td>Approval can queue delivery to one specific recipient.</td>
@@ -2579,7 +2584,7 @@ docker compose logs --tail=80 inventory-worker
 </ul>
 <h2 id="selection-ai--ai-manager">AI Manager</h2>
 <p>Find <strong>AI Manager</strong> in the sidebar under <strong>Settings</strong> or open <code>/admin/ai-manager/</code>. You need an active staff superuser account with an accepted owner or admin membership in the selected organization. If the entry appears but the page is unavailable, check both sets of permissions and the active organization.</p>
-<p>Each organization has its own endpoint, prompt versions, quota and history. The model connects through <code>ai-worker</code>. It can draft text. A separate notification worker rechecks recipient authorization. AI text requires human approval unless you have explicitly enabled <a href="#notifications--automatic-ai-email">automatic High and Critical email</a>.</p>
+<p>Each organization has its own endpoint, prompt versions, quota and history. The model connects through <code>ai-worker</code>. It can draft text. A separate notification worker rechecks recipient authorization. AI text requires human approval unless you have explicitly enabled <a href="#notifications--automatic-ai-email">automatic High and Critical email</a> or <a href="#notifications--stable-alerts">stable alerts</a>.</p>
 <h3 id="selection-ai--connection">Connection</h3>
 <p class="shot"><a href="images/ai-connection.png" target="_blank" rel="noopener"><img src="images/ai-connection.png" alt="Model connection settings and connectivity check" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/ai-manager/?tab=connection</code>. The connection requires an OpenAI-compatible HTTPS API using a Bearer token. Obtain the exact hostname or IP, port, API base path, model identifier and certificate information from the operator. Store the token through your approved secret process.</p>
@@ -2772,6 +2777,16 @@ docker compose ps webserver ai-worker
 <li><strong>Evidence changed</strong> means the old content is hidden. Reinspect the current record before requesting a fresh preview.</li>
 <li>Choose <strong>Review assigned destinations</strong> to open the corresponding <a href="#notifications--review">review queue</a>. With no eligible route or reviewer there may be no deliverable item.</li>
 </ul>
+<h3 id="selection-ai--output-profiles">Output profiles</h3>
+<p>Open <code>/admin/ai-manager/?tab=profiles</code>. <strong>Stable Persian v1</strong> is the wording used by <a href="#notifications--stable-alerts">stable alerts</a>. The page lists 24 fictional examples with the exact text for email, Telegram, Bale and Element, including examples that must be withheld.</p>
+<ol>
+<li><strong>Approve the wording.</strong> Two different people read every example and choose <strong>Approve wording</strong>. Organization administrators and people who manage a project's notifications can review. Reviewers without AI Manager access open the page from <strong>Notifications → Review</strong> and see only the examples. Any <strong>Reject</strong> needs a reason and turns stable alerts off at once.</li>
+<li><strong>Check the model.</strong> Confirm the number of requests and choose <strong>Start check</strong>. The worker sends the examples three times, one request at a time and only when no other AI work is waiting. Each answer must lead to the approved decision and the approved text in all four layouts. Three differences stop the check. Provider charges apply.</li>
+<li><strong>Activate.</strong> Choose <strong>Activate</strong> after both steps pass. This sends nothing. Each destination still needs its own <a href="#notifications--stable-alerts">rule</a>.</li>
+</ol>
+<p><strong>Compare another model.</strong> Enter its exact ID before you start the check. It uses the same approved address and token, and both models answer the same examples. That makes 144 results and 576 layout comparisons. If every result matches, <strong>Use this model</strong> changes the connection. Then run a sample, enable previews, activate the profile and confirm the project and rules again. To go back, compare and adopt the earlier model the same way.</p>
+<p><strong>What ends an activation.</strong> A changed connection, token, model or approved address. A new Nightwatch version with different wording, rules or layouts. A rejected wording or model check. Three wrong answers in a row. Messages that were already accepted stay in History, and nothing old is sent again after you reactivate.</p>
+<p>The profile number covers the claim rules, the Persian wording, the email layout, the examples and their approved output. Developers see every difference with <code>python manage.py stable_outputs</code>. Adding <code>--accept</code> stores the new output and creates a new number, which needs two new approvals.</p>
 <h3 id="selection-ai--activity">Activity</h3>
 <p class="shot"><a href="images/ai-activity.png" target="_blank" rel="noopener"><img src="images/ai-activity.png" alt="Run status and history" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
 <p>Open <code>/admin/ai-manager/?tab=activity</code>. Check the daily budget, queue, draft count, catalog sync, last successful check and latest failure. The page lists up to 40 recent accessible entries, including configuration changes. <strong>Inspect</strong> shows the run ID, kind, status, actor, elapsed time, connection revision and prompt version. Expand <strong>System prompt used for this run</strong> for an exact historical comparison.</p>
@@ -2817,7 +2832,7 @@ docker compose ps webserver ai-worker
 </tr>
 <tr>
 <td>Daily limit reached</td>
-<td>Budget resets at 00:00 UTC. Nonshared previews are counted by unique CVE, including unsuccessful jobs. The same CVE has a separate three-attempt daily limit. Deferred automatic matches can wait until the next UTC day. Waiting matches expire after 30 days.</td>
+<td>Budget resets at 00:00 UTC. Nonshared previews and stable alert checks are counted by unique CVE, including unsuccessful jobs. The same CVE has a separate three-attempt daily limit. Deferred automatic matches can wait until the next UTC day. Waiting matches expire after 30 days.</td>
 </tr>
 </tbody>
 </table></div>
@@ -2862,7 +2877,7 @@ docker compose ps webserver ai-worker
 <li>[ ] Verify which destinations require individual review and which are authorized for <a href="#notifications--automatic-ai-email">automatic AI email</a>. See <a href="#notifications">Notifications</a> for mailbox, bot and delivery checks.</li>
 </ul>
 <p>For isolated regression testing, run the following from <code>web/</code> with a disposable PostgreSQL test database. The test suites use synthetic records and mocked provider responses.</p>
-<pre><code class="language-sh">python manage.py test dashboards.test_selection dashboards.test_ai dashboards.test_ai_streaming dashboards.test_intelligence
+<pre><code class="language-sh">python manage.py test dashboards.test_selection dashboards.test_ai dashboards.test_ai_streaming dashboards.test_intelligence dashboards.test_stable_language dashboards.test_stable_alerts
 </code></pre>
 </article>
 <article id="notifications"><h1 id="notifications--notifications-center">Notifications Center</h1>
@@ -2903,6 +2918,10 @@ docker compose ps webserver ai-worker
 <tr>
 <td>Send High and Critical summaries automatically</td>
 <td><a href="#notifications--automatic-ai-email">Automatic AI email</a></td>
+</tr>
+<tr>
+<td>Send the same approved Persian text by email, Telegram or Bale</td>
+<td><a href="#notifications--stable-alerts">Stable alerts</a></td>
 </tr>
 <tr>
 <td>Approve a Persian AI summary</td>
@@ -3023,6 +3042,38 @@ docker compose ps webserver ai-worker
 <li><strong>Save connection</strong> stores the settings locally. <strong>Check connection</strong> makes an external request without posting or sending a message. <strong>Refresh status</strong> to see the result.</li>
 <li>Confirm the sender or bot identity. Then <strong>Manage recipients</strong> and verify a single approved destination.</li>
 </ol>
+<p><strong>Channel symbols.</strong> Each channel has a small symbol next to its full name on connections, recipients, rules, previews, History, System health and reports. The symbols are neutral outlines drawn for Nightwatch and stored in <code>web/cves/templatetags/nightwatch_ui.py</code>. They are not provider logos, they load nothing from another site and screen readers skip them because the name follows. An unknown channel gets a plain message symbol. To use a provider's own logo, check its usage terms first and record the source and permission here.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>Symbol</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Email · SMTP</td>
+<td>Envelope</td>
+<td>Drawn for Nightwatch</td>
+</tr>
+<tr>
+<td>Telegram</td>
+<td>Paper plane</td>
+<td>Drawn for Nightwatch</td>
+</tr>
+<tr>
+<td>Bale · بله</td>
+<td>Speech bubble with a check mark</td>
+<td>Drawn for Nightwatch</td>
+</tr>
+<tr>
+<td>Element · Matrix</td>
+<td>Letter between brackets</td>
+<td>Drawn for Nightwatch</td>
+</tr>
+</tbody>
+</table></div>
 <h3 id="notifications--anonymous-smtp-relay">Anonymous SMTP relay</h3>
 <p class="shot"><a href="images/relay.png" target="_blank" rel="noopener"><img src="images/relay.png" alt="Company relay form with anonymous delivery selected" width="1424" height="859" loading="lazy" decoding="async" /></a></p>
 <p>Use this option if the company mail team permits sending from the application server's outgoing IP. The relay may enforce a sender domain, recipients, TLS and rate limits even when no directory account is required.</p>
@@ -3240,6 +3291,63 @@ docker compose ps webserver ai-worker
 </ol>
 <p>For example, an eligible CVE scored 8.3 requests a Persian summary. A score of 9.7 follows the same path with a Critical header. A score of 6.4 stays on the dashboard. For a selected High or Critical severity, automatic email takes precedence over KEV, patch and update actions. A separate withdrawal correction can still apply to past recipients. Other routing rules and legacy notifications run independently.</p>
 <p><strong>When delivery stops.</strong> Unattended mail requires a validated automatic draft with current evidence. A review flag, conflicting evidence, malformed output, a rejected draft for that evidence or a failed AI call prevents automatic delivery. There is no facts-only fallback for this action. Check <strong>Recent decisions</strong> for <strong>Withheld</strong> and inspect AI Manager. For human review use a separate <strong>Approved AI summaries</strong> route. Changes to project consent, subscriptions, the AI configuration or a destination can pause the rule. Verify the affected settings, re-enroll the project when needed and confirm a fresh preview.</p>
+<h3 id="notifications--stable-alerts">Stable alerts</h3>
+<p>A stable alert has fixed Persian wording. The model only confirms facts from a closed list, each tied to a source. Nightwatch checks that the answer matches the evidence exactly, then writes every sentence, number, version and link itself. A different model gives the same message or no message. The alert can go to a verified mailbox, Telegram chat or Bale chat, and it is off until you turn it on for each one.</p>
+<p><strong>Before you start.</strong> Two people approve the exact wording, the current model passes the comparison and an administrator activates the profile. See <a href="#selection-ai--output-profiles">Output profiles</a>. The project also needs an active <a href="#selection-ai--projects">enrollment</a>.</p>
+<ol>
+<li>In <strong>Automation</strong>, choose <strong>Use High + Critical stable alert preset</strong>, then select the project and one verified recipient. Both severity rows use <strong>Stable AI · automatic</strong>. Other severities and the new KEV row cannot use it.</li>
+<li>Set the limits for this recipient. <strong>Stable alerts per day</strong> is 20 by default, and extra alerts wait for the next day. <strong>Stop trying after</strong> is 72 hours. An alert that is still unsent by then is withheld. <strong>Send one more alert if a High CVE becomes Critical</strong> is off by default and needs score events without a CVSS threshold in Smart CVE selection.</li>
+<li>Choose <strong>Preview last 7 days</strong> or <strong>Preview last 30 days</strong>. The preview shows the exact text for this recipient's channel and how many alerts would be sent, withheld or skipped as already sent. It assumes that the model returns the facts in the evidence. It makes no AI or provider request.</li>
+<li>Confirm the stable alert permission and the recipient, then choose <strong>Confirm and enable</strong>. To add another mailbox or chat, choose <strong>Use for another recipient</strong> on the saved rule. Each recipient needs its own preview and confirmation.</li>
+</ol>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Several recipients for one project</td>
+<td>One model check. Each recipient gets its own message, limits, quiet hours and receipt.</td>
+</tr>
+<tr>
+<td>Two projects match the same CVE for the same address</td>
+<td>One alert. If the first rule loses permission before sending, the other rule can take over.</td>
+</tr>
+<tr>
+<td>The wording, model or CVE text changes after an alert</td>
+<td>No second alert. Records that prevent a repeat stay for 90 days.</td>
+</tr>
+<tr>
+<td>A rule already sends automatic AI email for the same project and address</td>
+<td>The new rule is refused. Edit the existing rule to move to stable alerts.</td>
+</tr>
+<tr>
+<td>One provider limits or rejects a message</td>
+<td>Only that message waits or fails. Another channel never replaces it.</td>
+</tr>
+<tr>
+<td>The receipt is unknown</td>
+<td>It stays <strong>Uncertain</strong> and is not repeated. <a href="#notifications--retry-and-reconcile">Reconcile</a> it with the recipient.</td>
+</tr>
+<tr>
+<td>A reviewer rejected an earlier summary for the CVE</td>
+<td>The alert is withheld for that project.</td>
+</tr>
+<tr>
+<td>The facts change before sending</td>
+<td>Nothing is sent. The same event is checked again with the new facts.</td>
+</tr>
+<tr>
+<td>A publisher withdraws a fix that an alert named</td>
+<td>With <a href="#notifications--follow-up-when-a-fix-is-confirmed-later">follow-ups</a> on, the recipient gets a correction in the approved wording.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>When an alert is withheld.</strong> <strong>Recent decisions</strong> shows the reason. Common reasons are an impact or condition that has no approved wording, sources that disagree, an unclear version range, a missing score, a text longer than the chat limit and a product name that Bale would change. There is no facts-only fallback. Three wrong answers in a row pause stable alerts until a new model check passes. Existing rules and reviewed drafts keep working.</p>
+<p>Element is shown as a layout only. It cannot be connected or selected in this version.</p>
 <h3 id="notifications--official-fixes-in-ai-emails">Official fixes in AI emails</h3>
 <p>When an enabled <a href="level8/official-patches.md#start-the-feeds">vendor feed</a> covers the CVE, its AI email includes the section «وصله‌ها و پیوندهای رسمی». Each entry gives one product and release, the publisher's status, the fixed version or KB, the restart requirement and links to the publisher. Nightwatch builds this section from stored advisories. The AI service does not write it or supply its links. If no enabled feed covers the CVE, the email keeps its previous layout.</p>
 <ul>
@@ -3476,7 +3584,7 @@ docker compose ps webserver ai-worker
 <h2 id="notifications--history">History</h2>
 <p class="shot"><a href="images/history.png" target="_blank" rel="noopener"><img src="images/history.png" alt="Delivery history and available filters" width="1418" height="856" loading="lazy" decoding="async" /></a></p>
 <p>Open <strong>History</strong> at <code>?tab=history</code>. <strong>Delivery history</strong> shows the latest 100 matching jobs. Filter by <strong>Project</strong>, <strong>State</strong>, exact <strong>CVE</strong>, partial <strong>Recipient alias</strong> and <strong>Created · UTC</strong>. The date refers to job creation rather than local inbox time. Choose <strong>Clear filters</strong> to start over.</p>
-<p>Expand <strong>Activity</strong> to inspect attempts, notes, due time, approval author and revision where available. Connection checks and verification jobs appear for administrators. Check <strong>Review</strong> for editorial decisions that did not queue a delivery.</p>
+<p>Expand <strong>Activity</strong> to inspect attempts, notes, due time, approval author and revision where available. A stable alert also shows the exact message that was prepared for that recipient. Connection checks and verification jobs appear for administrators. Check <strong>Review</strong> for editorial decisions that did not queue a delivery.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -3627,6 +3735,14 @@ docker compose ps webserver ai-worker
 <tr>
 <td>No AI draft in Review</td>
 <td>Confirm the reviewer assignment, project enrollment, AI budget and current prompt. For automation, look for a waiting decision for the same evidence. Check <strong>AI Manager → Activity</strong>.</td>
+</tr>
+<tr>
+<td>A stable alert stays at <strong>Waiting for the AI check</strong></td>
+<td>Check the project enrollment, daily AI limit and <strong>AI Manager → Output profiles</strong>. The AI worker handles one check at a time, with Critical first.</td>
+</tr>
+<tr>
+<td>A stable alert rule was paused</td>
+<td>The model, wording, enrollment, recipient or limits changed. Check <strong>Output profiles</strong>, then preview and confirm the rule again.</td>
 </tr>
 <tr>
 <td>Automation requires a reviewer on a factual pilot</td>
@@ -6836,6 +6952,21 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_legacy_routes.py">Existing rule tests</a></td>
 </tr>
 <tr>
+<td>Send one High or Critical event to an email, Telegram and Bale recipient through stable alerts</td>
+<td>One model check, three separate receipts and no repeat. A missing, extra or wrong fact withholds the message. A rate limit, an unknown receipt or a revoked permission affects only that recipient.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_stable_alerts.py">Stable alert tests</a></td>
+</tr>
+<tr>
+<td>Compare two simulated models on 24 fictional examples, three times each</td>
+<td>144 results and 576 layout comparisons match the approved text. One model with three differences cannot be adopted. The reference alert and correction match the approved plan. The only addition is an invisible mark that keeps versions such as 4.2.7-3 in the right order.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_stable_language.py">Stable wording tests</a></td>
+</tr>
+<tr>
+<td>Build AI, factual, fallback and reviewed messages after the stable alert change</td>
+<td>All 60 recorded messages are identical to those of the previous version.</td>
+<td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_legacy_messages.py">Existing message tests</a></td>
+</tr>
+<tr>
 <td>Open <strong>All</strong>, <strong>KEV</strong> and <strong>High severity</strong> on the public feed with several, one or no recorded products</td>
 <td>Each row shows the vendor and product beside a separate summary. Missing values read <strong>Unknown</strong> or <strong>Summary unavailable</strong>.</td>
 <td><a href="https://github.com/llsohrabll/OpenCVE/blob/main/web/dashboards/test_console.py">Feed tests</a></td>
@@ -6923,6 +7054,11 @@ opencve_request &quot;$P/reports?period_type=weekly&quot;
 <td>Telegram and Bale</td>
 <td>Verify each bot and intended chat separately, then approve one test delivery per channel.</td>
 <td>Chat identity, delivery time, event link, severity marker and history status.</td>
+</tr>
+<tr>
+<td>Stable alerts</td>
+<td>Have two Persian readers approve every example. Run the comparison with your own model. Send one controlled alert per channel.</td>
+<td>Reviewer names, comparison result, message text and receipt for each recipient.</td>
 </tr>
 <tr>
 <td>Automation</td>

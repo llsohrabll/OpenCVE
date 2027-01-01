@@ -9,6 +9,10 @@ PROVIDERS = {"smtp": "Email · SMTP", "telegram": "Telegram", "bale": "Bale · �
 MODES = {"review": "Approved AI summaries", "instant": "Immediate factual alerts",
          "daily": "Daily factual digest", "smart": "Intelligent automation"}
 PRIORITIES = {"any": "All eligible CVEs", "urgent": "Critical or KEV", "critical": "Critical", "kev": "CISA KEV"}
+KINDS = {"stable": "Stable AI alert", "auto_email": "Automatic AI email", "followup": "Official fix follow-up",
+         "retraction": "Official fix correction", "correction": "Withdrawal correction", "instant": "Immediate facts",
+         "daily": "Daily facts", "weekly": "Weekly facts", "patch": "Patch notice", "review": "Reviewed AI alert",
+         "check": "Connection check", "verify": "Recipient verification", "scan": "Selection scan"}
 STATES = {"queued": "Queued", "working": "Sending", "accepted": "Accepted", "failed": "Failed",
           "uncertain": "Uncertain", "held": "Held", "canceled": "Canceled", "ok": "Passed",
           "rejected": "Rejected", "edited": "Edited"}
@@ -100,6 +104,7 @@ class AutomationMatch(BaseModel):
     reason = models.CharField(max_length=120)
     evidence = models.CharField(max_length=64)
     state = models.CharField(max_length=16, default="waiting")
+    note = models.CharField(max_length=180, blank=True)
 
     def get_action_label(self):
         from .smart import ACTIONS
@@ -164,6 +169,8 @@ class Dispatch(BaseModel):
     followup = models.ForeignKey(FollowUp, on_delete=models.SET_NULL, null=True, related_name="deliveries")
     fixes = models.JSONField(default=list)
     approved_hash = models.CharField(max_length=64, blank=True)
+    # Frozen text of a stable alert, with no address. Other kinds are built when they are sent.
+    payload = models.JSONField(default=dict, blank=True)
     matched_keys = models.JSONField(default=list)
     versions = models.JSONField(default=list)
     note = models.CharField(max_length=200, blank=True)
@@ -175,6 +182,9 @@ class Dispatch(BaseModel):
     quiet_until = models.DateTimeField(null=True)
     submitted = models.DateTimeField(null=True)
     finished = models.DateTimeField(null=True)
+
+    def get_kind_label(self):
+        return KINDS.get(self.kind, self.kind)
 
     class Meta:
         indexes = [models.Index(fields=["state", "due"], name="dispatch_pending")]

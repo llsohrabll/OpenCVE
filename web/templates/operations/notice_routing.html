@@ -1,4 +1,4 @@
-{% if legacy %}<p class="ai-note">Existing project automations run independently. Check them for overlapping recipients before enabling a new rule.</p>{% endif %}
+{% load nightwatch_ui %}{% if legacy %}<p class="ai-note">Existing project automations run independently. Check them for overlapping recipients before enabling a new rule.</p>{% endif %}
 <div class="ai-layout">
  <div class="ai-stack">
   <article class="op-box"><h2>Project routing</h2>
@@ -8,7 +8,7 @@
   {% for r in routes %}
   <article class="op-box">
    <div class="op-line"><h3>{{ r.project.name }}</h3><b class="ai-status">{% if r.active %}Active{% else %}Paused{% endif %}</b></div>
-   <p>{{ r.recipient }} · {{ r.get_mode_display }}</p>
+   <p>{% channel r.recipient.channel.provider %} · {{ r.recipient }} · {{ r.get_mode_display }}</p>
    <small>{{ r.get_priority_display }} · {{ r.timezone }}{% if r.mode == 'daily' %} · {{ r.daily_at|time:"H:i" }}{% endif %}{% if r.quiet_start %} · Quiet {{ r.quiet_start|time:"H:i" }}–{{ r.quiet_end|time:"H:i" }}{% endif %}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% endif %}</small>
    {% if r.project in manageable %}
    <form method="post">{% include 'operations/notice_fields.html' %}

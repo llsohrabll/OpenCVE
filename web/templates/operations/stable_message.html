@@ -1,0 +1,9 @@
+{% load nightwatch_ui %}<details{% if forloop.first %} open{% endif %}><summary>{% channel m.provider %}{% if m.provider == "element" %} · Layout only, delivery is not connected yet{% endif %}</summary>
+ {% if m.hold %}<p>Withheld · {{ m.hold }}</p>{% else %}
+ {% if m.content.subject %}<p dir="rtl" lang="fa"><b>{{ m.content.subject }}</b></p>{% endif %}
+ {% if m.content.html %}{{ m.content.html|safe }}
+ <details><summary>Plain text</summary>{% endif %}
+ <pre dir="rtl" lang="fa" style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:Vazir,Tahoma,Arial,'Segoe UI Emoji',sans-serif">{{ m.content.text }}</pre>
+ {% if m.content.html %}</details>{% endif %}
+ {% if m.map %}<details><summary>Facts and sources behind each sentence</summary>{% for line in m.map %}<p dir="auto">{{ line.0 }}<small dir="ltr">{{ line.1|join:", " }}</small></p>{% endfor %}</details>{% endif %}{% endif %}
+</details>

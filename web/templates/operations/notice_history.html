@@ -1,4 +1,4 @@
-<div class="ai-stack">
+{% load nightwatch_ui %}<div class="ai-stack">
 <article class="op-box"><div class="op-line"><h2>Delivery history</h2><a href="?tab=history">Clear filters</a></div>
  <form method="get"><input type="hidden" name="tab" value="history">
  <div class="op-line">
@@ -11,14 +11,17 @@
  <small>Latest 100 records. Accepted means the provider acknowledged the message. Confirm delivery with the recipient if needed.</small>
 </article>
 {% for job in deliveries %}
-<article class="op-box"><div class="op-line"><h3>{{ job.cve_id|default:job.kind }} · {{ job.channel.name }}</h3><b class="ai-status">{{ job.get_state_display }}</b></div>
-<p>{{ job.created_at|date:"Y-m-d H:i T" }} · {% if job.kind == "auto_email" %}Automatic AI email{% elif job.kind == "followup" %}Official fix follow-up{% elif job.kind == "retraction" %}Official fix correction{% else %}{{ job.kind }}{% endif %}{% if job.route %} · {{ job.route.project.name }}{% endif %}{% if job.recipient %} · {{ job.recipient.alias }} {{ job.recipient.masked }}{% endif %}</p>
+<article class="op-box"><div class="op-line"><h3>{{ job.cve_id|default:job.get_kind_label }} · {% channel job.channel.provider %} · {{ job.channel.name }}</h3><b class="ai-status">{{ job.get_state_display }}</b></div>
+<p>{{ job.created_at|date:"Y-m-d H:i T" }} · {{ job.get_kind_label }}{% if job.route %} · {{ job.route.project.name }}{% endif %}{% if job.recipient %} · {{ job.recipient.alias }} {{ job.recipient.masked }}{% endif %}</p>
 {% if job.decision %}<p>{{ job.decision.reason }} · {{ job.decision.get_action_label }}{% if job.decision.state == "fallback" %} · Factual fallback{% endif %}</p>{% endif %}
 {% if job.followup %}<p>{{ job.followup.reason }}</p>{% endif %}
 <small>{{ job.note }} {% if job.state == "queued" %}Due {{ job.due|date:"Y-m-d H:i T" }}{% endif %}</small>
 <details><summary>Activity · {{ job.attempts }} attempt{{ job.attempts|pluralize }}</summary>
 {% for event in job.history.all %}<p>{{ event.created_at|date:"Y-m-d H:i T" }} · {{ event.get_state_display }} · {{ event.detail }}</p>{% empty %}<p>No completed attempts.</p>{% endfor %}
 {% if job.fixes %}<p>Official fixes in this message</p>{% for fix in job.fixes|slice:":8" %}<small>{{ fix.entry.product }} · {{ fix.entry.branch }}{% if fix.entry.fixed %} · {{ fix.entry.fixed }}{% endif %}{% if fix.entry.kb %} · {{ fix.entry.kb }}{% endif %}{% if fix.entry.previous %} · Previously {{ fix.entry.previous }}{% endif %}</small>{% endfor %}{% if job.fixes|length > 8 %}<small>+{{ job.fixes|length|add:"-8" }} more</small>{% endif %}{% endif %}
+{% if job.payload.content %}<p>Exact message · {{ job.payload.band|capfirst }}{% if job.payload.escalated %} · Escalation{% endif %} · Profile {{ job.payload.profile|slice:":10" }}</p>
+{% if job.payload.content.subject %}<p dir="rtl" lang="fa"><b>{{ job.payload.content.subject }}</b></p>{% endif %}
+<pre dir="rtl" lang="fa" style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:Vazir,Tahoma,Arial,'Segoe UI Emoji',sans-serif">{{ job.payload.content.text }}</pre>{% endif %}
 {% if job.review %}<small>Approved by {{ job.review.author.get_username }} · Revision {{ job.review.version }}</small>{% endif %}</details>
 {% if job.route and job.route.project in manageable %}<form method="post">{% include 'operations/notice_fields.html' %}
 {% if job.kind == 'scan' %}<a href="?tab=routing">Review paused rules</a>{% elif job.state == 'failed' %}<button name="action" value="retry">Retry this destination</button>
