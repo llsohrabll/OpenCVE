@@ -8,7 +8,7 @@ from dashboards import selection
 from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIRun, AIDraftRule
-from . import auto_email
+from . import auto_email, followups
 from .models import AutomationMatch, Dispatch, NoticeReview
 
 ACTIONS = {"off": "Dashboard only", "instant": "Immediate facts", "daily": "Daily facts",
@@ -45,7 +45,8 @@ def audience(route, cid, keys):
     t = route.recipient
     current = {contract.digest(k) for k in keys}
     old = Dispatch.objects.filter(route__project=route.project, recipient=t, channel=t.channel,
-        cve_id=cid, state="accepted", finished__gte=now()-timedelta(days=30)).exclude(kind="correction")
+        cve_id=cid, state="accepted", finished__gte=now()-timedelta(days=30)).exclude(
+        kind__in=("correction", *followups.KINDS))
     return any(v[:2] == versions(t.channel, t)[:2] and current.intersection(prior)
                for v, prior in old.values_list("versions", "matched_keys"))
 
@@ -210,7 +211,10 @@ def scan(route, start, end):
                 # A superseded, unsent row cannot block its replacement.
                 job.unique_key = None
                 ledger(job, "canceled", "A later automation decision superseded this item.")
-        if action != "off" and not action.startswith("ai_"):
+        if action == "patch" and followups.covers(route, cid):
+            ticket.state = "duplicate"
+            ticket.save(update_fields=["state", "updated_at"])
+        elif action != "off" and not action.startswith("ai_"):
             queue(ticket, data, matched)
     if auto_email.enabled(route):
         auto_email.collect(route)

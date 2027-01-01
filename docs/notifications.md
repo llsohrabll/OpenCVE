@@ -211,13 +211,41 @@ When an enabled [vendor feed](level8/official-patches.md#start-the-feeds) covers
 
 To see it before enabling a rule, run **Preview last 7 days** in **Automation** and check **Official fixes shown in the email**. This appears when a matching CVE has advisory data. Previews in **Review** and AI Manager show the same section.
 
-If a publisher changes or withdraws a fix before delivery, the result depends on the route. An automatic email still goes out and shows the current data. A reviewed email is held and its item returns to **Review**, because the approval covered the earlier fixes. Telegram and Bale messages do not include this section.
+If a publisher changes or withdraws a fix before delivery, the result depends on the route. An automatic email still goes out and shows the current data. A reviewed email is held and its item returns to **Review**, because the approval covered the earlier fixes. Telegram and Bale messages do not include this section unless the rule sends [follow-ups](#follow-up-when-a-fix-is-confirmed-later).
+
+### Follow-up when a fix is confirmed later
+
+A publisher often confirms a fix days after the first alert, without any change to the CVE record. An intelligent automation rule can send one follow-up to the same recipient when that happens. This is off by default. Rules saved before this option existed keep their behavior.
+
+1. Enable the [vendor feeds](level8/official-patches.md#start-the-feeds) you need, and include **New patch or remediation reference** in Smart CVE selection.
+2. Open the rule with **Edit and preview**. Under **Official fixes after an alert**, choose **Send the first fix** or **Send fixes and changes**. A later change means a different fixed version, KB or restart requirement for the same release. New wording alone never counts.
+3. Optionally limit the severity, the products or releases, and the number of follow-up messages per day. The defaults are High and Critical, every release and 10 messages.
+4. Choose **Preview last 7 days** or **Preview last 30 days**. The preview lists examples under **Would send** and **Withheld**, each with its reason. It uses alerts this recipient already received and the publishers' current data, and sends nothing.
+5. Confirm the separate permission for follow-ups, then the recipient, and choose **Confirm and enable**. Only fixes confirmed after activation are sent.
+
+**Who receives it.** The same recipient must have an accepted alert for the CVE, in the same project, in the last 30 days. Exactly 30 days qualifies. Nightwatch checks this when it finds the fix and again right before sending. The subscription, permissions, selection policy and recipient must still be valid. A follow-up does not start a new 30-day period. An alert in another project does not count.
+
+**What it contains.** Each message names the product, release, fixed version or KB, and the publisher's page. The text is written by Nightwatch without an AI call. Fixes for several releases of one CVE share a message, and email groups several CVEs. Alerts from a rule with follow-ups also name any fix that is already known, in Telegram and Bale too, so a second message is not needed.
+
+**What stays on the dashboard.** **Automation → Official fix decisions** shows each decision and its reason.
+
+| Reason | Meaning |
+| --- | --- |
+| More than 30 days since the previous alert | The fix arrived too late for a message. Plan it from the finding. |
+| Receipt of the earlier alert is unknown | The alert may not have arrived. Record its outcome in **History**. If you choose **Received**, the 30 days still count from the day it was sent. If you choose **Confirmed missing**, no follow-up is sent. |
+| First import of this publisher document | Nightwatch had not followed this publisher before the alert, or the publisher dates the fix before it. Importing history never sends messages. |
+| Later change · this rule sends the first fix only | Choose **Send fixes and changes** to receive later changes. |
+| Already queued for this address by another rule, or canceled by a manager | The address gets one message about a fix, even if two projects use it. |
+
+**Limits.** Quiet hours always apply. When the daily limit is reached, the remaining items wait for the next day and **History** shows the reason. A follow-up with an unknown receipt is never sent again automatically.
+
+**Corrections.** If the publisher's current data no longer confirms a fix that a message named, the recipients of that message get a correction within 30 days of it. Corrections are not counted in the daily limit. If a feed is late, failing or no longer lists the release, no correction is sent, because that does not show that the fix was withdrawn.
 
 ### Run a local simulation
 
 1. In **Rule builder**, choose a project you manage. Leave **Recipient** blank to estimate volume without a connection. With no recipient the simulator cannot use that recipient's prior delivery history.
 2. Under **Event and severity**, select an action for each row. Under **Updates and review**, choose patch handling, updates, reviewers and fallback. Set the **Delivery window**.
-3. Choose **Preview last 7 days**. This reads the local catalog without AI calls or provider messages.
+3. Choose **Preview last 7 days** or **Preview last 30 days**. This reads the local catalog without AI calls or provider messages.
 4. Inspect the action totals, next daily and weekly windows, and up to 30 example CVEs. The simulator counts the latest qualifying project event per CVE before deduplication and batching. It uses today's subscriptions and available delivery history. It cannot predict an exact message count.
 5. If the result is too broad, narrow the selection or change a severity action and preview again. A disabled project policy, missing recipient, stale connection or absent required reviewer can prevent activation even when a simulation succeeds.
 
@@ -240,7 +268,7 @@ Every row supports **Dashboard only**, **Immediate facts**, **Daily facts**, **W
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| Send new patch references immediately to prior recipients | On | Uses an accepted delivery for the same project, destination and still-matching subscription within the retained history. A patch reference is a prompt to verify a fix. |
+| Send new patch references immediately to prior recipients | On | Uses an accepted delivery for the same project, destination and still-matching subscription within the retained history. A patch reference is a prompt to verify a fix. It reacts to the CVE record. For fixes confirmed by a publisher, use [follow-ups](#follow-up-when-a-fix-is-confirmed-later). |
 | Request updated daily analysis for previously notified material changes | On | Requests an updated reviewed analysis for an eligible change such as affected scope or a score crossing. A crossing into Critical follows the Critical action. |
 | Assigned reviewer for AI summaries | Empty | Required for reviewed AI actions or updated daily analysis. The reviewer must be able to manage the project. |
 | Backup reviewer | Empty | Optional, distinct authorized user. Either assigned reviewer can decide. One approval is sufficient. |
@@ -320,9 +348,9 @@ Expand **Activity** to inspect attempts, notes, due time, approval author and re
 ### Retry and reconcile
 
 - Known transient delivery failures can retry after approximately 1, 5 and 20 minutes, with a small random delay and provider rate limits. Connection checks and verification requests have their own controls.
-- A worker interrupted during sending can leave an uncertain job. For a routed delivery, an authorized administrator selects **Received** or **Confirmed missing** and chooses **Record outcome**. Received becomes Accepted. Confirmed missing becomes Failed and can be considered for a manual retry.
+- A worker interrupted during sending can leave an uncertain job. **Activity** shows the time of that attempt. For a routed delivery, an authorized administrator selects **Received** or **Confirmed missing** and chooses **Record outcome**. Received becomes Accepted. Confirmed missing becomes Failed and can be considered for a manual retry.
 - Verify every destination separately. A bot receipt does not prove email delivery, and provider acknowledgment does not prove a person read the alert.
-- Completed delivery details normally remain for 30 days. Uncertain outcomes are excluded from routine archival. The notification worker archives aggregated daily project and provider counts for up to 365 days. Inspect **Settings → Audit logs** for administrator decisions under the [audit policy](../RECOVERY.md#audit-logs).
+- Completed delivery details normally remain for 30 days. Accepted alerts for a project and recipient with [follow-ups](#follow-up-when-a-fix-is-confirmed-later) remain for 90 days, so that later decisions can be explained. They join the archived daily counts after that. Uncertain outcomes are excluded from routine archival. The notification worker archives aggregated daily project and provider counts for up to 365 days. Inspect **Settings → Audit logs** for administrator decisions under the [audit policy](../RECOVERY.md#audit-logs).
 
 ## Pause, edit and revoke
 

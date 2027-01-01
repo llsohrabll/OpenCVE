@@ -18,8 +18,9 @@ from dashboards.ai import contract
 from dashboards.ai.jobs import Canceled, public_record
 from dashboards.remediation import briefing
 from projects.models import Notification
-from . import auto_email, providers, render, smart
-from .models import Channel, Recipient, Dispatch, NoticeAttempt, NoticeRoute, NoticeReview, Suppression, NoticePulse, AutomationMatch
+from . import auto_email, followups, providers, render, smart
+from .models import (Channel, Recipient, Dispatch, FollowUp, NoticeAttempt, NoticeRoute, NoticeReview, Suppression,
+                     NoticePulse, AutomationMatch)
 
 PENDING = ("queued", "held")
 CHECK_INTERVAL = timedelta(minutes=15)
@@ -175,15 +176,23 @@ def eligible_correction(route, cid):
     current = {contract.digest(k) for k in subscription_keys(route)}
     if not current or "withdrawn" not in selection.rules_for(route.project)["events"]:
         return False
-    old = route.dispatch_set.filter(state="accepted", cve_id=cid,
-            versions=versions(route.recipient.channel, route.recipient, route))
+    old = followups.recent(route, route.dispatch_set.filter(state="accepted", cve_id=cid,
+            versions=versions(route.recipient.channel, route.recipient, route)))
     return any(current.intersection(keys) for keys in old.values_list("matched_keys", flat=True))
 
 
-def approval(content, target, cid):
+def approval(content, route, cid):
     """A reviewer approves the text together with the official fixes shown beside it."""
-    shown = briefing.section(cid) if target.channel.provider == "smtp" else None
+    visible = route.recipient.channel.provider == "smtp" or followups.enabled(route)
+    shown = briefing.section(cid) if visible else None
     return contract.digest([content, shown] if shown else content)
+
+
+def present(route, record, draft):
+    """Rules with follow-ups name a known fix in the first alert, so it is never sent twice."""
+    if followups.enabled(route):
+        return dict(briefing.attach(record), told=True)
+    return briefing.attach(record) if draft else record
 
 
 def enqueue(route, data, review=None, *, matched=(), correction=False, decision=None, event=None, automatic_hash=""):
@@ -213,7 +222,7 @@ def enqueue(route, data, review=None, *, matched=(), correction=False, decision=
         channel=c, recipient=t, route=route, actor=review.author if review else route.owner, kind=kind,
         cve_id=data["cve_id"], evidence_hash=evidence, review=review,
         matched_keys=sorted(contract.digest(k) for k in matched),
-        approved_hash=approval(review.content, t, data["cve_id"]) if review else automatic_hash, versions=versions(c, t, route),
+        approved_hash=approval(review.content, route, data["cve_id"]) if review else automatic_hash, versions=versions(c, t, route),
         decision=decision, due=due, quiet_until=quiet, event_at=decision.event if decision else event))
     if created and job.event_at:
         from dashboards.reporting.tracking import refresh_time
@@ -269,7 +278,7 @@ def review(route, run, reviewer, action, form):
 def proof(route, run, content):
     t = route.recipient
     return contract.digest([str(route.pk), str(run.pk), versions(t.channel, t, route),
-                            run.evidence_hash, fingerprint(t), approval(content, t, run.cve_id)])
+                            run.evidence_hash, fingerprint(t), approval(content, route, run.cve_id)])
 
 
 def scan(route):
@@ -282,6 +291,7 @@ def scan(route):
         return
     if route.mode == "smart":
         smart.scan(route, start, end)
+        followups.scan(route, end)
         rows = []
     else:
         rows = selection.select([route.project], start, end).rows
@@ -293,7 +303,8 @@ def scan(route):
         if record["record_status"] == "published" and priority(route.priority, record):
             enqueue(route, record, event=row.latest, matched=keys.intersection(selection.strings(row.cve.vendors)))
     if "withdrawn" in selection.rules_for(route.project)["events"]:
-        prior = route.dispatch_set.filter(state="accepted").exclude(kind="correction").values("cve_id")
+        prior = followups.recent(route, route.dispatch_set.filter(state="accepted")).exclude(
+            kind="correction").values("cve_id")
         for cve in Cve.objects.filter(cve_id__in=prior, updated_at__gte=start).iterator():
             if selection.REJECTED.match(cve.description or "") and eligible_correction(route, cve.cve_id):
                 enqueue(route, contract.evidence(cve), correction=True, event=cve.updated_at)
@@ -334,6 +345,8 @@ def inspect(job):
         return
     if not r or r.recipient_id != t.pk or not administer(c.operator, c):
         raise Canceled("Delivery route changed.")
+    if job.kind in followups.KINDS:
+        return followups.inspect(job)
     if job.kind == "correction":
         eligible(r, assignee(r))
         cve = Cve.objects.filter(cve_id=job.cve_id).first()
@@ -360,7 +373,7 @@ def inspect(job):
         elif job.review_id:
             raise Canceled("Unexpected review on a factual notice.")
         if not job.review_id:
-            return dict(record, notice="fallback" if d.state == "fallback" else d.action), None
+            return dict(present(r, record, None), notice="fallback" if d.state == "fallback" else d.action), None
     elif r.mode != job.kind:
         raise Canceled("Delivery mode changed.")
     if job.review_id:
@@ -368,7 +381,7 @@ def inspect(job):
         if (review.route_id != r.pk or review.state != "queued" or job.actor_id != review.author_id
                 or NoticeReview.objects.filter(route=r, run=review.run, version__gt=review.version).exists()):
             raise Canceled("Approval superseded.")
-        if approval(review.content, t, job.cve_id) != job.approved_hash:
+        if approval(review.content, r, job.cve_id) != job.approved_hash:
             raise PatchesChanged("Official patch information changed after approval. Review the draft again.")
         record = review_data(r, review.run, job.actor, approved=True)
         draft = contract.validate(contract.dump(review.content), record)
@@ -383,13 +396,24 @@ def inspect(job):
         record, draft = contract.evidence(rows[0].cve), None
     if job.evidence_hash != contract.digest(record) or not priority(r.priority, record):
         raise Canceled("Evidence or eligibility changed.")
-    return (briefing.attach(record) if draft else record), draft
+    return present(r, record, draft), draft
+
 
 @transaction.atomic
 def claim():
     # A worker lost after submission might already have delivered. Never replay it.
-    Dispatch.objects.filter(state="working", updated_at__lt=now()-timedelta(minutes=4)).update(
+    lost = list(Dispatch.objects.select_for_update(of=("self",), skip_locked=True).filter(
+        state="working", updated_at__lt=now()-timedelta(minutes=4)).select_related("channel__organization", "route"))
+    # Keep the time of the attempt itself. The worker can be back days later.
+    NoticeAttempt.objects.bulk_create([NoticeAttempt(dispatch=job, state="uncertain", created_at=job.updated_at,
+        detail="Worker interrupted during this attempt.") for job in lost])
+    Dispatch.objects.filter(pk__in=[job.pk for job in lost]).update(
         state="uncertain", note="Worker interrupted. Confirm receipt externally.", finished=now())
+    for job in lost:
+        if job.route_id:
+            from dashboards.governance.audit import log
+            log(job.channel.organization, None, "delivery", "uncertain", job, project=job.route.project_id,
+                count=job.attempts, provider=job.channel.provider)
     choices = Dispatch.objects.filter(state="queued", due__lte=now(), channel__available_at__lte=now())
     first = choices.select_for_update(of=("self",), skip_locked=True).order_by("due").first()
     if not first:
@@ -398,7 +422,8 @@ def claim():
     if not c:
         return []
     group = [first]
-    if first.kind in ("daily", "weekly"):
+    # Related fixes share one email. A chat message names one CVE, so nothing has to be cut short.
+    if first.kind in ("daily", "weekly") or first.kind == followups.KIND and c.provider == "smtp":
         limit = 19 if c.provider == "smtp" else 2
         group += list(choices.select_for_update(of=("self",), skip_locked=True).filter(
             route=first.route, recipient=first.recipient, kind=first.kind, versions=first.versions, message_id=first.message_id
@@ -437,7 +462,7 @@ def process():
     ready = []
     items = []
     for job in Dispatch.objects.filter(pk__in=ids).select_related(
-            "channel", "recipient__channel", "route__project__selection_policy", "actor"):
+            "channel", "recipient__channel", "route__project__selection_policy", "actor", "followup"):
         c, t, r = job.channel, job.recipient, job.route
         if c.paused or r and (not t.enabled or not r.active):
             ledger(job, "held", "Paused. Revalidate or cancel before resuming.")
@@ -449,6 +474,12 @@ def process():
                 job.due = job.quiet_until = due
                 ledger(job, "queued", "Quiet hours.")
                 continue
+            later = followups.allowance(job)
+            if later:
+                # Let tomorrow's items share one message again.
+                job.due, job.message_id = later, None
+                ledger(job, "queued", "Daily follow-up limit reached. Due the next day.")
+                continue
         try:
             result = inspect(job)
         except (Canceled, contract.InvalidOutput) as err:
@@ -458,6 +489,7 @@ def process():
                 # Nothing was accepted. Free the delivery so the reviewer can approve current guidance.
                 job.unique_key = None
                 AutomationMatch.objects.filter(pk=job.decision_id, state="approved").update(state="waiting")
+            followups.release(job, err)
             ledger(job, "canceled", str(err))
             smart.reassign(job)
             continue
@@ -466,6 +498,8 @@ def process():
             continue
         if result:
             items.append(result)
+            if result[0].get("told") and job.kind not in followups.KINDS:
+                job.fixes = followups.shown(job.cve_id)
         ready.append(job)
     if not ready:
         return True
@@ -478,7 +512,7 @@ def process():
     for job in ready:
         job.attempts += 1
         job.submitted = job.submitted or submitted
-    Dispatch.objects.bulk_update(ready, ["submitted", "attempts"])
+    Dispatch.objects.bulk_update(ready, ["submitted", "attempts", "fixes"])
     try:
         if first.kind == "check":
             receipt = providers.contact(c)
@@ -584,3 +618,4 @@ def maintain():
     from dashboards.reporting.tracking import archive
     archive()
     AutomationMatch.objects.filter(event__lt=now()-timedelta(days=30), deliveries__isnull=True).delete()
+    FollowUp.objects.filter(event__lt=now()-followups.KEEP, deliveries__isnull=True).delete()

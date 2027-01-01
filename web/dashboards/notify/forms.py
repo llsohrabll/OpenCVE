@@ -6,7 +6,7 @@ from django import forms
 from django.core.validators import validate_email
 
 from dashboards.ai import transport
-from . import providers, smart
+from . import followups, providers, smart
 from .models import MODES, PRIORITIES
 
 
@@ -164,6 +164,15 @@ class AutomationForm(RouteForm):
     bypass = forms.BooleanField(required=False,
         label="Allow immediate Critical and new KEV alerts during quiet hours")
 
+    followup = forms.ChoiceField(required=False, initial="off", label="When a fix is confirmed after an alert",
+        choices=followups.MODES)
+    followup_severity = forms.ChoiceField(choices=followups.SEVERITIES, required=False, initial="high",
+        label="Severity for these follow-ups")
+    followup_releases = forms.CharField(max_length=200, required=False, label="Only these products or releases",
+        widget=forms.TextInput(attrs={"placeholder": "Windows 11, bookworm"}))
+    followup_cap = forms.IntegerField(min_value=1, max_value=50, required=False, initial=followups.CAP,
+        label="Follow-up messages per day")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["recipient"].required = False
@@ -178,4 +187,13 @@ class AutomationForm(RouteForm):
                        if action != smart.auto_email.ACTION or key in smart.auto_email.BANDS}
             self.fields[key] = forms.ChoiceField(label=label, choices=choices, initial=initial)
         self.order_fields(["project", "recipient", *smart.CONDITIONS, "patch", "updates", "reviewer", "backup",
-                           "fallback", "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])
+                           "fallback", *followups.OPTIONS, "timezone", "daily_at", "weekday", "quiet_start", "quiet_end", "bypass"])
+
+    def followup_options(self):
+        """Rules without follow-ups keep the exact stored shape they had before this option existed."""
+        v = self.cleaned_data
+        if v["followup"] not in ("first", "changes"):
+            return {}
+        return dict(followup=v["followup"], followup_severity=v["followup_severity"] or "high",
+                    followup_releases=", ".join(filter(None, map(str.strip, v["followup_releases"].split(",")))),
+                    followup_cap=v["followup_cap"] or followups.CAP)

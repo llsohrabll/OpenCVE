@@ -4,7 +4,6 @@ from django.db.models import Exists, OuterRef
 from dashboards.ai import analysis, automatic, contract
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIDraftMatch, AIDraftRule
-from dashboards.remediation import briefing
 from .models import NoticeReview
 
 KIND = "auto_email"
@@ -97,6 +96,7 @@ def collect(route):
 
 
 def inspect(job, record):
+    from . import jobs
     r, ticket = job.route, job.decision
     if (job.kind != KIND or job.review_id or ticket.state != "queued" or job.actor_id != r.owner_id
             or job.event_at != ticket.event or job.channel_id != r.recipient.channel_id):
@@ -105,4 +105,4 @@ def inspect(job, record):
     if job.approved_hash != proof:
         raise Canceled("Automatic summary changed.")
     # Read at delivery time. A withdrawn or replaced fix never leaves with an older draft.
-    return dict(briefing.attach(record), notice=KIND), content
+    return dict(jobs.present(r, record, content), notice=KIND), content

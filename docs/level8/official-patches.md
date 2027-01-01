@@ -15,7 +15,7 @@ For example, search for `CVE-2024-6387` on an instance with the relevant feeds. 
 
 Public CVE pages show up to 20 publisher rows in **Official fixes & remediation**. The private library has 30 rows per page. **Installations** shows eight assets per page and checks a bounded set of candidates, displaying at most 100 matches per asset. Consult the publisher for complete coverage. Only the private view includes asset or project information.
 
-Enabled feeds also supply the [official fixes section in AI emails](../notifications.md#official-fixes-in-ai-emails). Disabling a feed removes its rows from later emails.
+Enabled feeds also supply the [official fixes section in AI emails](../notifications.md#official-fixes-in-ai-emails). Intelligent automation rules can also [follow up when a fix is confirmed](../notifications.md#follow-up-when-a-fix-is-confirmed-later) after an alert. Disabling a feed removes its rows from later messages.
 
 ## Start the feeds
 

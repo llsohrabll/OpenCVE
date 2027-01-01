@@ -1,5 +1,5 @@
 <header class="op-line">
- <div><h2>Intelligent automation</h2><p>Choose how each project handles new CVEs. Preview the last seven days before activating a destination.</p></div>
+ <div><h2>Intelligent automation</h2><p>Choose how each project handles new CVEs. Preview the last 7 or 30 days before activating a destination.</p></div>
  <a href="{% url 'selection' %}">Smart CVE selection →</a>
 </header>
 <div class="ai-layout">
@@ -15,16 +15,21 @@
    {% for field in auto_form %}
     {% if field.name == "kev" %}<hr><h3>Event and severity</h3><small>Automatic email for High or Critical takes precedence for that severity, including new KEV listings. Other CVEs follow KEV, update and severity rules in order.</small>{% endif %}
     {% if field.name == "patch" %}<hr><h3>Updates and review</h3>{% endif %}
+    {% if field.name == "followup" %}<hr><h3>Official fixes after an alert</h3><small>A recipient can receive one follow-up when a publisher confirms a fix within 30 days of an accepted alert. The setting is off by default. Quiet hours always apply.</small>{% endif %}
     {% if field.name == "timezone" %}<hr><h3>Delivery window</h3>{% endif %}
-    {% if field.name == "project" or field.name == "kev" or field.name == "timezone" %}<div class="ai-pair">{% endif %}
+    {% if field.name == "project" or field.name == "kev" or field.name == "followup" or field.name == "timezone" %}<div class="ai-pair">{% endif %}
     <div>{{ field.errors }}{% if field.field.widget.input_type == "checkbox" %}<label>{{ field }} {{ field.label }}</label>
     {% else %}{{ field.label_tag }} {{ field }}{% endif %}
     {% if field.name == "recipient" %}<small>Optional for simulation. <a href="?tab=channels">Verify a recipient</a> for delivery.</small>{% endif %}
     {% if field.name == "fallback" %}<small>Fallback applies only to reviewed AI actions. Automatic email never substitutes a facts-only message.</small>{% endif %}
+    {% if field.name == "followup" %}<small>A correction is sent if the publisher no longer confirms a fix you were told about.</small>{% endif %}
+    {% if field.name == "followup_releases" %}<small>Optional. Separate names with commas. Leave blank for every product and release.</small>{% endif %}
+    {% if field.name == "followup_cap" %}<small>Extra messages wait for the next day. Corrections are not limited.</small>{% endif %}
     {% if field.name == "quiet_end" %}<small>Leave both quiet hours blank to deliver at any time.</small>{% endif %}</div>
-    {% if field.name == "recipient" or field.name == "unknown" or field.name == "quiet_end" %}</div>{% endif %}
+    {% if field.name == "recipient" or field.name == "unknown" or field.name == "followup_cap" or field.name == "quiet_end" %}</div>{% endif %}
    {% endfor %}
    <button name="action" value="preview_auto" formnovalidate>Preview last 7 days</button>
+   <button name="action" value="preview_month" formnovalidate>Preview last 30 days</button>
   </form>
  </article>
  {% elif admin %}<p>Create an active project with notification permissions to preview a rule.</p>
@@ -33,12 +38,19 @@
  <aside class="ai-stack" id="simulation">
  {% if simulated %}
  <article class="op-box">
-  <div class="op-line"><h3>{{ auto_project.name }} · 7 days</h3><span class="ai-status">{{ auto_total }} matched</span></div>
+  <div class="op-line"><h3>{{ auto_project.name }} · {{ auto_days }} days</h3><span class="ai-status">{{ auto_total }} matched</span></div>
   <p>{{ selection_summary }}</p>
   <small>Simulation only. Each count represents CVEs before delivery batching. No messages or AI calls were made.</small>
   <dl class="ai-stats">{% for name,count in auto_counts %}<div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>{% empty %}<p>No matches in this period.</p>{% endfor %}</dl>
   <p>{{ auto_target|default:"No recipient" }}{% if auto_reviewer %} · Review by {{ auto_reviewer.get_username }}{% if auto_backup %} or {{ auto_backup.get_username }}{% endif %}{% endif %}</p>
   {% if auto_email %}<p>Automatic email is queued after AI validation. Quiet hours still apply unless you enable an applicable exception.</p>{% endif %}
+  {% if auto_follow_rule %}<h4>Official fixes after an alert</h4>
+   <p>{{ auto_follow_rule.mode }} · {{ auto_follow_rule.severity }}{% if auto_follow_rule.releases %} · {{ auto_follow_rule.releases }}{% endif %} · Up to {{ auto_follow_rule.cap }} message{{ auto_follow_rule.cap|pluralize }} a day</p>
+   {% if auto_follow %}<small>Based on alerts this recipient already received and the publishers' current data. Nothing was sent.</small>
+    {% if auto_follow.total %}<dl class="ai-stats">{% for name,count in auto_follow.counts %}<div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl>{% else %}<p>No fixes were confirmed after an alert in this period.</p>{% endif %}
+    {% if auto_follow.sent %}<details open><summary>Would send</summary>{% for item in auto_follow.sent %}{% include "operations/notice_followup.html" %}{% endfor %}</details>{% endif %}
+    {% if auto_follow.withheld %}<details open><summary>Withheld</summary>{% for item in auto_follow.withheld %}{% include "operations/notice_followup.html" %}{% endfor %}</details>{% endif %}
+   {% else %}<small>Choose a recipient to see which earlier alerts would qualify.</small>{% endif %}{% endif %}
   {% for kind,local,utc in auto_due %}<small>{{ kind }} · {{ local }} · {{ utc|date:"d M H:i T" }}</small>{% endfor %}
   {% if needs_ai and not ai_enrolled %}<p class="ai-note">Automatic drafting is off for this project. AI items will wait. Enroll separately in AI Manager → Projects.</p>{% endif %}
   {% for blocker in blockers %}<p class="ai-note">{{ blocker }}</p>{% endfor %}
@@ -46,6 +58,7 @@
    <input type="hidden" name="preview_token" value="{{ token }}" form="automation-config">
    {% if existing %}<p class="ai-note">This replaces the existing automation rule for this project and recipient and cancels its pending messages.</p>{% endif %}
    {% if auto_email %}<p class="ai-note"><label><input type="checkbox" required name="authorize_email" value="yes" form="automation-config"> Send validated AI summaries for the selected High or Critical levels by SMTP without individual approval.</label><small>Conflicting evidence or output requiring review will stop delivery. Check Recent decisions for withheld items.</small></p>{% endif %}
+   {% if auto_follow_rule %}<p class="ai-note"><label><input type="checkbox" required name="authorize_followup" value="yes" form="automation-config"> Send follow-ups about official fixes to this recipient without individual approval.</label><small>Includes corrections when a fix is no longer confirmed. Only fixes confirmed after activation are sent.</small></p>{% endif %}
    <p><label><input type="checkbox" name="authorize" value="yes" form="automation-config"> Authorize this recipient for new events only</label></p>
    <button name="action" value="save_auto" form="automation-config">Confirm and enable</button>
   {% endif %}
@@ -69,6 +82,7 @@
   <div class="op-line"><h4>{{ r.project.name }}</h4><b class="ai-status">{% if r.active %}Active{% else %}Paused{% endif %}</b></div>
   <p>{{ r.recipient }}<small>{{ r.timezone }} · {{ r.daily_at|time:"H:i" }}{% if r.reviewer %} · {{ r.reviewer.get_username }}{% if r.backup %} · Backup {{ r.backup.get_username }}{% endif %}{% endif %}</small>
    {% if r.automation.smtp_consent %}<small>Automatic AI email{% if r.automation.critical == "ai_auto_email" %} · Critical{% endif %}{% if r.automation.high == "ai_auto_email" %} · High{% endif %}</small>{% endif %}
+   {% if r.automation.followup %}<small>Official fix follow-ups{% if r.automation.followup == "changes" %} · Including later changes{% endif %}</small>{% endif %}
    <small>{% if r.scanned %}Checked {{ r.scanned|timesince }} ago{% else %}Awaiting scan{% endif %}</small></p>
   {% if admin and r.project in manageable %}
    <form method="post">{% include 'operations/notice_fields.html' %}
@@ -85,5 +99,13 @@
   <small>{{ item.event|date:"d M H:i T" }} · {% with delivery=item.deliveries.all.0 %}{% if delivery and item.state != "waiting" %}{{ delivery.get_state_display }}{% else %}{{ item.state|capfirst }}{% endif %}{% endwith %}{% if item.state == "withheld" %} · Check AI Manager for evidence, validation or approval requirements{% elif item.state != "dashboard" %} · <a href="?tab=history&amp;cve={{ item.cve_id }}">History</a>{% endif %}</small></p>
  {% empty %}<p>After activation, each decision will show the CVE, the reason and the action taken.</p>{% endfor %}
  </article>
+ {% if followups %}<article class="op-box"><div class="op-line"><h3>Official fix decisions</h3><a href="?tab=history">History →</a></div>
+ {% for item in followups %}
+  <p><a href="{% url 'cve' item.cve_id %}">{{ item.cve_id }}</a> · {{ item.get_state_label }}
+  <small>{{ item.route.project.name }} · {{ item.route.recipient.alias }} · {{ item.reason }}</small>
+  {% with fix=item.items.0 %}<small>{{ fix.product }} · {{ fix.branch }}{% if fix.fixed %} · {{ fix.fixed }}{% endif %}{% if fix.kb %} · {{ fix.kb }}{% endif %}{% if fix.previous %} · Previously {{ fix.previous }}{% endif %}{% if item.items|length > 1 %} · +{{ item.items|length|add:"-1" }} more{% endif %}</small>{% endwith %}
+  <small>{{ item.event|date:"d M H:i T" }} · <a href="?tab=history&amp;cve={{ item.cve_id }}">History</a></small></p>
+ {% endfor %}
+ </article>{% endif %}
  </aside>
 </div>

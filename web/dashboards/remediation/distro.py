@@ -13,12 +13,14 @@ streams, derivatives and unqualified package names remain unresolved.
 
 import json
 import re
+from datetime import datetime
 
 _CVE = re.compile(r"CVE-[0-9]{4}-[0-9]{4,19}")
 _DEB_NAME = re.compile(r"[a-z0-9][a-z0-9+.-]{1,127}")
 _CODENAME = re.compile(r"[a-z][a-z0-9-]{1,47}")
 _RPM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
 _RHEL = re.compile(r"cpe:/[ao]:redhat:(?:enterprise_linux|rhel_eus|rhel_e4s):[0-9]{1,2}(?:\.[0-9]{1,2})?")
+_DAY = re.compile(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9](?:Z|[+-][0-2][0-9]:[0-5][0-9])")
 _RHSA = re.compile(r"RHSA-[0-9]{4}:[0-9]{3,10}")
 _VERSION_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_~^]*")
 _RPM_RUNS = re.compile(r"[~^]|[0-9]+|[A-Za-z]+")
@@ -178,6 +180,15 @@ def parse_debian(doc):
                 }
 
 
+def _valid_time(value):
+    """An unusable date is left out. It never blocks the release statement beside it."""
+    try:
+        return (isinstance(value, str) and bool(_DAY.fullmatch(value))
+                and bool(datetime.fromisoformat(value.replace("Z", "+00:00"))))
+    except ValueError:
+        return False
+
+
 def parse_redhat(doc):
     """Process the CVE endpoint's exact affected_release and package_state rows."""
     cve = doc.get("name") if isinstance(doc, dict) else None
@@ -195,7 +206,7 @@ def parse_redhat(doc):
             branch = row["cpe"]
             if not _RHEL.fullmatch(branch):
                 continue  # No generic ordering for layered products, containers or modules.
-            advisory, fixed, action = cve, "", "review"
+            advisory, fixed, action, extra = cve, "", "review", {"scheme": "rpm"}
             url = f"https://access.redhat.com/security/cve/{cve}"
             note = "Review Red Hat release scope and package state."
             if field == "affected_release":
@@ -212,6 +223,9 @@ def parse_redhat(doc):
                         and _parts(evr, "redhat")):
                     advisory, fixed, action = errata, evr, "update"
                     url = f"https://access.redhat.com/errata/{advisory}"
+                    released = row.get("release_date")
+                    if _valid_time(released):
+                        extra["released"] = released
                     note = "Use the specified Red Hat release and source RPM. Confirm activation after upgrading."
             else:
                 package = row.get("package_name")
@@ -225,7 +239,7 @@ def parse_redhat(doc):
             yield {
                 "cve": cve, "vendor": "Red Hat", "product": package, "identity": package,
                 "branch": branch, "action": action, "advisory": advisory, "fixed": fixed, "kb": "",
-                "url": url, "restart": None, "note": note, "extra": {"scheme": "rpm"},
+                "url": url, "restart": None, "note": note, "extra": extra,
             }
 
 

@@ -111,6 +111,30 @@ class AutomationMatch(BaseModel):
         indexes = [models.Index(fields=["route", "state", "event"], name="smart_waiting")]
 
 
+class FollowUp(BaseModel):
+    """One decision about fixes confirmed after an alert. Public publisher facts only."""
+    route = models.ForeignKey(NoticeRoute, on_delete=models.CASCADE, related_name="followups")
+    revision = models.PositiveIntegerField()
+    cve_id = models.CharField(max_length=20)
+    kind = models.CharField(max_length=16)
+    key = models.CharField(max_length=64)
+    event = models.DateTimeField()
+    items = models.JSONField(default=list)
+    state = models.CharField(max_length=16, default="waiting")
+    reason = models.CharField(max_length=120)
+
+    def get_state_label(self):
+        delivery = next(iter(sorted(self.deliveries.all(), key=lambda d: d.created_at, reverse=True)), None)
+        if self.state == "queued" and delivery:
+            return delivery.get_state_display()
+        return {"waiting": "Waiting", "dashboard": "Dashboard only", "superseded": "Replaced"}.get(
+            self.state, self.state.capitalize())
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["route", "revision", "key"], name="followup_route_key")]
+        indexes = [models.Index(fields=["route", "state", "event"], name="followup_recent")]
+
+
 class NoticeReview(BaseModel):
     run = models.ForeignKey("dashboards.AIRun", on_delete=models.CASCADE)
     route = models.ForeignKey(NoticeRoute, on_delete=models.CASCADE)
@@ -137,6 +161,8 @@ class Dispatch(BaseModel):
     unique_key = models.CharField(max_length=64, unique=True, null=True)
     evidence_hash = models.CharField(max_length=64, blank=True)
     decision = models.ForeignKey(AutomationMatch, on_delete=models.SET_NULL, null=True, related_name="deliveries")
+    followup = models.ForeignKey(FollowUp, on_delete=models.SET_NULL, null=True, related_name="deliveries")
+    fixes = models.JSONField(default=list)
     approved_hash = models.CharField(max_length=64, blank=True)
     matched_keys = models.JSONField(default=list)
     versions = models.JSONField(default=list)

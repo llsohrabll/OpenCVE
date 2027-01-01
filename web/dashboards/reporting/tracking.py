@@ -42,8 +42,9 @@ def batches(rows):
 
 @transaction.atomic
 def archive():
+    from dashboards.notify.followups import retained
     from dashboards.notify.models import Dispatch
-    old = Dispatch.objects.filter(finished__lt=now()-timedelta(days=30)).exclude(state="uncertain")
+    old = retained(Dispatch.objects.filter(finished__lt=now()-timedelta(days=30)).exclude(state="uncertain"))
     rows = list(old.select_for_update(of=("self",), skip_locked=True).select_related(
         "route", "channel").order_by("finished")[:2000])
     groups = defaultdict(list)

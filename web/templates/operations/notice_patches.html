@@ -10,10 +10,11 @@
   <div>{{ item.status }}</div>
   {% if item.fixed %}<div>نسخهٔ اصلاح‌شده · <bdi dir="ltr" style="font-weight:700">{{ item.fixed }}</bdi></div>{% endif %}
   {% if item.kb %}<div>شناسهٔ وصله · <bdi dir="ltr" style="font-weight:700">{{ item.kb }}</bdi></div>{% endif %}
+  {% if item.previous %}<div>مقدار پیام قبلی · <bdi dir="ltr" style="font-weight:700">{{ item.previous }}</bdi></div>{% endif %}
   {% if item.restart %}<div>{{ item.restart }}</div>{% endif %}
   {% for label,href in item.links %}<div><a href="{{ href }}" style="color:{{ ink }};text-decoration:underline"><bdi dir="ltr">{{ label }}</bdi></a></div>{% endfor %}
  </td></tr>
 </table>
 {% endfor %}
-<div style="padding-top:8px;color:#475569;font-size:13px">{% if patches.more %}<bdi dir="ltr">{{ patches.more }}</bdi> مورد دیگر در Nightwatch موجود است. {% endif %}انتشار وصله به معنی نصب آن روی سامانه‌های شما نیست.</div>
+<div style="padding-top:8px;color:#475569;font-size:13px">{% if patches.more %}<bdi dir="ltr">{{ patches.more }}</bdi> مورد دیگر در Nightwatch موجود است. {% endif %}{% if not patches.retracted %}انتشار وصله به معنی نصب آن روی سامانه‌های شما نیست.{% endif %}</div>
 <div><a href="{{ detail }}" style="color:{{ ink }};text-decoration:underline">مشاهده جزئیات در Nightwatch</a></div>

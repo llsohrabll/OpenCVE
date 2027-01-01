@@ -141,6 +141,38 @@ class Result:
         return self.matched - len(self.rows)
 
 
+def candidate(cve, end):
+    """Read the scores that a policy can filter on, plus the KEV date for its own event."""
+    metrics = mapping(cve.metrics)
+
+    def data(name):
+        return mapping(mapping(metrics.get(name)).get("data"))
+
+    _, score, version = rating(*(data(k).get("score") for k, _ in VERSIONS))
+    epss = number(data("epss").get("score"), 1)
+    added = kev_since(data("kev").get("dateAdded"))
+    return Candidate(cve, score, version, None if epss is None else epss * 100, bool(added and added < end)), added
+
+
+def eligible(project, cve, end):
+    """Apply the current policy to a publisher event that leaves the CVE record unchanged.
+
+    Returns the matching subscription keys and, when the policy excludes the CVE, the reason.
+    """
+    policy = getattr(project, "selection_policy", None)
+    if (not project.active or not policy or policy.mode not in (Mode.ALL, Mode.SELECTED) or not policy.enabled_since):
+        return set(), "Policy is off"
+    rule = rules_for(project)
+    keys = strings(cve.vendors).intersection(project_subscription_vendor_keys(project))
+    if rule["scope"]:
+        keys.intersection_update(rule["scope"])
+    if not keys:
+        return keys, "Outside chosen subscriptions"
+    if "fix" not in rule["events"]:
+        return keys, "Remediation events are off"
+    return keys, candidate(cve, end)[0].reject(rule)
+
+
 def change_signals(cve, changes):
     """Read each local KB file at most once per scan. Never dereference advisory links."""
     try:
@@ -293,15 +325,7 @@ def select(projects, start, end, *, preview=False, overrides=None, cve_id=None, 
         "cve_id", "title", "description", "vendors", "metrics", "created_at", "updated_at"
     )
     for cve in candidates.iterator(chunk_size=250):
-        metrics = mapping(cve.metrics)
-
-        def data(name):
-            return mapping(mapping(metrics.get(name)).get("data"))
-
-        _, score, version = rating(*(data(k).get("score") for k, _ in VERSIONS))
-        epss = number(data("epss").get("score"), 1)
-        added = kev_since(data("kev").get("dateAdded"))
-        row = Candidate(cve, score, version, None if epss is None else epss * 100, bool(added and added < end))
+        row, added = candidate(cve, end)
         signals = []
         if cve.created_at >= start:
             signals.append((cve.created_at, "published", None))

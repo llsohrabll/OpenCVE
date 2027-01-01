@@ -14,8 +14,8 @@ from dashboards.ai import contract, transport
 from dashboards.ai.jobs import Canceled
 from dashboards.ai.models import AIDraftRule
 from dashboards.remediation import briefing
-from . import auto_email, forms, jobs, smart
-from .models import AutomationMatch, NoticeRoute
+from . import auto_email, followups, forms, jobs, smart
+from .models import AutomationMatch, FollowUp, NoticeRoute
 
 
 def form_for(ctx, *args, **kwargs):
@@ -27,6 +27,8 @@ def page(ctx, params):
     routes = ctx["routes"].filter(mode="smart")
     ctx["smart_rules"] = routes
     ctx["decisions"] = AutomationMatch.objects.filter(route__in=routes).select_related(
+        "route__project", "route__recipient__channel").prefetch_related("deliveries").order_by("-created_at")[:40]
+    ctx["followups"] = FollowUp.objects.filter(route__in=routes).select_related(
         "route__project", "route__recipient__channel").prefetch_related("deliveries").order_by("-created_at")[:40]
     if not ctx["admin"]:
         return
@@ -54,7 +56,22 @@ def proof(route, old):
         route.timezone, str(route.daily_at), str(route.quiet_start), str(route.quiet_end)])
 
 
-def submit(request, ctx, save):
+def rehearse(route, end, days):
+    """Apply the follow-up settings to alerts this recipient already received. Nothing is stored or sent."""
+    counts, sent, withheld = Counter(), [], []
+    start = end-timedelta(days=days)
+    for d in followups.decisions(route, end, replay=start):
+        if d.event <= start:
+            continue
+        counts["Would send" if d.action == followups.SEND else "Withheld"] += 1
+        group = sent if d.action == followups.SEND else withheld
+        if len(group) < 10:
+            group.append(dict(cid=d.cve, reason=d.reason, event=d.event, entry=d.items[0]["entry"], more=len(d.items)-1))
+    return dict(counts=[(k, counts[k]) for k in ("Would send", "Withheld")], total=counts.total(),
+                sent=sent, withheld=withheld)
+
+
+def submit(request, ctx, save, days=7):
     from .views import home, inactive, status
     user = request.user
     if not ctx["admin"]:
@@ -66,6 +83,7 @@ def submit(request, ctx, save):
     v = form.cleaned_data
     p, t = v["project"], v["recipient"]
     cfg = {key:v[key] for key in (*smart.CONDITIONS, *smart.OPTIONS)}
+    cfg.update(form.followup_options())
     automatic = any(cfg[k] == auto_email.ACTION for k in auto_email.BANDS)
     needs = cfg["updates"] or any(cfg[k].startswith("ai_") and cfg[k] != auto_email.ACTION
                                  for k in smart.CONDITIONS)
@@ -90,6 +108,9 @@ def submit(request, ctx, save):
         blocking.append("Choose a verified, enabled recipient to activate this rule.")
     elif status(t.channel) != "Available" or not jobs.administer(t.channel.operator, t.channel):
         blocking.append("Refresh the channel check before enabling delivery.")
+    follow = followups.enabled(route)
+    if follow and policy and "fix" not in selection.rules_for(p)["events"]:
+        blocking.append("Include new patch or remediation references in Smart CVE selection to send follow-ups.")
     if automatic and t:
         try:
             cfg["smtp_consent"] = auto_email.grant(route, preview=True)
@@ -106,6 +127,8 @@ def submit(request, ctx, save):
             raise Canceled("Preview the rule again before enabling it.") from None
         if automatic and request.POST.get("authorize_email") != "yes":
             raise Canceled("Confirm automatic email without per-message approval.")
+        if follow and request.POST.get("authorize_followup") != "yes":
+            raise Canceled("Confirm follow-up messages about official fixes.")
         if token != proof(route, old) or request.POST.get("authorize") != "yes":
             raise Canceled("The rule, recipient or permissions changed. Preview and confirm again.")
         if old:
@@ -125,7 +148,7 @@ def submit(request, ctx, save):
         return home(ctx["org"], "automation")
     end = now()
     counts, examples, patches = Counter(), [], None
-    for row, data, matched, action, reason in smart.rows(route, end-timedelta(days=7), end, preview=True):
+    for row, data, matched, action, reason in smart.rows(route, end-timedelta(days=days), end, preview=True):
         label = smart.ACTIONS.get(action, "Patch notice")
         counts[label] += 1
         if len(examples) < 30:
@@ -140,7 +163,11 @@ def submit(request, ctx, save):
     for label, weekly in [("Daily",False), ("Weekly",True)]:
         due = jobs.schedule(route, end, daily=not weekly, weekly=weekly)
         ticks.append((label, due.astimezone(zone).strftime("%a %d %b, %H:%M %Z"), due))
-    ctx.update(simulated=True, auto_target=t, auto_project=p, auto_counts=counts.most_common(),
+    if follow:
+        ctx.update(auto_follow=t and rehearse(route, end, days), auto_follow_rule=dict(
+            mode=followups.MODES[cfg["followup"]], severity=followups.SEVERITIES[cfg["followup_severity"]],
+            releases=cfg["followup_releases"], cap=cfg["followup_cap"]))
+    ctx.update(simulated=True, auto_days=days, auto_target=t, auto_project=p, auto_counts=counts.most_common(),
         auto_examples=examples, auto_patches=patches, auto_total=counts.total(), auto_due=ticks, blockers=blocking,
         existing=old, auto_reviewer=reviewer, auto_backup=backup, selection_summary=selection.describe(selection.rules_for(p)),
         token=None if blocking else signing.dumps(proof(route, old), salt="automation.preview"),

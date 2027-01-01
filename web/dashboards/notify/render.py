@@ -11,8 +11,12 @@ from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
 from dashboards.ai import analysis
+from dashboards.remediation import briefing
 from mail_styles import FAMILY, head
 from .models import Channel, Recipient
+
+
+MARKUP = re.compile(r"[*_\x60~|\[\]()\\<>]")
 
 
 def unsubscribe_link(target):
@@ -56,9 +60,30 @@ def facts(data):
     ])
 
 
+# Server-written text. It never claims more than the publisher's current data shows.
+FOLLOWUPS = {
+    "first": ("اصلاحیهٔ رسمی تأیید شد",
+              "پس از هشدار قبلی، اصلاحیهٔ رسمی این آسیب‌پذیری در دادهٔ سازنده تأیید شد. "
+              "پیش از نصب، محصول و شاخه را با سامانهٔ خود تطبیق دهید."),
+    "changed": ("اطلاعات اصلاحیهٔ رسمی تغییر کرد",
+                "سازنده نسخه، شناسهٔ وصله یا شرط راه‌اندازی مجدد را تغییر داده است. مقادیر زیر جایگزین پیام قبلی است."),
+    "retraction": ("اصلاح پیام قبلی دربارهٔ وصله",
+                   "اصلاحیه‌ای که در پیام قبلی آمده بود، در دادهٔ فعلی سازنده برای شاخه‌های زیر دیگر تأیید نمی‌شود. "
+                   "پیش از هر اقدام، اطلاعیهٔ سازنده را بررسی کنید."),
+}
+
+
+def followup(data):
+    if data.get("notice") == "followup":
+        return FOLLOWUPS["changed" if data.get("changed") else "first"]
+    return FOLLOWUPS.get(data.get("notice"))
+
+
 def headline(data):
     if data["record_status"] == "withdrawn":
         return "اصلاحیه · رکورد پس گرفته شده است"
+    if followup(data):
+        return followup(data)[0]
     if data.get("notice") == "patch":
         return "مرجع جدید برای رفع آسیب‌پذیری"
     if data["kev"]:
@@ -90,12 +115,40 @@ def patch_lines(patches, detail):
         yield "آخرین بررسی برخی منابع سازنده قدیمی است. پیش از اقدام، اطلاعیهٔ سازنده را دوباره بررسی کنید."
     for item in patches["entries"]:
         yield "\n".join([item["product"], "شاخه · " + item["branch"], item["status"],
-            *(label + " · " + item[key] for label, key in (("نسخهٔ اصلاح‌شده", "fixed"), ("شناسهٔ وصله", "kb"))
-              if item[key]),
+            *(label + " · " + item[key] for label, key in (("نسخهٔ اصلاح‌شده", "fixed"), ("شناسهٔ وصله", "kb"),
+                                                           ("مقدار پیام قبلی", "previous")) if item.get(key)),
             *filter(None, [item["restart"]]), *(label + " · " + href for label, href in item["links"])])
     more = str(patches["more"]) + " مورد دیگر در Nightwatch موجود است. " if patches["more"] else ""
-    yield more + "انتشار وصله به معنی نصب آن روی سامانه‌های شما نیست."
+    yield more + ("" if patches.get("retracted") else "انتشار وصله به معنی نصب آن روی سامانه‌های شما نیست.")
     yield "مشاهده جزئیات در Nightwatch · " + detail
+
+
+def chat_fixes(data, provider, room):
+    """Name each fix in full or not at all. A shortened version number would be wrong advice."""
+    found = data.get("remedies") or {}
+    items = [i for i in found.get("entries", ()) if i["state"] in (briefing.FIX, "retracted")]
+    if not items or not data.get("told"):
+        return ""
+    lines, total = [], len(items) + found["more"]
+    for item in items[:3]:
+        name = (item["product"][:70] + " · " + item["branch"][:50]).strip()
+        value = " · ".join(filter(None, [item["fixed"], item["kb"]]))
+        if provider == "bale":
+            # Bale reads these characters as formatting and would drop them from a version.
+            name = MARKUP.sub(" ", name)
+            value = "" if MARKUP.search(value) else value
+        value = ("پیش‌تر: " + item["previous"] if item.get("previous") and not (
+            provider == "bale" and MARKUP.search(item["previous"])) else value or "نسخه را در صفحهٔ سازنده ببینید")
+        lines.append("• " + name + " · " + value)
+    short = "اصلاحیهٔ رسمی موجود است. نسخه‌ها را در Nightwatch ببینید."
+    source = [href for _, href in items[0]["links"][:1]]
+    while lines:
+        rest = ["و " + str(total-len(lines)) + " مورد دیگر در Nightwatch"] if total > len(lines) else []
+        text = "\n".join([*(() if followup(data) else ["اصلاحیهٔ رسمی"]), *lines, *rest, *source])
+        if len(text) <= room:
+            return text
+        lines.pop()
+    return short
 
 
 def isolate(text):
@@ -134,6 +187,8 @@ def mail_card(data, draft):
         summary = re.sub(r"[^\w .،/+-]", " ", products) or "جزئیات را در رکورد رسمی بررسی کنید."
         heading = headline(data)
         sections = []
+    if followup(data):
+        summary = followup(data)[1]
     if data.get("notice") == "patch":
         summary = "مرجع جدیدی برای رفع این آسیب‌پذیری ثبت شده است. نسخهٔ اصلاحی را با اطلاعیهٔ سازنده تطبیق دهید. " + summary
     if data.get("notice") == "auto_email":
@@ -141,13 +196,15 @@ def mail_card(data, draft):
     if data.get("notice") == "fallback":
         summary = "خلاصهٔ هوش مصنوعی در دسترس نیست. این پیام فقط حاوی اطلاعات ثبت‌شده است. " + summary
     subject = theme.marker + " " + theme.label + " | " + (heading if draft else cid)
+    if followup(data):
+        subject += " · " + heading
     if data.get("kev") and not withdrawn:
         subject += " · CISA KEV"
     return dict(theme=theme, data=data, title=title, subject=subject, label=label,
                 heading=heading, summary=summary, sections=sections,
                 html_heading=isolate(heading), html_summary=isolate(summary),
                 html_sections=[(key, isolate(text)) for key, text in sections],
-                references=analysis.references(data), remedies=data.get("remedies") if draft else None,
+                references=analysis.references(data), remedies=data.get("remedies") if draft or data.get("told") else None,
                 detail=settings.WEB_BASE_URL.rstrip("/") + "/cve/" + cid)
 
 
@@ -161,8 +218,16 @@ def build(target, items, *, preview=False, cadence=None):
         if c.provider != "smtp":
             summary = draft["chat_fa"] if draft else card["summary"]
             if c.provider == "bale":
-                summary = re.sub(r"[*_\x60~|\[\]()\\<>]", " ", summary)
-            chat.append(card["title"] + "\n" + summary[:(100 if is_digest else 450)] + "\n" + card["references"][0][1])
+                summary = MARKUP.sub(" ", summary)
+            lines = [card["title"], summary[:(100 if is_digest else 450)], card["references"][0][1]]
+            fixes = chat_fixes(data, c.provider, 0 if is_digest else 890-len("\n".join(lines)))
+            if fixes:
+                lines.insert(2, fixes)
+            if followup(data):
+                # One official link per message is enough. The CVE page lists every release.
+                lines[1] = card["heading"] + "\n" + lines[1]
+                lines[-1] = card["detail"]
+            chat.append("\n".join(lines))
             continue
         plain.append("\n\n".join([card["title"], facts(data), card["heading"], card["summary"],
                      *(patch_lines(card["remedies"], card["detail"]) if card["remedies"] else ()),
@@ -174,7 +239,8 @@ def build(target, items, *, preview=False, cadence=None):
         if len(body) > 900:
             raise ValueError("Chat too large")
         return body
-    digest_title = "گزارش هفتگی آسیب‌پذیری‌ها" if cadence == "weekly" else "گزارش روزانهٔ آسیب‌پذیری‌ها"
+    digest_title = {"weekly": "گزارش هفتگی آسیب‌پذیری‌ها", "followup": "اصلاحیه‌های رسمی تأییدشده"}.get(
+        cadence, "گزارش روزانهٔ آسیب‌پذیری‌ها")
     subject = digest_title if is_digest else card["subject"]
     optout = "" if preview else unsubscribe_link(target)
     footer = '<p style="color:#475569">تیم پایش امنیت</p>'

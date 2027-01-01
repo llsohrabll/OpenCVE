@@ -20,13 +20,12 @@ from authorization.policies import get_project_permissions
 from dashboards.ai import analysis, contract
 from dashboards.ai.jobs import Canceled, enqueue as generate, public_record
 from dashboards.ai.models import AIRun, AIEndpoint
-from dashboards.remediation import briefing
 from dashboards.workspace import private
 from dashboards.governance.audit import log as journal
 from organizations.models import Membership, Organization
 from projects.models import Automation, Notification
 from users.models import User
-from . import auto_email, automation_ui, forms, jobs, providers
+from . import auto_email, automation_ui, followups, forms, jobs, providers
 from .models import Channel, Recipient, NoticeRoute, NoticeReview, Dispatch, Suppression, NoticePulse, PROVIDERS, STATES
 
 TABS = {"channels":"Channels", "routing":"Routing", "automation":"Automation", "review":"Review", "history":"History"}
@@ -227,8 +226,8 @@ def mutate(request, ctx):
     if action in ("save_channel","check","pause_channel","resume_channel","revoke","save_recipient",
                   "verify","confirm","enable","pause"):
         return configure(request,ctx,action)
-    if action in ("preview_auto", "save_auto"):
-        return automation_ui.submit(request, ctx, action == "save_auto")
+    if action in ("preview_auto", "preview_month", "save_auto"):
+        return automation_ui.submit(request, ctx, action == "save_auto", 30 if action == "preview_month" else 7)
     if action == "save_rule":
         form = rule_form(ctx,data)
         if not form.is_valid():
@@ -274,7 +273,7 @@ def mutate(request, ctx):
             raise Canceled("Resume the rule to scan again.")
         if action == "resolve" and job.state == "uncertain" and ctx["admin"]:
             if data.get("outcome") == "received":
-                jobs.ledger(job,"accepted","Receipt confirmed by administrator.")
+                jobs.ledger(job,"accepted",followups.RECEIPT)
             elif data.get("outcome") == "not_received":
                 jobs.ledger(job,"failed","Non-delivery confirmed by administrator.")
             else:
@@ -348,7 +347,7 @@ def reviews(ctx, user, params):
                 source = jobs.review_data(r,run,user)
                 draft = last.content if last else run.draft
                 checked = contract.validate(contract.dump(draft),source)
-                ctx.update(analysis.context(briefing.attach(source), checked))
+                ctx.update(analysis.context(jobs.present(r, source, checked), checked))
                 ctx.update(detail=item, draft=checked, proof=jobs.proof(r,run,draft),
                            fields=[(k,draft[k]) for k in (*contract.FIELDS, "analysis_fa") if k in draft])
     ctx["queue"] = queue
@@ -378,7 +377,7 @@ def notifications(request, ctx, org_name):
         "recipient__channel","project","reviewer")
     history = Dispatch.objects.filter(channel__organization=org).filter(
         Q(route__project__in=visible) | Q(route__isnull=True,channel__in=connections if ctx["admin"] else connections.none())
-    ).select_related("channel","route__project","recipient","review","decision")
+    ).select_related("channel","route__project","recipient","review","decision","followup")
     ctx.update(tab=tab,tabs=TABS,providers=PROVIDERS,states=STATES,channels=connections,usable=allowed,
                visible=visible,manageable=managed,reviewers=reviewers,routes=routes,history=history,
                site_admin=ctx["admin"] and user.is_staff and user.is_superuser)
